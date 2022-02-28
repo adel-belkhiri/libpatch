@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: GPL-2.0
+#
+# Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+
+QUIET_CC      = @echo    '     CC       ' $@;
+QUIET_ASM     = @echo    '     ASM      ' $@;
+QUIET_LINK    = @echo    '     LINK     ' $@;
+QUIET_GUILD   = @echo    '     GUILD    ' $@;
+QUIET_TESTS   = @echo    '     TESTS    ';
+QUIET_LCOV    = @echo    '     LCOV     ';
+
+-include .config.mk
+-include .local.mk
+
+ARCH?=$(shell uname --machine)
+CC?=gcc
+CFLAGS?=-Werror -O2 -g
+
+ifeq ($(CC), cc)
+CC=gcc
+endif
+
+SOURCES=$(wildcard core/*.c mem/*.c utils/*.c arch/$(ARCH)/*.c)
+ASM_SOURCES=$(wildcard arch/$(ARCH)/*s)
+OBJECTS=$(SOURCES:%.c=%.o) $(ASM_SOURCES:%.s=%.o)
+DEPS=capstone liburcu-bp
+
+# Scheme bindings
+GSOURCES=$(wildcard libpatch/*.scm)
+GOBJECTS=$(GSOURCES:%.scm=%.go)
+
+# Scheme tests
+GTESTS=$(wildcard tests/test-*.scm)
+
+CPPFLAGS=-I. -Iinclude -iprefix include/libpatch -Iarch/$(ARCH) -include include/.libpatch/def.h
+CFLAGS+=-Wall -Wextra -fvisibility=hidden
+
+CPPFLAGS+=$(shell pkg-config --cflags-only-I $(DEPS))
+CFLAGS+=$(shell pkg-config --cflags-only-other $(DEPS))
+LDFLAGS+=$(shell pkg-config --libs-only-L $(DEPS))
+LIBS=-pthread -ldl $(shell pkg-config --libs-only-l $(DEPS))
+
+all: libpatch.so
+
+check: all $(GOBJECTS)
+	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(GTESTS)
+
+print-%:
+	@echo $* = $($*)
+
+libpatch.so: $(OBJECTS)
+	$(QUIET_LINK) $(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -shared -o $@ $^ $(LIBS)
+
+%.o: %.c
+	$(QUIET_CC) $(CC) $(CPPFLAGS) -MMD $(CFLAGS) -fPIC -c -o $@ $<
+
+%.o: %.s
+	$(QUIET_ASM) $(CC) -r -c -o $@ $<
+
+%.go: %.scm
+	$(QUIET_GUILD) ./pre-inst-env ./tools/compile-scheme $< $@ | awk '$$0 !~ /wrote.+/'
+
+cov: check
+	$(QUIET_LCOV) lcov --no-external --capture --directory . --output coverage.info && \
+	              lcov --remove coverage.info "*/core/panic.c" "*/include/.libpatch/*" "*/mem/alloc.c" --output coverage.info && \
+	              genhtml -o coverage-html coverage.info
+
+
+-include $(OBJECTS:%.o=%.d)
+
+clean:
+	rm -rf coverage-html
+	find . -iname "*.info" -delete
+	find . -iname "*.gcno" -delete
+	find . -iname "*.gcda" -delete
+	find . -iname "*.log" -delete
+	find . -iname "*.trs" -delete
+	find . -iname "*.go" -delete
+	find . -iname "*.o" -delete
+	find . -iname "*.d" -delete
+	find . -iname "*.so" -delete
+
+.PHONY: all check clean cov

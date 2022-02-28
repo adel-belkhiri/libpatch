@@ -1,0 +1,15 @@
+GPATH
+GRTAGS
+GTAGS
+.local.mk
+coverage-html
+*.info
+*.gcno
+*.gcda
+*.log
+*.trs
+*.go
+*.o
+*.d
+*.so
+

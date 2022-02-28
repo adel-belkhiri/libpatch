@@ -1,0 +1,16 @@
+#!/usr/bin/env -S guile --no-auto-compile -e main -s
+-*-Scheme-*-
+!#
+
+(define (prepend-to-env name value)
+  (let ([old (getenv name)])
+    (if old
+        (setenv name (format #f "~a:~a" value old))
+        (setenv name value))))
+
+(define (main args)
+  (prepend-to-env "GUILE_LOAD_PATH" ".")
+  (prepend-to-env "GUILE_LOAD_COMPILED_PATH" ".")
+  (prepend-to-env "GUILE_EXTENSIONS_PATH" ".")
+  (setenv "GUILE_AUTO_COMPILE" "0")
+  (exit (status:exit-val (apply system* (cdr args)))))

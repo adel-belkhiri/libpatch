@@ -1,0 +1,3 @@
+;; -*-Scheme-*-
+(geiser-guile-load-path (list "."))
+(guile-extensions-path (list "."))

@@ -1,0 +1,19 @@
+#!/usr/bin/env -S guile --no-auto-compile -e main -s
+-*-Scheme-*-
+!#
+
+(include "common.scm")
+
+(define (main args)
+
+  (let ((path (get-libasan-path)))
+    (when path
+      (setenv*
+       ("LD_PRELOAD" path)
+       ("LSAN_OPTIONS" "detect_leaks=0"))))
+
+  (exit (success-value
+         (system* "guild"
+                  "compile"
+                  "-o" (caddr args)
+                  (cadr args)))))

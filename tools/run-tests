@@ -1,0 +1,34 @@
+#!/usr/bin/env -S guile --no-auto-compile -e main -s
+-*-Scheme-*-
+!#
+
+(include "common.scm")
+
+(use-modules
+ (srfi srfi-1)
+ (srfi srfi-26))
+
+(define (run-test name)
+  (success-value
+   (system* "./tools/test-driver"
+            "--test-name" name
+            "--log-file" (string-append name ".log")
+            "--trs-file" (string-append name ".trs")
+            "--brief=yes"
+            (string-append
+             "--color-tests="
+             (if (getenv "NOCOLOR")
+                 "no"
+                 "yes")))))
+
+(define (main args)
+
+  (let ((path (get-libasan-path)))
+    (when path
+      (setenv*
+       ("LD_PRELOAD" path)
+       ("LSAN_OPTIONS" "suppressions=.lsan-suppress.txt")
+       ;("LSAN_OPTIONS" "detect_leaks=0")
+       )))
+
+  (exit (fold logior 0 (map (cut run-test <>) (cdr args)))))

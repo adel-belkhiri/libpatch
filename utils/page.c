@@ -1,0 +1,20 @@
+/*
+ * SPDX-License-Identifier: GPL-2.0
+ *
+ * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+ */
+
+#include <sys/mman.h>
+
+#include "utils/page.h"
+
+int make_region_rwx(uptr start, size_t size)
+{
+	void *page, *next_page;
+
+	page      = align_to_page(start);
+	next_page = align_to_page(start + size);
+
+	return mprotect(page, PAGE_SIZE * (1 + (next_page - page) / PAGE_SIZE),
+			PROT_READ | PROT_WRITE | PROT_EXEC);
+}

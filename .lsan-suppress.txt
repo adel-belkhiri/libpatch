@@ -1,0 +1,3 @@
+# Guile related
+leak:libguile
+leak:iconv

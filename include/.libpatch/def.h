@@ -1,0 +1,11 @@
+#define _GNU_SOURCE
+#define _LGPL_SOURCE
+#include ".libpatch/keywords.h"
+#include ".libpatch/attributes.h"
+#include ".libpatch/types.h"
+#include ".libpatch/string.h"
+#include ".libpatch/macros.h"
+#include ".libpatch/panic.h"
+#include ".libpatch/assert.h"
+#include ".libpatch/memory.h"
+#include ".libpatch/sys.h"

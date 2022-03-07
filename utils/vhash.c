@@ -283,38 +283,38 @@ vhash_t *hash_to_vhash(hash_t *from,
 
 		struct hash_node *node;
 		void *elements;
-                size_t *keys;
+		size_t *keys;
+		size_t node_size;
 		void *it;
-                struct hash_node *buf;
-                void *tmp;
+		void *buf, *tmp;
 
-                buf      = xcalloc(counts_and_offsets[2 * i],
-                                   sizeof(struct hash_node) + orig_elem_size);
-                keys     = vhash_keys(table, i);
+		node_size = sizeof(struct hash_node) + orig_elem_size;
+
+		buf      = xcalloc(counts_and_offsets[2 * i], node_size);
+		keys     = vhash_keys(table, i);
 		elements = vhash_elements(table, i);
 		it       = elements;
-                tmp      = buf;
+		tmp      = buf;
 		node     = from->buckets[i];
 
-                for (size_t j=0; j<counts_and_offsets[2 * i]; ++j) {
-			memcpy(tmp, node, sizeof(struct hash_node) + orig_elem_size);
-			tmp += sizeof(struct hash_node) + orig_elem_size;
+		for (size_t j=0; j<counts_and_offsets[2 * i]; ++j) {
+			memcpy(tmp, node, node_size);
+			tmp += node_size;
 			node = node->next;
-                }
+		}
 
-                qsort(buf, counts_and_offsets[2 * i],
-		      sizeof(struct hash_node) + orig_elem_size,
-                      cmp_hash_node);
+		qsort(buf, counts_and_offsets[2 * i], node_size,
+		      cmp_hash_node);
 
-                tmp = buf;
+		tmp = buf;
 		for (size_t j=0; j<counts_and_offsets[2 * i]; ++j) {
 			keys[j] = cast(struct hash_node*, tmp)->key;
 			transform(cast(struct hash_node*, tmp)->blob, it);
 			it += elem_size;
-			tmp += sizeof(struct hash_node) + orig_elem_size;
+			tmp += node_size;
 		}
 
-                xfree(buf);
+		xfree(buf);
 	}
 
 	xfree(counts_and_offsets);

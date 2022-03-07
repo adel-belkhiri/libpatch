@@ -8,6 +8,12 @@ QUIET_LINK    = @echo    '     LINK     ' $@;
 QUIET_GUILD   = @echo    '     GUILD    ' $@;
 QUIET_TESTS   = @echo    '     TESTS    ';
 QUIET_LCOV    = @echo    '     LCOV     ';
+QUIET_INSTALL = @echo    '     INSTALL  ';
+
+prefix?=/usr/local
+libdir?=$(prefix)/lib
+includedir?=$(prefix)/include
+
 
 -include .config.mk
 -include .local.mk
@@ -80,4 +86,13 @@ clean:
 	find . -iname "*.d" -delete
 	find . -iname "*.so" -delete
 
-.PHONY: all check clean cov
+install: all
+	$(QUIET_INSTALL)
+	@install -d $(DESTDIR)$(libdir)
+	@install -t $(DESTDIR)$(libdir) libpatch.so
+	@install -d $(DESTDIR)$(includedir)/libpatch
+	@install --mode 444 -t $(DESTDIR)$(includedir)/libpatch include/libpatch/patch.h
+	@install -d $(DESTDIR)$(includedir)/libpatch/x86_64
+	@install --mode 444 -t $(DESTDIR)$(includedir)/libpatch/x86_64 include/libpatch/x86_64/patch.h
+
+.PHONY: all check clean cov install

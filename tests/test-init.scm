@@ -3,9 +3,11 @@
 
 (test-begin "Library initialization")
 
-(test-error "Bad ABI" (init 1))
+(test-error "Bad ABI" &patch-exception
+            (init 1))
 
-(test-error "Finalization before initialization" (fini))
+(test-error "Finalization before initialization" &patch-exception
+            (fini))
 
 (test-assert "ABI 4" (init 4))
 

@@ -11,31 +11,37 @@
             add-trampoline/generic
             queue
             cancel
-            commit))
+            commit
+            patch-exception?
+            &patch-exception))
 
-(define (&bad-abi abi-version)
-  (make-exception
-   (make-non-continuable-error)
-   (make-exception-with-irritants abi-version)
-   (make-exception-with-message "Bad ABI version")))
+(define-exception-type &patch-exception &message
+  make-patch-exception
+  patch-exception?)
 
-(define (&bad-trampoline trampoline)
-  (make-exception
-   (make-non-continuable-error)
-   (make-exception-with-irritants trampoline)
-   (make-exception-with-message "Bad trampoline")))
+(define-public (&bad-abi! abi-version)
+  (raise-exception
+   (make-exception
+    (make-exception-with-irritants abi-version)
+    (make-patch-exception "Bad ABI version"))))
 
-(define (&bad-cookie cookie)
-  (make-exception
-   (make-non-continuable-error)
-   (make-exception-with-irritants cookie)
-   (make-exception-with-message "Bad cookie")))
+(define-public (&bad-trampoline! trampoline)
+  (raise-exception
+   (make-exception
+    (make-exception-with-irritants trampoline)
+    (make-patch-exception "Bad trampoline"))))
 
-(define (&bad-commit results)
-  (make-exception
-   (make-non-continuable-error)
-   (make-exception-with-irritants results)
-   (make-exception-with-message "Error while commiting patch")))
+(define-public (&bad-cookie! cookie)
+  (raise-exception
+   (make-exception
+    (make-exception-with-irritants cookie)
+    (make-patch-exception "Bad cookie"))))
+
+(define-public (&bad-commit! results)
+  (raise-exception
+   (make-exception
+    (make-exception-with-irritants results)
+    (make-patch-exception "Error while commiting patch"))))
 
 (define (wrap-ff ff)
   (lambda args
@@ -43,10 +49,10 @@
       (if (= ffi:PATCH_OK err)
           #t
           (make-exception
-           (make-non-continuable-error)
            (make-exception-with-irritants err)
-           (make-exception-with-message
-            ("Error while calling " (procedure-name ff))))))))
+           (make-patch-exception
+            (string-append
+             "Error while calling " (procedure-name ff))))))))
 
 (define init% (wrap-ff ffi:init))
 (define fini  (wrap-ff ffi:fini))
@@ -73,7 +79,7 @@
    (cond
     ([number? at] at)
     ([pointer? at] (pointer-address at))
-    (else (&bad-trampoline at)))))
+    (else (&bad-trampoline! at)))))
 
 (define (queue op . probe-args)
   (let ((cookie (make-c-struct (list uint64) (list 0)))
@@ -101,7 +107,7 @@
         [pcount (make-c-struct (list size_t) (list 0))])
     (if (= ffi:PATCH_OK (ffi:commit presults pcount))
         #t
-        (&bad-commit
+        (&bad-commit!
          (let ([count (car (parse-c-struct pcount (list size_t)))])
            (let lp ([vec (make-vector count #f)]
                     [ptr (dereference-pointer presults)]

@@ -36,15 +36,18 @@
   (let ([cookie (queue-command)])
     (guard
         (exn
-         [(exception-with-irritants? exn)
-          (= cookie (car (vector-ref (exeception-irritants exn) 0)))])
-      (commit))))
+         [(patch-exception? exn)
+          (= cookie (car (vector-ref (exception-irritants exn) 0)))]
+         [else #f])
+      (commit)
+      #f)))
 
 (define (good-commit? queue-command)
   (guard (exn (else #f))
     (begin
       (queue-command)
-      (commit))))
+      (commit)
+      #t)))
 
 (test-assert "Empty commit"
   (commit))

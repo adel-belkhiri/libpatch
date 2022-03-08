@@ -30,24 +30,24 @@
 (test-assert "Canceling all operations"
   (for-each (cut cancel <>) cookies))
 
-(test-error "Canceling none-existing operations"
+(test-error "Canceling none-existing operations" &patch-exception
   (for-each (cut cancel <>) cookies))
 
-(test-error "Invalid operation type"
+(test-error "Invalid operation type" &patch-exception
   (queue% -1 (string->pointer "patch_fini") 1))
 
-(test-error "Instruction offset too large"
+(test-error "Instruction offset too large" &patch-exception
   ;; Hopefully this function won't get that large.
   (queue% 'install (string->pointer "patch_init") 1000000))
 
-(test-error "Bad function"
+(test-error "Bad function" &patch-exception
   (queue% 'install (string->pointer "patch_DOES_NOT_EXIST") 0))
 
-(test-error "No function at address"
+(test-error "No function at address" &patch-exception
   (queue% 'install 1))
 
 (when risc? (test-skip 1))
-(test-error "Address not on an instruction boundary"
+(test-error "Address not on an instruction boundary" &patch-exception
   (let ([fn (pointer-address
              (foreign-library-pointer #f "patch_init"))])
     (let lp ([n 1])

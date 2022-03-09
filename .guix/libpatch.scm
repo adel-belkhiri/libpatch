@@ -86,3 +86,6 @@ CFLAGS=$(DEBUG) $(ASAN) $(COVERAGE) $(STATIC_ANALYSIS)" %output))))))))))
     (native-inputs
      (modify-inputs (package-native-inputs libpatch)
        (prepend lcov tar)))))
+
+;; This greatly speed up tools using guix shell.
+libpatch

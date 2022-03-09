@@ -1,2 +1,2 @@
 #!/bin/sh
-guix shell --pure -D -f guix.scm -- make -j $(nproc)
+./dev-env make -j $(nproc)

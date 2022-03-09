@@ -146,7 +146,7 @@
    your usage.  However, if you are using Guix, simply do:
 
    #+begin_src sh
-     guix shell --pure -D -f guix.scm
+     ./dev-env
    #+end_src
 
    to have a shell setup for development.

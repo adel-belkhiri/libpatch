@@ -9,13 +9,15 @@ QUIET_GUILD   = @echo    '     GUILD    ' $@;
 QUIET_TESTS   = @echo    '     TESTS    ';
 QUIET_LCOV    = @echo    '     LCOV     ';
 QUIET_INSTALL = @echo    '     INSTALL  ';
-
-prefix?=/usr/local
-libdir?=$(prefix)/lib
-includedir?=$(prefix)/include
-
+QUIET_TAR     = @echo    '     TAR      ' $@;
 
 -include .config.mk
+
+prefix?=$(DESTDIR)/usr/local
+libdir?=$(prefix)/lib
+includedir?=$(prefix)/include
+datarootdir?=$(prefix)/share
+
 -include .local.mk
 
 ARCH?=$(shell uname --machine)
@@ -60,22 +62,26 @@ libpatch.so: $(OBJECTS)
 %.o: %.c
 	$(QUIET_CC) $(CC) $(CPPFLAGS) -MMD $(CFLAGS) -fPIC -c -o $@ $<
 
+-include $(OBJECTS:%.o=%.d)
+
 %.o: %.s
 	$(QUIET_ASM) $(CC) -r -c -o $@ $<
 
 %.go: %.scm
 	$(QUIET_GUILD) ./pre-inst-env ./tools/compile-scheme $< $@ | awk '$$0 !~ /wrote.+/'
 
-cov: check
+coverage-html: check
 	$(QUIET_LCOV) lcov --no-external --capture --directory . --output coverage.info && \
-	              lcov --remove coverage.info "*/core/panic.c" "*/include/.libpatch/*" "*/mem/alloc.c" --output coverage.info && \
-	              genhtml -o coverage-html coverage.info
+	              lcov --remove coverage.info "*/core/panic.c" "*/include/.libpatch/*" "*/mem/alloc.c" \
+	                   --output coverage.info && \
+	              genhtml -o $@ coverage.info
 
-
--include $(OBJECTS:%.o=%.d)
+cov.tgz: coverage-html
+	$(QUIET_TAR) tar -zcvf $@ $^
 
 clean:
-	rm -rf coverage-html
+	$(RM) -r coverage-html
+	$(RM) cov.tgz
 	find . -iname "*.info" -delete
 	find . -iname "*.gcno" -delete
 	find . -iname "*.gcda" -delete
@@ -88,11 +94,16 @@ clean:
 
 install: all
 	$(QUIET_INSTALL)
-	@install -d $(DESTDIR)$(libdir)
-	@install -t $(DESTDIR)$(libdir) libpatch.so
-	@install -d $(DESTDIR)$(includedir)/libpatch
-	@install --mode 444 -t $(DESTDIR)$(includedir)/libpatch include/libpatch/patch.h
-	@install -d $(DESTDIR)$(includedir)/libpatch/x86_64
-	@install --mode 444 -t $(DESTDIR)$(includedir)/libpatch/x86_64 include/libpatch/x86_64/patch.h
+	@install -d $(libdir)
+	@install -t $(libdir) libpatch.so
+	@install -d $(includedir)/libpatch
+	@install --mode 444 -t $(includedir)/libpatch include/libpatch/patch.h
+	@install -d $(includedir)/libpatch/x86_64
+	@install --mode 444 -t $(includedir)/libpatch/x86_64 include/libpatch/x86_64/patch.h
 
-.PHONY: all check clean cov install
+install-cov: cov.tgz
+	$(QUIET_INSTALL)
+	@install -d $(datarootdir)
+	@install --mode 444 -t $(datarootdir) cov.tgz
+
+.PHONY: all check clean install

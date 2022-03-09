@@ -1,0 +1,2 @@
+#!/bin/sh
+guix build --keep-failed --rounds=2 -f .guix/libpatch.scm

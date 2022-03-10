@@ -45,7 +45,7 @@
                  (format port "CFLAGS=-O0 -g\n"))))))))
     (inputs (list capstone liburcu))
     (native-inputs (list coreutils pkg-config gcc-toolchain-11 guile-3.0))
-    (synopsis "dynamic binary patcher")
+    (synopsis "Dynamic binary patcher")
     (description "libpatch is a lighweight c library that can be used by
 tracers, debuggers and other tools for insertion of probes in a program at
 runtime.  it has many strategies to minimize probe's overhead and maximize

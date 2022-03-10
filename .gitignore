@@ -2,7 +2,7 @@ GPATH
 GRTAGS
 GTAGS
 .local.mk
-coverage-html
+coverage*
 *.info
 *.gcno
 *.gcda

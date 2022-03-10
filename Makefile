@@ -70,18 +70,22 @@ libpatch.so: $(OBJECTS)
 %.go: %.scm
 	$(QUIET_GUILD) ./pre-inst-env ./tools/compile-scheme $< $@ | awk '$$0 !~ /wrote.+/'
 
-coverage-html: check
-	$(QUIET_LCOV) lcov --no-external --capture --directory . --output coverage.info && \
-	              lcov --remove coverage.info "*/core/panic.c" "*/include/.libpatch/*" "*/mem/alloc.c" \
-	                   --output coverage.info && \
-	              genhtml -o $@ coverage.info
+LCOV=lcov --rc lcov_branch_coverage=1
 
-cov.tgz: coverage-html
-	$(QUIET_TAR) tar -zcvf $@ $^
+coverage.info: check
+	$(QUIET_LCOV) $(LCOV) --no-external --capture --directory . --output $@ && \
+	              $(LCOV) --remove $@ "*/core/panic.c" "*/include/.libpatch/*" "*/mem/alloc.c" \
+	                      --output $@
+
+coverage-html: coverage.info
+	@genhtml -o $@ $^
+
+coverage-summary.txt: coverage.info
+	$(QUIET_LCOV) $(LCOV) --summary $^ | awk 'NR > 2'> $@
 
 clean:
 	$(RM) -r coverage-html
-	$(RM) cov.tgz
+	$(RM) coverage-summary.txt
 	find . -iname "*.info" -delete
 	find . -iname "*.gcno" -delete
 	find . -iname "*.gcda" -delete
@@ -101,9 +105,9 @@ install: all
 	@install -d $(includedir)/libpatch/x86_64
 	@install --mode 444 -t $(includedir)/libpatch/x86_64 include/libpatch/x86_64/patch.h
 
-install-cov: cov.tgz
+install-cov: coverage-summary.txt
 	$(QUIET_INSTALL)
 	@install -d $(datarootdir)
-	@install --mode 444 -t $(datarootdir) cov.tgz
+	@install --mode 444 -t $(datarootdir) $^
 
-.PHONY: all check clean install
+.PHONY: all check clean install install-cov

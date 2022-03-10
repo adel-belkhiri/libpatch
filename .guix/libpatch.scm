@@ -60,7 +60,7 @@ possible coverage.  the library support many popular hardware architecture.")
     (name "libpatch-cov")
     (arguments
      (append
-      `(#:test-target "cov.tgz")
+      `(#:test-target "coverage-summary.txt")
       (substitute-keyword-arguments (package-arguments libpatch)
         ((#:phases phases)
          `(modify-phases ,phases

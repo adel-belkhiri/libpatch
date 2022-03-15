@@ -33,6 +33,10 @@ ASM_SOURCES=$(wildcard arch/$(ARCH)/*s)
 OBJECTS=$(SOURCES:%.c=%.o) $(ASM_SOURCES:%.s=%.o)
 DEPS=capstone liburcu-bp
 
+# Test library
+TSOURCES=$(wildcard tests/libtest/*.S tests/libtest/$(ARCH)/*.S)
+TOBJECTS=$(TSOURCES:%.S=%.o)
+
 # Scheme bindings
 GSOURCES=$(wildcard libpatch/*.scm)
 GOBJECTS=$(GSOURCES:%.scm=%.go)
@@ -50,7 +54,7 @@ LIBS=-pthread -ldl $(shell pkg-config --libs-only-l $(DEPS))
 
 all: libpatch.so
 
-check: all $(GOBJECTS)
+check: all $(GOBJECTS) tests/libtest.so
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(GTESTS)
 
 print-%:
@@ -59,6 +63,9 @@ print-%:
 libpatch.so: $(OBJECTS)
 	$(QUIET_LINK) $(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -shared -o $@ $^ $(LIBS)
 
+tests/libtest.so: $(TOBJECTS)
+	$(QUIET_LINK) $(CC) -shared -o $@ $^
+
 %.o: %.c
 	$(QUIET_CC) $(CC) $(CPPFLAGS) -MMD $(CFLAGS) -fPIC -c -o $@ $<
 
@@ -66,6 +73,9 @@ libpatch.so: $(OBJECTS)
 
 %.o: %.s
 	$(QUIET_ASM) $(CC) -r -c -o $@ $<
+
+tests/%.o: tests/%.S
+	$(QUIET_ASM) $(CC) -I arch/$(ARCH) -r -c -o $@ $<
 
 %.go: %.scm
 	$(QUIET_GUILD) ./pre-inst-env ./tools/compile-scheme $< $@ | awk '$$0 !~ /wrote.+/'

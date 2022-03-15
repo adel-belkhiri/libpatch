@@ -11,6 +11,6 @@
 (define (main args)
   (prepend-to-env "GUILE_LOAD_PATH" ".")
   (prepend-to-env "GUILE_LOAD_COMPILED_PATH" ".")
-  (prepend-to-env "GUILE_EXTENSIONS_PATH" ".")
+  (prepend-to-env "GUILE_EXTENSIONS_PATH" ".:./tests")
   (setenv "GUILE_AUTO_COMPILE" "0")
   (exit (status:exit-val (apply system* (cdr args)))))

@@ -8,4 +8,5 @@
    (projectile-project-test-cmd . "./tools/run-all-tests")
    (eval . (put 'test-assert 'scheme-indent-function 1))
    (eval . (put 'test-error 'scheme-indent-function 1))
+   (eval . (put 'test-patch-error 'scheme-indent-function 1))
    (eval . (put 'repeat 'scheme-indent-function 1)))))

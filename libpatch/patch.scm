@@ -48,11 +48,13 @@
     (let ((err (apply ff args)))
       (if (= ffi:PATCH_OK err)
           #t
-          (make-exception
-           (make-exception-with-irritants err)
-           (make-patch-exception
-            (string-append
-             "Error while calling " (procedure-name ff))))))))
+          (raise-exception
+           (make-exception
+            (make-exception-with-irritants err)
+            (make-patch-exception
+             (string-append
+              "Error while calling "
+              (or (procedure-name ff) "")))))))))
 
 (define init% (wrap-ff ffi:init))
 (define fini  (wrap-ff ffi:fini))

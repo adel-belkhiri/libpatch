@@ -3,56 +3,54 @@
 (use-modules
  (srfi srfi-26))
 
-(test-begin "Operation scheduling")
-
 (define cookies '())
+
+(define default-target
+  (list (string->pointer "patch_me") patch-me/fit))
 
 (define (add-cookie! cookie)
   (set! cookies (cons cookie cookies)))
 
-(define (queue% . args)
-  (apply queue (append args (list %null-pointer %null-pointer))))
+(define* (queue% op
+                 #:key
+                 (target default-target)
+                 (handler (list %null-pointer %null-pointer)))
+  (apply queue (append (cons op target) handler)))
+
+(test-begin "Operation scheduling")
 
 (test-assert "Installing probe"
-  (repeat 10
-    (let ([func (string->pointer "patch_fini")]
-          [func-offset 1])
-      (add-cookie!
-       (queue% 'install func func-offset)))))
+  (repeat 10 (add-cookie! (queue% 'install))))
+
+(test-assert "Probe with absolute address"
+  (add-cookie! (queue% 'install
+                       #:target (list (libtest-addr "patch_me")))))
 
 (test-assert "Uninstalling probe"
-  (repeat 10
-    (let ([func (string->pointer "patch_init")]
-          [func-offset 0])
-      (add-cookie!
-       (queue% 'uninstall func func-offset)))))
+  (repeat 10 (add-cookie! (queue% 'uninstall))))
 
 (test-assert "Canceling all operations"
   (for-each (cut cancel <>) cookies))
 
-(test-error "Canceling none-existing operations" &patch-exception
+(test-patch-error "Canceling none-existing operations"
   (for-each (cut cancel <>) cookies))
 
-(test-error "Invalid operation type" &patch-exception
-  (queue% -1 (string->pointer "patch_fini") 1))
+(test-patch-error "Invalid operation type"
+  (queue% -1))
 
-(test-error "Instruction offset too large" &patch-exception
+(test-patch-error "Instruction offset too large"
   ;; Hopefully this function won't get that large.
-  (queue% 'install (string->pointer "patch_init") 1000000))
+  (queue% 'install #:target (list (string->pointer "patch_me") patch-me/out-of-bound)))
 
-(test-error "Bad function" &patch-exception
-  (queue% 'install (string->pointer "patch_DOES_NOT_EXIST") 0))
+(test-patch-error "Bad function"
+  (queue% 'install #:target (list (string->pointer "DOES_NOT_EXIST") 0)))
 
-(test-error "No function at address" &patch-exception
-  (queue% 'install 1))
+(test-patch-error "No function at address"
+  (queue% 'install #:target (list 1)))
 
 (when risc? (test-skip 1))
-(test-error "Address not on an instruction boundary" &patch-exception
-  (let ([fn (pointer-address
-             (foreign-library-pointer #f "patch_init"))])
-    (let lp ([n 1])
-      (queue% 'install (+ n fn))
-      (lp (1+ n)))))
+(test-patch-error "Address not on an instruction boundary"
+  (queue% 'install #:target (list patch-me/misalign)))
 
 (fini)
 

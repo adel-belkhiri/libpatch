@@ -19,7 +19,7 @@
 (define-public libpatch
   (package
     (name "libpatch")
-    (version "1.0")
+    (version "1.0.1")
     (source
      (local-file ".." "libpatch" #:recursive? #t))
     (build-system gnu-build-system)
@@ -41,8 +41,7 @@
            (lambda* _
              (call-with-output-file ".config.mk"
                (lambda (port)
-                 (format port "prefix=~a\n" %output)
-                 (format port "CFLAGS=-O0 -g\n"))))))))
+                 (format port "prefix=~a\n" %output))))))))
     (inputs (list capstone liburcu))
     (native-inputs (list coreutils pkg-config gcc-toolchain-11 guile-3.0))
     (synopsis "Dynamic binary patcher")

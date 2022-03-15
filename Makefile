@@ -88,7 +88,7 @@ coverage.info: check
 	                      --output $@
 
 coverage-html: coverage.info
-	@genhtml -o $@ $^
+	@genhtml --branch-coverage -o $@ $^
 
 coverage-summary.txt: coverage.info
 	$(QUIET_LCOV) $(LCOV) --summary $^ | awk 'NR > 2'> $@

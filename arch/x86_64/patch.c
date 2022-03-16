@@ -17,10 +17,6 @@
 #include "mem/alloc.h"
 #include "utils/page.h"
 
-#define CALL_INSN_SIZE 5
-#define JMP_INSN_SIZE  5
-#define ABS_JMP_SIZE (6 + 8)
-
 int membarrier(int cmd, unsigned int flags, int cpu_id)
 {
 	return syscall(SYS_membarrier, cmd, flags, cpu_id);
@@ -48,16 +44,15 @@ static void store_jmp(struct patch_struct *patch)
 	store_byte(patch->orig_insns[0].address, 0xe8);
 }
 
-static void store_abs_jump(uptr from, uptr to)
+static void store_abs_jump(uptr buf, uptr to)
 {
 	u8 jmp[] = { 0xff, 0x25, 0x00, 0x00, 0x00, 0x00 };
 
-	memcpy(cast(void*, from), &jmp, sizeof(jmp));
+	memcpy(cast(void*, buf), &jmp, sizeof(jmp));
 
-	from += sizeof(jmp);
+	buf += sizeof(jmp);
 
-	memcpy(cast(void*, from), &to, sizeof(to));
-
+	memcpy(cast(void*, buf), &to, sizeof(to));
 }
 
 static bool can_reach(struct patch_struct *patch, void *target)
@@ -396,7 +391,6 @@ void unpatch_end_arch(void)
 
 static patch_err_t patch_fit_insn(const struct patch_tp *tp, struct patch_struct *patch)
 {
-	size_t olx_size;
 	struct patch_insn *insn;
 	uptr start, end;
 
@@ -407,17 +401,10 @@ static patch_err_t patch_fit_insn(const struct patch_tp *tp, struct patch_struct
 	patch->orig_insns_count = 1;
 
 	insn->olx_offset = 0;
-
-	olx_size = insn->size + ABS_JMP_SIZE;
-
-	patch->olx_entry = cast(uptr, xmalloc(olx_size));
-
-	memcpy(cast(void*, patch->olx_entry), insn->bytes, insn->size);
-	store_abs_jump(patch->olx_entry + insn->size, insn->address + insn->size);
-
-	make_region_rwx(patch->olx_entry, olx_size);
-
 	patch->arch.algo = ARCH_ALGO_FIT;
+
+	patch->olx_entry = make_olx(&tp->insns[tp->func_off],
+				    patch->orig_insns_count);
 
 	start = patch->orig_insns[0].address;
 	end   = start + patch->orig_insns[0].size;

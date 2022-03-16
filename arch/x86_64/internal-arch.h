@@ -25,6 +25,14 @@ struct patch_struct_arch {
 #  define DISASSEMBLER_ARCH CS_ARCH_X86
 #  define DISASSEMBLER_MODE CS_MODE_64
 
+#  define CALL_INSN_SIZE 5
+#  define JMP_INSN_SIZE  5
+#  define ABS_JMP_SIZE   6
+/* rax, rax, movabs, mov, pop, ABS_JMP */
+#  define ABS_CALL_SIZE (1 + 1 + 10 + 5 + 1 + ABS_JMP_SIZE)
+
+extern uptr make_olx(cs_insn *insns, size_t insns_cnt);
+
 #endif	/* ! __ASSEMBLER__ */
 
 #define GENERIC_TRAMPOLINE_SIZE_ARCH 14

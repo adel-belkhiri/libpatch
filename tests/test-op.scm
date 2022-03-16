@@ -5,9 +5,6 @@
 
 (define cookies '())
 
-(define default-target
-  (list (string->pointer "patch_me") patch-me/fit))
-
 (define (add-cookie! cookie)
   (set! cookies (cons cookie cookies)))
 
@@ -38,20 +35,21 @@
 (test-patch-error "Invalid operation type"
   (queue% -1))
 
-(test-patch-error "Instruction offset too large"
-  ;; Hopefully this function won't get that large.
-  (queue% 'install #:target (list (string->pointer "patch_me") patch-me/out-of-bound)))
-
 (test-patch-error "Bad function"
   (queue% 'install #:target (list (string->pointer "DOES_NOT_EXIST") 0)))
 
 (test-patch-error "No function at address"
   (queue% 'install #:target (list 1)))
 
-(when risc? (test-skip 1))
-(test-patch-error "Address not on an instruction boundary"
-  (queue% 'install #:target (list patch-me/misalign)))
+(unless (eq? arch 'x86_64) (test-skip "x86-64"))
+(test-group "x86-64"
+  (test-patch-error "Instruction offset too large"
+    (queue% 'install #:target (list (string->pointer "patch_me")
+                                    x86-64/out-of-bound)))
 
-(fini)
+  (test-patch-error "Address not on an instruction boundary"
+    (queue% 'install #:target (list x86-64/misalign))))
 
 (test-end "Operation scheduling")
+
+(fini)

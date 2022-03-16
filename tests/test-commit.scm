@@ -12,10 +12,6 @@
 (define (trigger-probe)
   (patch-me 0))
 
-;;; Target where to install our probe.
-(define default-target
-  (list (string->pointer "patch_me") patch-me/fit))
-
 (define* (queue% op
                  #:key
                  (target default-target)
@@ -58,7 +54,7 @@
        (trigger-probe)
        (let ((after-probe (capture-probe)))
          (trigger-probe)
-         (queue% 'uninstall)
+         (queue% 'uninstall #:target target)
          (commit)
          (trigger-probe)
          (and (not before-probe)
@@ -67,36 +63,54 @@
 
 (test-begin "Commiting operations")
 
-(test-assert "Empty commit"
-  (commit))
+(unless (eq? arch 'x86_64) (test-skip "x86_64"))
+(test-group "x86_64"
 
-(test-assert "Uninstalling a not installed patch"
-  (bad-commit? (lambda () (queue% 'uninstall))))
+  (test-assert "Try to patch too small instruction"
+    (not (patch! #:target
+                 (list (string->pointer "patch_me") x86-64/too-small))))
 
-(test-assert "Installing and removing a patch"
-  (and
-   (good-commit? (lambda () (queue% 'install)))
-   (good-commit? (lambda () (queue% 'uninstall)))))
+  (test-assert "Patch fit"
+    (patch!))
 
-(unless patch-me/too-small (test-skip 1))
-(test-assert "Try to patch too small instruction"
-  (not (patch! #:target
-               (list (string->pointer "patch_me") patch-me/too-small))))
+  (test-assert "Patch fit relative call"
+    (patch! #:target
+            (list (string->pointer "patch_me")
+                  x86-64/fit-relative-call)))
 
-(unless patch-me/fit (test-skip 1))
-(test-assert "Patch fit"
-  (patch!))
+  (test-assert "Patch fit relative jump"
+    (patch! #:target
+            (list (string->pointer "patch_me")
+                  x86-64/fit-relative-jump)))
 
-(unless patch-me/fit-relative (test-skip 1))
-(test-assert "Patch fit relative"
-  (patch! #:target
-          (list (string->pointer "patch_me") patch-me/fit-relative)))
+  (test-assert "Patch fit relative jump conditional"
+    (patch! #:target
+            (list (string->pointer "patch_me")
+                  x86-64/fit-relative-jump-cond)))
 
-(test-assert "Can't patch where a patch is"
-  (and
-   (good-commit? (lambda () (queue% 'install)))
-   (bad-commit? (lambda () (queue% 'install)))))
+  (test-assert "Patch fit relative mov"
+    (patch! #:target
+            (list (string->pointer "patch_me")
+                  x86-64/fit-relative-mov))))
 
-(fini)
+(test-group "All architecture"
+
+  (test-assert "Empty commit"
+    (commit))
+
+  (test-assert "Uninstalling a not installed patch"
+    (bad-commit? (lambda () (queue% 'uninstall))))
+
+  (test-assert "Installing and removing a patch"
+    (and
+     (good-commit? (lambda () (queue% 'install)))
+     (good-commit? (lambda () (queue% 'uninstall)))))
+
+  (test-assert "Can't patch where a patch is"
+    (and
+     (good-commit? (lambda () (queue% 'install)))
+     (bad-commit? (lambda () (queue% 'install))))))
 
 (test-end "Commiting operations")
+
+(fini)

@@ -51,31 +51,19 @@
   (module-function libtest "patch_me"
                    #:arg-types (list int)))
 
-(define patch-me/fit
-  (case arch
-    ((x86_64) 6)
-    (else #f)))
+(define x86-64/fit 6)
+(define x86-64/fit-relative-call 8)
+(define x86-64/fit-relative-jump 9)
+(define x86-64/fit-relative-jump-cond 12)
+(define x86-64/fit-relative-mov 15)
+(define x86-64/too-small 28)
+(define x86-64/out-of-bound 29)
+(define x86-64/misalign (+ (libtest-addr "patch_me") 2))
 
-(define patch-me/fit-relative
-  (case arch
-    ((x86_64) 8)
-    (else #f)))
-
-(define patch-me/too-small
-  (case arch
-     ((x86_64) 11)
-     (else #f)))
-
-(define patch-me/out-of-bound
-  (case arch
-    ((x86_64) 12)
-    (else #f)))
-
-(define patch-me/misalign
-  (false-if-exception
-   (+ (libtest-addr "patch_me")
-      (case arch
-        ((x86_64) 2)
-        (else (throw 'no-misalign))))))
+(define default-target
+  (list (string->pointer "patch_me")
+        (case arch
+          ((x86_64) x86-64/fit)
+          (else #f))))
 
 (init 4)

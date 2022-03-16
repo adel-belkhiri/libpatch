@@ -2,6 +2,10 @@
         .global libpatch_generic_trampoline
         .type libpatch_generic_trampoline, %function
 libpatch_generic_trampoline:
+
+        /* save status */
+        pushfq
+
         .cfi_startproc
         sub $152, %rsp
         .cfi_adjust_cfa_offset 152
@@ -34,7 +38,7 @@ libpatch_generic_trampoline:
         movq %rdi, 24(%rsp)
 
         /* pc */
-        movq 152(%rsp), %rdi
+        movq 160(%rsp), %rdi
         subq $5, %rdi
         movq %rdi, 8(%rsp)
 
@@ -53,7 +57,7 @@ libpatch_generic_trampoline:
 	pop %rsp
 
         /* Store continuation (OLX). */
-        movq %rax, 152(%rsp)
+        movq %rax, 160(%rsp)
 
         /* status */
         push 24(%rsp)
@@ -72,6 +76,9 @@ libpatch_generic_trampoline:
 
 	add $152, %rsp
         .cfi_adjust_cfa_offset -152
+
+        /* restore status */
+        popfq
 
         retq
         .cfi_endproc

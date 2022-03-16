@@ -10,10 +10,32 @@ patch_me:
 	mov    %edi,-0x4(%rbp)
 	mov    -0x4(%rbp),%eax
 	mov    %eax,%esi
-	mov    $0x402019,%edi
+	mov    $0x402019,%edi   /* fit */
 	mov    $0x0,%eax
-	call   fake_printf
-	nop
+	call   fake_printf      /* fit-relative-call */
+	jmp    next             /* fit-relative-jump */
+	int3
+continue:
+	test   %rax, %rax
+	jne    error            /* fit-relative-jump-cond */
+	jmp    next2
+continue2:
+        movq   $0xafafafaf, %rax
+        movq   0x6(%rip), %rax /* fit-relative-mov */
+        test   %rax, %rax
+        jz     continue3
+        int3
+        .skip 8, 0x00
+continue3:
 	leave
-	ret
+	ret                    /* too-small */
 	.size patch_me, .-patch_me
+	.skip 255
+next:
+	jmp continue
+	int3
+next2:
+	jmp continue2
+	int3
+error:
+        int3

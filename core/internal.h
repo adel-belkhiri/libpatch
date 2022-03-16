@@ -33,7 +33,6 @@ struct patch_tp {
  */
 #define MAX_INSN_SIZE 16
 struct patch_insn {
-	cs_detail *detail;
 	u64 address;
 	u16 size;
 	u8  bytes[MAX_INSN_SIZE];
@@ -63,27 +62,16 @@ static inline void copy_patch_insn(struct patch_insn *pinsn, cs_insn *cinsn)
 {
 	assert(cinsn && cinsn->size <= MAX_INSN_SIZE);
 
-	pinsn->detail  = cinsn->detail;
 	pinsn->address = cinsn->address;
 	pinsn->size    = cinsn->size;
 
 	memcpy(pinsn->bytes, cinsn->bytes, cinsn->size);
-
-	/* Takes ownership of detail. */
-	cinsn->detail = NULL;
 }
 
 static inline void drop_patch_insn(struct patch_struct *patch)
 {
-	/* CAUTION: capstone could use another allocator? */
-	for (size_t i=0; i<patch->orig_insns_count; ++i) {
-
-		struct patch_insn *insn = &patch->orig_insns[i];
-
-		if (insn->detail) {
-			free(insn->detail);
-		}
-	}
+	/* NOP */
+	(void)patch;
 }
 
 #define for_each_orig_patch_insn(it, patch)				\

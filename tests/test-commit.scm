@@ -39,6 +39,32 @@
       (commit)
       #t)))
 
+(define* (patch! #:key (target default-target))
+  (parameterize ((capture-probe #f))
+    (and
+     (good-commit?
+      (lambda ()
+        (queue% 'install
+                #:target target
+                #:handler
+                (list
+                 (procedure->pointer
+                  void
+                  (lambda (ctx)
+                    (capture-probe (not (capture-probe))))
+                  (list '*))
+                 %null-pointer))))
+     (let ((before-probe (capture-probe)))
+       (trigger-probe)
+       (let ((after-probe (capture-probe)))
+         (trigger-probe)
+         (queue% 'uninstall)
+         (commit)
+         (trigger-probe)
+         (and (not before-probe)
+              after-probe
+              (not (capture-probe))))))))
+
 (test-begin "Commiting operations")
 
 (test-assert "Empty commit"
@@ -52,38 +78,19 @@
    (good-commit? (lambda () (queue% 'install)))
    (good-commit? (lambda () (queue% 'uninstall)))))
 
-(when risc? (test-skip 1))
+(unless patch-me/too-small (test-skip 1))
 (test-assert "Try to patch too small instruction"
-  (bad-commit?
-   (lambda ()
-     (queue% 'install
-             #:target
-             (list (string->pointer "patch_me")
-                   patch-me/too-small)))))
+  (not (patch! #:target
+               (list (string->pointer "patch_me") patch-me/too-small))))
 
-(test-assert "Running a patch"
-  (parameterize ((capture-probe #f))
-    (and
-     (good-commit?
-      (lambda ()
-        (queue% 'install
-                #:handler
-                (list
-                 (procedure->pointer void
-                                     (lambda (ctx)
-                                       (capture-probe (not (capture-probe))))
-                                     (list '*))
-                 %null-pointer))))
-     (let ((before-probe (capture-probe)))
-       (trigger-probe)
-       (let ((after-probe (capture-probe)))
-         (trigger-probe)
-         (queue% 'uninstall)
-         (commit)
-         (trigger-probe)
-         (and (not before-probe)
-              after-probe
-              (not (capture-probe))))))))
+(unless patch-me/fit (test-skip 1))
+(test-assert "Patch fit"
+  (patch!))
+
+(unless patch-me/fit-relative (test-skip 1))
+(test-assert "Patch fit relative"
+  (patch! #:target
+          (list (string->pointer "patch_me") patch-me/fit-relative)))
 
 (test-assert "Can't patch where a patch is"
   (and

@@ -54,18 +54,22 @@
 (define patch-me/fit
   (case arch
     ((x86_64) 6)
-    (else -1)))
+    (else #f)))
+
+(define patch-me/fit-relative
+  (case arch
+    ((x86_64) 8)
+    (else #f)))
 
 (define patch-me/too-small
-  (false-if-exception
-   (case arch
+  (case arch
      ((x86_64) 11)
-     (else (throw 'no-too-small)))))
+     (else #f)))
 
 (define patch-me/out-of-bound
   (case arch
     ((x86_64) 12)
-    (else -1)))
+    (else #f)))
 
 (define patch-me/misalign
   (false-if-exception

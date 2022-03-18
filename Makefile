@@ -11,6 +11,8 @@ QUIET_LCOV    = @echo    '     LCOV     ';
 QUIET_INSTALL = @echo    '     INSTALL  ';
 QUIET_TAR     = @echo    '     TAR      ' $@;
 
+GCC_WARNINGS=-Warray-bounds=2 -Wno-override-init -Wattribute-alias -Wcast-align -Wchar-subscripts -Wdouble-promotion -Wduplicated-branches -Wduplicated-cond -Wunreachable-code -Wendif-labels -Wextra -Wfloat-equal -Winit-self -Winline -Wcast-align -Wmissing-include-dirs -Wno-unused-parameter -Wnonnull -Wnonnull-compare -Wnull-dereference -Wshadow -Wsign-compare -Wstrict-overflow=5 -Wstringop-overflow=4 -Wno-stringop-truncation -Wuninitialized -Wwrite-strings
+
 -include .config.mk
 
 prefix?=$(DESTDIR)/usr/local
@@ -45,7 +47,7 @@ GOBJECTS=$(GSOURCES:%.scm=%.go)
 GTESTS=$(wildcard tests/test-*.scm)
 
 CPPFLAGS=-I. -Iinclude -iprefix include/libpatch -Iarch/$(ARCH) -include include/.libpatch/def.h
-CFLAGS+=-Wall -Wextra -fvisibility=hidden
+CFLAGS+=-Wall -Wextra $(GCC_WARNINGS) -fvisibility=hidden
 
 CPPFLAGS+=$(shell pkg-config --cflags-only-I $(DEPS))
 CFLAGS+=$(shell pkg-config --cflags-only-other $(DEPS))

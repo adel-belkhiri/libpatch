@@ -16,23 +16,6 @@
   #:use-module (guix packages)
   #:use-module (guix utils))
 
-;;; Guix is using an old version of Capstone.  There's a pending patch to bump
-;;; the version to 4.0.2.  In the mean time, we use our own version.
-(define capstone%
-  (package
-    (inherit capstone)
-    (name "capstone")
-    (version "4.0.2")
-    (source (origin
-              (method git-fetch)
-              (uri (git-reference
-                    (url "https://github.com/aquynh/capstone")
-                    (commit version)))
-              (file-name (git-file-name name version))
-              (sha256
-               (base32
-                "0y5g74yjyliciawpn16zhdwya7bd3d7b1cccpcccc2wg8vni1k2w"))))))
-
 (define-public libpatch
   (package
     (name "libpatch")
@@ -59,7 +42,7 @@
              (call-with-output-file ".config.mk"
                (lambda (port)
                  (format port "prefix=~a\n" %output))))))))
-    (inputs (list capstone% liburcu))
+    (inputs (list capstone liburcu))
     (native-inputs (list coreutils pkg-config gcc-toolchain-11 guile-3.0))
     (synopsis "Dynamic binary patcher")
     (description "libpatch is a lighweight c library that can be used by

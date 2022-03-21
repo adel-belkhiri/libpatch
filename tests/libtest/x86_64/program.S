@@ -27,6 +27,14 @@ continue2:
         int3
         .skip 8, 0x00
 continue3:
+        movq $0xafafafaf, %rax
+        push 0x7(%rip)
+        pop %rax
+        test %rax, %rax
+        jz continue4
+        int3
+        .skip 8, 0x00
+continue4:
 	leave
 	ret                    /* too-small */
 	.size patch_me, .-patch_me

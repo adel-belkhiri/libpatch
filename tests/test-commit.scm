@@ -98,7 +98,12 @@
   (test-assert "Patch fit relative mov"
     (patch! #:target
             (list (string->pointer "patch_me")
-                  x86-64/fit-relative-mov))))
+                  x86-64/fit-relative-mov)))
+
+  (test-assert "Patch fit relative push"
+    (patch! #:target
+            (list (string->pointer "patch_me")
+                  x86-64/fit-relative-push))))
 
 (test-group "All architecture"
 

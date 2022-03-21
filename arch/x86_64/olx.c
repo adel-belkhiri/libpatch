@@ -91,6 +91,102 @@ static void push_call(bv_t **pdisps, bv_t **pilist, bv_t **pdlist, uptr from, up
 	push_abs_jump(pdisps, pilist, pdlist, to);
 }
 
+static void push_relative_push(bv_t **pilist, const cs_insn *insn)
+{
+	u8 emulate_push[] = {
+
+		/* 2x push %rax */
+		0x50, 0x50,
+
+		/* movabs PC, %rax */
+		0x48, 0xb8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+
+		/* mov %rax, 0x8(%rsp) */
+		0x48, 0x89, 0x44, 0x24, 0x08,
+
+		/* pop %rax */
+		0x58
+	};
+
+	uptr pc;
+
+	pc = insn->address + insn->size + insn->detail->x86.disp;
+
+	memcpy(emulate_push + 4, cast(void*, pc), sizeof(pc));
+
+	*pilist = push_bytevector(*pilist, &emulate_push, sizeof(emulate_push));
+}
+
+static void push_relative_generic(bv_t **pdisps, bv_t **pilist, bv_t **pdlist,
+				  const cs_insn *insn, enum x86_reg free_reg)
+{
+	u8 buf[MAX_INSN_SIZE];
+	u8 push, pop, modrm;
+	u32 disp;
+	struct resolve resolve;
+	u8 new_rm;
+	cs_x86 *x86;
+
+	x86 = &insn->detail->x86;
+
+	memcpy(buf, insn->bytes, insn->size);
+
+	switch (free_reg) {
+	case X86_REG_RBX:
+		new_rm = 0b011;
+		push   = 0x53;
+		pop    = 0x5b;
+		modrm  = 0x1d;
+		break;
+	case X86_REG_RCX:
+		new_rm = 0b001;
+		push   = 0x51;
+		pop    = 0x59;
+		modrm  = 0x0d;
+		break;
+	case X86_REG_RDI:
+		new_rm = 0b111;
+		push   = 0x57;
+		pop    = 0x5f;
+		modrm  = 0x3d;
+		break;
+	case X86_REG_RDX:
+		new_rm = 0b010;
+		push   = 0x52;
+		pop    = 0x5a;
+		modrm  = 0x15;
+		break;
+	default:
+		panic("Logic error on free register for OLX");
+		break;
+	}
+
+	/* push %r */
+	*pilist = push_bytevector(*pilist, &push, sizeof(pop));
+
+	/* mov DISP(%rip), %r */
+	ulong next;
+	u8 mov[] = {
+		0x48, 0x8b, modrm, 0x00, 0x00, 0x00, 0x00
+	};
+
+	next           = insn->address + insn->size;
+	disp           = (*pdlist)->cnt;
+	resolve.at     = (*pilist)->cnt + 3;
+	resolve.align  = 4;
+	memcpy(mov + 3, &disp, sizeof(disp));
+	*pilist = push_bytevector(*pilist, &mov, sizeof(mov));
+	*pdlist = push_bytevector(*pdlist, &next, sizeof(next));
+	*pdisps = push_bytevector(*pdisps, &resolve, sizeof(resolve));
+
+	/* Do instruction */
+	buf[x86->encoding.modrm_offset] = (x86->modrm & ~(0b11000111)) | new_rm | 0b10000000;
+	*pilist = push_bytevector(*pilist, buf, insn->size);
+
+	/* pop %r */
+	*pilist = push_bytevector(*pilist, &pop, sizeof(pop));
+}
+
 static void phase1(cs_insn *insns, size_t insns_cnt,
 		   bv_t **pdisps, bv_t **pilist, bv_t **pdlist)
 {
@@ -232,68 +328,18 @@ static void phase1(cs_insn *insns, size_t insns_cnt,
 
 			if (relative_operand >= 0) {
 
-				u8 buf[MAX_INSN_SIZE];
-				u8 push, pop, modrm;
-				u32 disp;
-				struct resolve resolve;
-				u8 new_rm;
+				u32 opcode;
 
-				memcpy(buf, insns[i].bytes, insns[i].size);
+				memcpy(&opcode, x86->opcode, sizeof(opcode));
 
-				switch (free_reg) {
-				case X86_REG_RBX:
-					new_rm = 0b011;
-					push   = 0x53;
-					pop    = 0x5b;
-					modrm  = 0x1d;
-					break;
-				case X86_REG_RCX:
-					new_rm = 0b001;
-					push   = 0x51;
-					pop    = 0x59;
-					modrm  = 0x0d;
-					break;
-				case X86_REG_RDI:
-					new_rm = 0b111;
-					push   = 0x57;
-					pop    = 0x5f;
-					modrm  = 0x3d;
-					break;
-				case X86_REG_RDX:
-					new_rm = 0b010;
-					push   = 0x52;
-					pop    = 0x5a;
-					modrm  = 0x15;
+				switch (opcode) {
+				case 0xff: /* push DISP(%rip) */
+					push_relative_push(&ilist, &insns[i]);
 					break;
 				default:
-					panic("Logic error on free register for OLX");
+					push_relative_generic(&disps, &ilist, &dlist, &insns[i], free_reg);
 					break;
 				}
-
-				/* push %r */
-				ilist = push_bytevector(ilist, &push, sizeof(pop));
-
-				/* mov DISP(%rip), %r */
-				ulong next;
-				u8 mov[] = {
-					0x48, 0x8b, modrm, 0x00, 0x00, 0x00, 0x00
-				};
-
-				next           = insns[i].address + insns[i].size;
-				disp           = dlist->cnt;
-				resolve.at     = ilist->cnt + 3;
-				resolve.align  = 4;
-				memcpy(mov + 3, &disp, sizeof(disp));
-				ilist = push_bytevector(ilist, &mov, sizeof(mov));
-				dlist = push_bytevector(dlist, &next, sizeof(next));
-				disps = push_bytevector(disps, &resolve, sizeof(resolve));
-
-				/* Do instruction */
-				buf[x86->encoding.modrm_offset] = (x86->modrm & ~(0b11000111)) | new_rm | 0b10000000;
-				ilist = push_bytevector(ilist, buf, insns[i].size);
-
-				/* pop %r */
-				ilist = push_bytevector(ilist, &pop, sizeof(pop));
 
 			} else {
 				ilist = push_bytevector(ilist,

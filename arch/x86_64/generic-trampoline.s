@@ -12,9 +12,6 @@ libpatch_generic_trampoline:
 
         /* user data 0(%rsp) */
 
-        /* sp */
-        movq %rsp, 16(%rsp)
-
         /* gregs */
         movq %rax,   32(%rsp)
 	movq %rbx,   40(%rsp)
@@ -33,11 +30,23 @@ libpatch_generic_trampoline:
 	movq %r15,   144(%rsp)
 
         /* status */
-        pushfq
-        pop %rdi
+        movq 152(%rsp), %rdi
         movq %rdi, 24(%rsp)
 
-        /* pc */
+        /* sp:
+	 *
+	 * 152 (gregs) + 8 (pushfq) + 8 (caller).
+	 */
+        movq %rsp, %rdi
+        addq $168, %rdi
+        movq %rdi, 16(%rsp)
+
+        /* pc:
+	 *
+	 * 152 (gregs) + 8 (pushfq).
+	 *
+	 * Minus 5 which is the size of the call.
+	 */
         movq 160(%rsp), %rdi
         subq $5, %rdi
         movq %rdi, 8(%rsp)
@@ -58,10 +67,6 @@ libpatch_generic_trampoline:
 
         /* Store continuation (OLX). */
         movq %rax, 160(%rsp)
-
-        /* status */
-        push 24(%rsp)
-        popf
 
 	/* gregs */
         movq 32(%rsp),  %rax

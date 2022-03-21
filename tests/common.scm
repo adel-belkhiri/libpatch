@@ -60,8 +60,9 @@
 (define x86-64/fit-relative-jump-cond 12)
 (define x86-64/fit-relative-mov 15)
 (define x86-64/fit-relative-push 24)
-(define x86-64/too-small 34)
-(define x86-64/out-of-bound 35)
+(define x86-64/fit-relative-cmp 34)
+(define x86-64/too-small 42)
+(define x86-64/out-of-bound 43)
 (define x86-64/misalign (+ (libtest-addr "patch_me") 2))
 
 (define default-target

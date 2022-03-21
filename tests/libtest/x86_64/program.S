@@ -35,6 +35,12 @@ continue3:
         int3
         .skip 8, 0x00
 continue4:
+        movq $0x00000000, %rax
+        cmp 0x3(%rip), %rax
+        je continue5
+        int3
+        .skip 8, 0x00
+continue5:
 	leave
 	ret                    /* too-small */
 	.size patch_me, .-patch_me

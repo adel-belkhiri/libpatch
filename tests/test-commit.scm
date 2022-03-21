@@ -103,7 +103,12 @@
   (test-assert "Patch fit relative push"
     (patch! #:target
             (list (string->pointer "patch_me")
-                  x86-64/fit-relative-push))))
+                  x86-64/fit-relative-push)))
+
+  (test-assert "Patch fit relative cmp"
+    (patch! #:target
+            (list (string->pointer "patch_me")
+                  x86-64/fit-relative-cmp))))
 
 (test-group "All architecture"
 

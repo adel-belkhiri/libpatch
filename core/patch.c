@@ -503,25 +503,27 @@ static bool initialized = false;
 
 csh disassembler;
 
-#define MIN_ABI 4
-
-#undef patch_init
 __public
-patch_err_t patch_init(size_t abi, struct patch_conf *conf)
+patch_err_t patch_init(const patch_opt_t *opts, size_t opts_cnt)
 {
 	patch_err_t ret;
+	size_t hash_size;
 	cs_err err;
-
-	(void)conf;
 
 	INIT_ERR(ret);
 
-	if (abi > sizeof(struct patch_conf) || abi < MIN_ABI) {
-		ret = PATCH_EABI;
-		goto bad_abi;
+	hash_size = 4096;
+
+	for (size_t i=0; i<opts_cnt; ++i) {
+
+		switch (opts[i].what) {
+		case PATCH_OPT_HASHMAP_POW2_SIZE:
+			hash_size = (1 << opts[i].size);
+			break;
+		}
 	}
 
-	patches_map = make_hash(4096, sizeof(struct patch_struct));
+	patches_map = make_hash(hash_size, sizeof(struct patch_struct));
 
 	err = cs_open(DISASSEMBLER_ARCH, DISASSEMBLER_MODE, &disassembler);
 
@@ -551,7 +553,6 @@ arch_oops:
 capstone_option_oops:
 	cs_close(&disassembler);
 capstone_oops:
-bad_abi:
 okay:
 	RETURN_ERR(ret);
 }
@@ -604,6 +605,22 @@ patch_err_t patch_fini(void)
 	initialized = false;
 
 not_initialized:
+	RETURN_ERR(ret);
+}
+
+__public
+patch_err_t patch_configure(const patch_opt_t *opt)
+{
+	patch_err_t ret;
+
+	INIT_ERR(ret);
+
+	switch (opt->what) {
+	default:
+		ret = PATCH_ECONF;
+		break;
+	}
+
 	RETURN_ERR(ret);
 }
 

@@ -2,6 +2,7 @@
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
   #:use-module (ice-9 receive)
+  #:use-module (rnrs bytevectors)
   #:use-module (system foreign)
   #:use-module ((libpatch ffi) #:prefix ffi:)
   #:use-module (libpatch module)
@@ -18,12 +19,6 @@
 (define-exception-type &patch-exception &message
   make-patch-exception
   patch-exception?)
-
-(define-public (&bad-abi! abi-version)
-  (raise-exception
-   (make-exception
-    (make-exception-with-irritants abi-version)
-    (make-patch-exception "Bad ABI version"))))
 
 (define-public (&bad-trampoline! trampoline)
   (raise-exception
@@ -58,12 +53,38 @@
 
 (define init% (wrap-ff ffi:init))
 (define fini  (wrap-ff ffi:fini))
+(define configure% (wrap-ff ffi:configure))
 (define add-trampoline/generic% (wrap-ff ffi:add-trampoline/generic))
 (define queue% (wrap-ff ffi:queue))
 (define cancel% (wrap-ff ffi:cancel))
 
-(define (init abi-version . options)
-  (init% abi-version %null-pointer))
+(define write-c-struct (@@ (system foreign) write-c-struct))
+
+(define (make-c-struct/list types vals)
+  (let ((bv (make-bytevector (* (length vals) (sizeof types)) 0)))
+    (let lp ((offset 0)
+             (vals vals))
+      (if (null? vals)
+          (bytevector->pointer bv)
+          (begin
+            (write-c-struct bv offset types (car vals))
+            (lp (+ offset (sizeof types)) (cdr vals)))))))
+
+(define (alist->options alist)
+  (map (lambda (what&value)
+         (let ((value (cdr what&value)))
+           (cons (car what&value)
+                 (cond
+                  ((string? value) (pointer-address
+                                    (string->pointer value)))
+                  ((pointer? value) (pointer-address value))
+                  (else value)))))
+       alist))
+
+(define (init alist)
+  (init% (make-c-struct/list
+          (list int uint64) (alist->options alist))
+         (length alist)))
 
 (define trampoline-size/generic
   (let ((size #f))

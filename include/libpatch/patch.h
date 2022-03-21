@@ -20,8 +20,7 @@ typedef enum patch_err {
 	PATCH_EFINI, 		/*< Error while finalization.  */
 	PATCH_EFAIL,		/*< Fail to patch.             */
 	PATCH_ESYS,             /*< System error.              */
-	PATCH_EABI,		/*< ABI version not supported. */
-	PATCH_ECONF,		/*< Bad configuration option.  */
+	PATCH_ECONF,		/*< Error while configuring.   */
 	PATCH_ENEXIST,		/*< Patch does not exist.      */
 	PATCH_EEXIST,		/*< Patch already exist.       */
 	PATCH_EDISASM,		/*< Disassembler error.        */
@@ -42,24 +41,55 @@ struct patch_probe_context {
 
 typedef void (*patch_probe_t)(struct patch_probe_context *ctx);
 
-struct patch_conf {
-	uint32_t flags;
-	/* ^ ABI 4 ^ */
+enum patch_opt_choice {
+	PATCH_OPT_HASHMAP_POW2_SIZE, /*< Power of two for the size of hashmaps. */
 };
+
+typedef struct patch_opt_t {
+	enum patch_opt_choice what;
+	union {
+		long int number;
+		size_t     size;
+		uint8_t      u8;
+		uint16_t    u16;
+		uint32_t    u32;
+		uint64_t    u64;
+		float       f32;
+		double      f64;
+		void       *ptr;
+		const char *str;
+	};
+} patch_opt_t;
 
 /**
  * patch_init() - Initialize libpatch before doing anything else.
  *
- * @abi: ABI version used by caller.  Must be inferior or equal to the one
- * supported by the library.  This is the size of `struct patch_conf`.
+ * @opts:  Some options to enable.
  *
- * @conf: Configuration to passed to initialization.
+ * @opts_cnt:  Number of options in @opts.
  *
- * Return: %PATCH_OK if initialization succeeded.
+ * Return:
+ *
+ * %PATCH_OK if initialization succeeded.
+ *
+ * %PATCH_ECONF if there was a configuration error dues to @opts.
  */
-extern patch_err_t patch_init(size_t abi, struct patch_conf *conf);
-#define patch_init(CONF) patch_init(sizeof(struct patch_conf), CONF)
+extern patch_err_t patch_init(const patch_opt_t *opts, size_t opts_cnt);
 
+/**
+ * patch_configure() - Configure at runtime the library.
+ *
+ * @opt: Option to configure.
+ *
+ * Return:
+ *
+ * %PATCH_OK if configuration was applied.
+ *
+ * %PATCH_ENOTSUP if @opt is not supported.
+ *
+ * %PATCH_ECONF if @opt can not be changed at runtime.
+ */
+extern patch_err_t patch_configure(const patch_opt_t *opt);
 
 /**
  * patch_fini() - Finish using libpatch.

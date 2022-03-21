@@ -2,6 +2,7 @@
  (ice-9 exceptions)
  (libpatch module)
  (libpatch patch)
+ ((libpatch ffi) #:prefix ffi:)
  (system foreign)
  (system foreign-library)
  (srfi srfi-64))
@@ -66,4 +67,5 @@
           ((x86_64) x86-64/fit)
           (else #f))))
 
-(init 4)
+(init (list
+       (list ffi:PATCH_OPT_HASHMAP_POW2_SIZE 0)))

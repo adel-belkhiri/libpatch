@@ -16,8 +16,9 @@
 (eval-when (expand load eval)
 
   (define-interface <patch-public-api>
-    (init                    (int "patch_init" size_t '*))
+    (init                    (int "patch_init" '* size_t))
     (fini                    (int "patch_fini"))
+    (configure               (int "patch_configure" '*))
     (trampoline-size/generic (int "patch_generic_trampoline_size" '*))
     (add-trampoline/generic  (int "patch_add_generic_trampoline" uintptr_t))
     (queue                   (int "patch_queue" uintptr_t '* size_t int '* '* '*))
@@ -67,7 +68,6 @@
          PATCH_EFINI
          PATCH_EFAIL
          PATCH_ESYS
-         PATCH_EABI
          PATCH_ECONF)])
   (fold (lambda (sym value)
           (module-define! (current-module) sym value)
@@ -75,5 +75,12 @@
         0 enum)
   (module-export! (current-module) enum))
 
+(let ([enum
+       '(PATCH_OPT_HASHMAP_POW2_SIZE)])
+  (fold (lambda (sym value)
+          (module-define! (current-module) sym value)
+          (1+ value))
+        0 enum)
+  (module-export! (current-module) enum))
 
 (define-public <patch-result> (list uint64 int))

@@ -80,6 +80,10 @@ static void replace_body(struct patch_struct *patch)
 	memcpy(cast(void*, origin + 1),
 	       &jmp_tgt,
 	       sizeof(jmp_tgt));
+
+	/* Fill the rest with int3 so we can correcty disassemble again. */
+	memset(cast(void*, origin + 1 + sizeof(jmp_tgt)),
+	       0xcc, patch->orig_insns[0].size - CALL_INSN_SIZE);
 }
 
 static void restore_body(struct patch_struct *patch)

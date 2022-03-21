@@ -31,7 +31,7 @@ static bv_t *make_bytevector(size_t N)
 static bv_t *push_bytevector(bv_t *bv, void *bytes, size_t cnt)
 {
 	if (bv->capacity - bv->cnt < cnt) {
-		bv->capacity *= 2;
+		bv->capacity = bv->cnt + cnt + 1;
 		bv = xrealloc(bv, sizeof(*bv) + bv->capacity);
 	}
 

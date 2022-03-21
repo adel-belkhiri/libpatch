@@ -121,27 +121,26 @@
 (define (cancel cookie)
   (cancel% cookie))
 
-(define free
-  (module-function #f "free"
-                   #:arg-types (list '*)))
-
 (define (commit)
   (let ([presults (make-c-struct (list '*) (list %null-pointer))]
         [pcount (make-c-struct (list size_t) (list 0))])
-    (if (= ffi:PATCH_OK (ffi:commit presults pcount))
-        #t
-        (&bad-commit!
-         (let ([count (car (parse-c-struct pcount (list size_t)))])
-           (let lp ([vec (make-vector count #f)]
-                    [ptr (dereference-pointer presults)]
-                    [k 0])
-             (if (< k count)
-                 (begin
-                   (vector-set! vec k (parse-c-struct ptr ffi:<patch-result>))
-                   (lp vec
-                       (make-pointer (+ (sizeof ffi:<patch-result>)
-                                        (pointer-address ptr)))
-                       (1+ k)))
-                 (begin
-                   (free (dereference-pointer presults))
-                   vec))))))))
+    (dynamic-wind
+      (const #f)
+      (lambda ()
+        (if (= ffi:PATCH_OK (ffi:commit presults pcount))
+            #t
+            (&bad-commit!
+             (let ([count (car (parse-c-struct pcount (list size_t)))])
+               (let lp ([vec (make-vector count #f)]
+                        [ptr (dereference-pointer presults)]
+                        [k 0])
+                 (if (< k count)
+                     (begin
+                       (vector-set! vec k (parse-c-struct ptr ffi:<patch-result>))
+                       (lp vec
+                           (make-pointer (+ (sizeof ffi:<patch-result>)
+                                            (pointer-address ptr)))
+                           (1+ k)))
+                     vec))))))
+      (lambda ()
+        (ffi:drop-results (dereference-pointer presults))))))

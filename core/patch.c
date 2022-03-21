@@ -388,14 +388,14 @@ patch_err_t patch_commit(patch_result_t **presults, size_t *pcount)
 
 	INIT_ERR(ret);
 
+	count   = 0;
+	size    = 1;
+	results = xmalloc(sizeof(patch_result_t) * size);
+
 	if (!to_patch && !to_unpatch) {
 		ret = PATCH_OK;
 		goto no_op;
 	}
-
-	count   = 0;
-	size    = 1;
-	results = xmalloc(sizeof(patch_result_t) * size);
 
 	table = copy_hash(patches_map);
 
@@ -486,17 +486,26 @@ patch_err_t patch_commit(patch_result_t **presults, size_t *pcount)
 	drop_hash(table);
 
 	if (0 == count) {
-		xfree(results);
 		ret = PATCH_OK;
 	} else {
-		*presults = results;
-		*pcount   = count;
 		ret = PATCH_EFAIL;
 	}
+
 no_op:
+	*presults = results;
+	*pcount   = count;
+
 	RETURN_ERR(ret);
 
 #undef push_result
+}
+
+__public
+patch_err_t patch_drop_results(patch_result_t *results)
+{
+	xfree(results);
+
+	return PATCH_OK;
 }
 
 static bool initialized = false;
@@ -592,9 +601,10 @@ patch_err_t patch_fini(void)
 	}
 
 	if (PATCH_OK != patch_commit(&results, &results_count)) {
-		xfree(results);
 		ret = PATCH_EFINI;
 	}
+
+	patch_drop_results(results);
 
 	patch_fini_arch();
 

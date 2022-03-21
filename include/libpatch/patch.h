@@ -178,13 +178,21 @@ extern patch_err_t patch_cancel(uint64_t cookie);
  *
  * Return:
  *
- * %PATCH_OK: If all operations were commited.  @results and @results_count are
- * not written to.
+ * %PATCH_OK: If all operations were commited.
  *
- * %PATCH_EFAIL: If at least one operation has failed.  @results and
- * @results_count are written to.  *@results should be freed with free() after
- * handling of error.
+ * %PATCH_EFAIL: If at least one operation has failed. *@results should be
+ * freed with patch_free_results() after handling of error.
  */
 extern patch_err_t patch_commit(patch_result_t **results, size_t *results_count);
+
+/**
+ *
+ * patch_free_results() - Free memory of results from patch_commit().
+ *
+ * @results:  Results to free.
+ *
+ * Return: %PATCH_OK.
+ */
+extern patch_err_t patch_drop_results(patch_result_t *results);
 
 #endif

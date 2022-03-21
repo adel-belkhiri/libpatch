@@ -23,7 +23,8 @@
     (add-trampoline/generic  (int "patch_add_generic_trampoline" uintptr_t))
     (queue                   (int "patch_queue" uintptr_t '* size_t int '* '* '*))
     (cancel                  (int "patch_cancel" uint64))
-    (commit                  (int "patch_commit" '* '*)))
+    (commit                  (int "patch_commit" '* '*))
+    (drop-results            (int "patch_drop_results" '*)))
 
   (load-and-link-interface <patch-public-api>
                            "libpatch"

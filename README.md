@@ -37,7 +37,6 @@ void foo(int x)
 
 int main(int argc, char *argv[])
 {
-	struct patch_conf conf;
 	size_t gsize;
 	uintptr_t gtrampoline;
 	uint64_t cookie;
@@ -53,11 +52,8 @@ int main(int argc, char *argv[])
 
 	insn_offset = atol(argv[1]);
 
-	/* Always initialize the entire structure. */
-	memset(&conf, '\0', sizeof(conf));
-
 	assert(PATCH_OK ==
-	       patch_init(&conf));
+	       patch_init(NULL, 0));
 
 	assert(PATCH_OK ==
 	       patch_generic_trampoline_size(&gsize));
@@ -85,11 +81,15 @@ int main(int argc, char *argv[])
 			}
 		}
 
-		/* Do not free if PATCH_OK! */
-		free(results);
+		/*
+		 * Always drop results after using it.  Even on failure and if results_count == 0.
+		 */
+		patch_drop_results(results);
 
 		return EXIT_FAILURE;
 	}
+
+	patch_drop_results(results);
 
 	x = random();
 
@@ -109,8 +109,7 @@ For compiling:
 gcc -Wextra -Wall -rdynamic -Wl,-rpath=. -L . -I include/ test.c -lpatch
 ```
 
-Then try to find an instruction in `foo()` that is at least 5 bytes and is
-not relative.
+Then try to find an instruction in `foo()` that is at least 5 bytes.
 
 For example on my system:
 
@@ -184,26 +183,21 @@ make
 make check
 
 # Coverage
-make cov
-
-# Documentation
-make doc-html
-make doc-info
+make coverage-html
+make coverage-summary.txt
 
 # Clean whole project
 make clean
 ```
 
-You can customize the build using `.local.mk=.  =.config.mk` is reserved for
-distribution.
-
-Currently, tests could fail on your system (see `tests/test-commit.scm`).
+You can customize the build using `.local.mk`, `.config.mk` is reserved for
+distributions.
 
 ### Emacs
 
 The project can be compiled and tested from Emacs.  If you're using the package
 projectile, then you're good to go.  If not, look at what `.dir-locals.el` does
-and tweak it for your needs.
+and tweak it to your needs.
 
 ### Other
 

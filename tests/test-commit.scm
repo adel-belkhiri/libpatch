@@ -35,31 +35,37 @@
       (commit)
       #t)))
 
-(define* (patch! #:key (target default-target))
-  (parameterize ((capture-probe #f))
+(define* (patches! targets #:optional (trigger trigger-probe))
+  (parameterize ((capture-probe 0))
     (and
-     (good-commit?
-      (lambda ()
-        (queue% 'install
-                #:target target
-                #:handler
-                (list
-                 (procedure->pointer
-                  void
-                  (lambda (ctx)
-                    (capture-probe (not (capture-probe))))
-                  (list '*))
-                 %null-pointer))))
+     (fold (cut and <> <>) #t
+           (map (lambda (target)
+                  (queue% 'install
+                             #:target target
+                             #:handler
+                             (list
+                              (procedure->pointer
+                               void
+                               (lambda (ctx)
+                                 (capture-probe
+                                  (1+ (capture-probe))))
+                               (list '*))
+                              %null-pointer)))
+                targets))
+     (good-commit? (const #f))
      (let ((before-probe (capture-probe)))
-       (trigger-probe)
+       (trigger)
        (let ((after-probe (capture-probe)))
-         (trigger-probe)
-         (queue% 'uninstall #:target target)
+         (for-each (cut queue% 'uninstall #:target <>) targets)
          (commit)
-         (trigger-probe)
-         (and (not before-probe)
-              after-probe
-              (not (capture-probe))))))))
+         (and (= 0 before-probe)
+              (= (length targets)
+                 after-probe)))))))
+
+(define* (patch! #:key
+                 (target default-target)
+                 (trigger trigger-probe))
+  (patches! (list target) trigger))
 
 (test-begin "Commiting operations")
 
@@ -68,7 +74,8 @@
 
   (test-assert "Try to patch too small instruction"
     (not (patch! #:target
-                 (list (string->pointer "patch_me") x86-64/too-small))))
+                 (list (string->pointer "patch_me")
+                       x86-64/too-small))))
 
   (test-assert "Patch fit"
     (patch!))
@@ -106,10 +113,13 @@
      (good-commit? (lambda () (queue% 'install)))
      (good-commit? (lambda () (queue% 'uninstall)))))
 
+  (test-assert "Install multiple patches"
+    (patches! valid-targets))
+
   (test-assert "Can't patch where a patch is"
     (and
      (good-commit? (lambda () (queue% 'install)))
-     (bad-commit? (lambda () (queue% 'install))))))
+   (bad-commit? (lambda () (queue% 'install))))))
 
 (test-end "Commiting operations")
 

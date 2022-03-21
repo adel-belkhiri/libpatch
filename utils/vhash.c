@@ -169,6 +169,8 @@ void del_hash(hash_t *table, size_t key)
 			xfree(p);
 			break;
 		}
+
+		pp = &p->next;
 	}
 }
 

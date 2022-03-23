@@ -14,6 +14,8 @@
 
 #include <pthread.h>
 
+void (*panic_hook)(const char *, int, const char *) = NULL;
+
 #  define print_backtrace()						\
 	do {								\
 		void *bt[16];						\
@@ -33,6 +35,10 @@ void patch_panic(const char *file, int linum, const char *func_name, const char 
 	va_list ap;
 	char buf[4096];
 	char thread_name[64];
+
+	if (panic_hook) {
+		panic_hook(file, linum, func_name);
+	}
 
 	va_start(ap, fmt);
 

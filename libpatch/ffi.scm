@@ -49,7 +49,8 @@
   PATCH_ECONF)
 
 (define-c-enum
-  PATCH_OPT_HASHMAP_POW2_SIZE)
+  PATCH_OPT_HASHMAP_POW2_SIZE
+  PATCH_OPT_PANIC_HOOK)
 
 (define-c-enum
   PATCH_ADDR_FSYMA
@@ -84,6 +85,9 @@
 
 (define-public <patch-struct/result> (list uint64 int))
 
+(define-public <patch-struct/opt>
+  (list unsigned-int uint64))
+
 ;;; Helpers.
 (define-record-type <probe-context>
   (make-probe-context% user-data pc sp status gregs)
@@ -110,3 +114,19 @@
      (list PATCH_ADDR_FSYMA (pointer-address func) abs))
     ((or ((? number? abs)) (? number? abs))
      (list PATCH_ADDR_FADDRA 0 abs))))
+
+(define (->number value)
+  (match value
+    ((? number? value) value)
+    ((? pointer? ptr) (->number (pointer-address ptr)))
+    ((? string? str) (->number (string->pointer str)))
+    ((ret (? procedure? proc) (args ...))
+     (->number (procedure->pointer ret proc args)))))
+
+(define-public (make-opt what value)
+  (list
+   (case what
+          ((hashmap-size) PATCH_OPT_HASHMAP_POW2_SIZE)
+          ((panic-hook) PATCH_OPT_PANIC_HOOK)
+          (else what))
+   (->number value)))

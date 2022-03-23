@@ -36,6 +36,7 @@ typedef void (*patch_probe)(struct patch_probe_context *ctx);
 
 typedef enum patch_opt_choice {
 	PATCH_OPT_HASHMAP_POW2_SIZE, /*< Power of two for the size of hashmaps. */
+	PATCH_OPT_PANIC_HOOK,	     /*< Install panic hook.			*/
 } patch_opt_choice;
 
 typedef struct patch_opt {

@@ -280,8 +280,8 @@ patch_err patch_queue(u64 flags, patch_op *op)
 	case PATCH_ADDR_FSYMI:
 		func_insn_offset = op->addr.fsymi.insn_offset;
 		ret = disasm_fsymi(op->addr.fsymi.func_sym,
-					    op->addr.fsymi.insn_offset,
-					    &addr, &insns, &insns_cnt);
+				   op->addr.fsymi.insn_offset,
+				   &addr, &insns, &insns_cnt);
 		break;
 	case PATCH_ADDR_FADDRA:
 		addr = op->addr.faddra.addr;
@@ -539,9 +539,15 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 
 	for (size_t i=0; i<opts_cnt; ++i) {
 
+		if (PATCH_OK == patch_configure(&opts[i])) {
+			continue;
+		}
+
 		switch (opts[i].what) {
 		case PATCH_OPT_HASHMAP_POW2_SIZE:
 			hash_size = (1 << opts[i].size);
+			break;
+		default:
 			break;
 		}
 	}
@@ -647,7 +653,12 @@ patch_err patch_configure(const patch_opt *opt)
 
 	INIT_ERR(ret);
 
+	ret = PATCH_OK;
+
 	switch (opt->what) {
+	case PATCH_OPT_PANIC_HOOK:
+		panic_hook = opt->ptr;
+		break;
 	default:
 		ret = PATCH_ECONF;
 		break;

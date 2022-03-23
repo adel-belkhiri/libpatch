@@ -60,5 +60,14 @@
           ((x86_64) (libtest-addr "patch_me_fit"))
           (else #f))))
 
+(define (on-panic file linum func)
+  (format (current-error-port)
+    "libpatch has panicked at [~a:~a] in ~s()\n"
+    (pointer->string file)
+    linum
+    (pointer->string func))
+  (exit EXIT_FAILURE))
+
 (init (list
-       (list ffi:PATCH_OPT_HASHMAP_POW2_SIZE 0)))
+       `(hashmap-size . 0)
+       `(panic-hook . ,(list void on-panic (list '* int '*)))))

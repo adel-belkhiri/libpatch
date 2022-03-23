@@ -7,7 +7,8 @@
   #:use-module (system foreign)
   #:use-module ((libpatch ffi) #:prefix ffi:)
   #:use-module (libpatch module)
-  #:export (init
+  #:export (configure
+            init
             fini
             trampoline-size/generic
             add-trampoline/generic
@@ -79,17 +80,13 @@
 (define (alist->options alist)
   (map (lambda (what&value)
          (let ((value (cdr what&value)))
-           (cons (car what&value)
-                 (cond
-                  ((string? value) (pointer-address
-                                    (string->pointer value)))
-                  ((pointer? value) (pointer-address value))
-                  (else value)))))
+           (ffi:make-opt (car what&value)
+                         (cdr what&value))))
        alist))
 
 (define (init alist)
-  (init% (make-c-struct/list
-          (list int uint64) (alist->options alist))
+  (init% (make-c-struct/list ffi:<patch-struct/opt>
+                             (alist->options alist))
          (length alist)))
 
 (define trampoline-size/generic
@@ -153,3 +150,8 @@
                      vec))))))
       (lambda ()
         (ffi:drop-results (dereference-pointer presults))))))
+
+(define (configure what value)
+  (configure%
+   (make-c-struct ffi:<patch-struct/opt>
+                  (ffi:make-opt what value))))

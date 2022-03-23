@@ -69,12 +69,13 @@
          (parse-c-struct blob <patch-struct/probe-context>)))
 
 (define-syntax-rule (define-c-enum values ...)
-  (let ((enum (list (quote values) ...)))
-    (fold (lambda (sym value)
-            (module-define! (current-module) sym value)
-            (1+ value))
-          0 enum)
-    (module-export! (current-module) enum)))
+  (eval-when (expand load eval)
+    (let ((enum (list (quote values) ...)))
+      (fold (lambda (sym value)
+              (module-define! (current-module) sym value)
+              (1+ value))
+            0 enum)
+      (module-export! (current-module) enum))))
 
 (define-c-enum
   PATCH_OP_INSTALL
@@ -92,14 +93,13 @@
 (define-c-enum
   PATCH_OPT_HASHMAP_POW2_SIZE)
 
-(eval-when (expand load eval)
-  (define-c-enum
-    PATCH_ADDR_FSYMA
-    PATCH_ADDR_FSYMI
-    PATCH_ADDR_FSYMB
-    PATCH_ADDR_FADDRA
-    PATCH_ADDR_FADDRI
-    PATCH_ADDR_FADDRB))
+(define-c-enum
+  PATCH_ADDR_FSYMA
+  PATCH_ADDR_FSYMI
+  PATCH_ADDR_FSYMB
+  PATCH_ADDR_FADDRA
+  PATCH_ADDR_FADDRI
+  PATCH_ADDR_FADDRB)
 
 (define-public <patch-result> (list uint64 int))
 

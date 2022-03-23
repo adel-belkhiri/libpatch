@@ -39,7 +39,6 @@ patch_err disasm_faddra(uptr func_addr, uptr addr, size_t *insn_offset,
 	dlwho = cast(void*, 0 == func_addr ? addr : func_addr);
 	err   = dladdr1(dlwho, &info, cast(void**, &sym), RTLD_DL_SYMENT);
 
-
 	if (err && info.dli_saddr && sym) {
 
 		size_t cnt;

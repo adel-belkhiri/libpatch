@@ -6,29 +6,29 @@
 #endif
 
 typedef enum patch_err {
-	PATCH_BUG = -1,         /*< Internal use only.         */
+	PATCH_BUG = -1,		/*< Internal use only.	       */
 	PATCH_OK,
 	PATCH_EINVAL,		/*< Invalid arguments passed.  */
-	PATCH_ENOTSUP, 		/*< Operation not supported.   */
-	PATCH_EFINI, 		/*< Error while finalization.  */
-	PATCH_EFAIL,		/*< Fail to patch.             */
-	PATCH_ESYS,             /*< System error.              */
+	PATCH_ENOTSUP,		/*< Operation not supported.   */
+	PATCH_EFINI,		/*< Error while finalization.  */
+	PATCH_EFAIL,		/*< Fail to patch.	       */
+	PATCH_ESYS,		/*< System error.	       */
 	PATCH_ECONF,		/*< Error while configuring.   */
 	PATCH_ENEXIST,		/*< Patch does not exist.      */
 	PATCH_EEXIST,		/*< Patch already exist.       */
-	PATCH_EDISASM,		/*< Disassembler error.        */
+	PATCH_EDISASM,		/*< Disassembler error.	       */
 } patch_err;
 
 typedef struct patch_result {
-	uint64_t      cookie;
-	patch_err   reason;
+	uint64_t  cookie;
+	patch_err reason;
 } patch_result;
 
 struct patch_probe_context {
-	void *user_data;	                   /*< Custom user data.          */
-	patch_reg_t pc;				   /*< Program counter.           */
-	patch_reg_t sp;                            /*< Stack pointer.             */
-	patch_reg_t status;			   /*< Flags register.            */
+	void *user_data;			   /*< Custom user data.	  */
+	patch_reg_t pc;				   /*< Program counter.		  */
+	patch_reg_t sp;				   /*< Stack pointer.		  */
+	patch_reg_t status;			   /*< Flags register.		  */
 	patch_reg_t gregs[PATCH_ARCH_GREGS_COUNT]; /*< General purpose registers. */
 };
 
@@ -42,25 +42,25 @@ typedef struct patch_opt {
 	enum patch_opt_choice what;
 	union {
 		long int number;
-		size_t     size;
-		uint8_t      u8;
+		size_t	   size;
+		uint8_t	     u8;
 		uint16_t    u16;
 		uint32_t    u32;
 		uint64_t    u64;
-		float       f32;
-		double      f64;
-		void       *ptr;
+		float	    f32;
+		double	    f64;
+		void	   *ptr;
 		const char *str;
 	};
 } patch_opt;
 
 typedef enum patch_addr_type {
-	PATCH_ADDR_FSYMA,  /*< Function symbol with address of patch.    */
-	PATCH_ADDR_FSYMI,  /*< Function symbol with instruction offset.  */
-	PATCH_ADDR_FSYMB,  /*< Function symbol with byte offset.         */
-	PATCH_ADDR_FADDRA, /*< Function address with address of patch.   */
+	PATCH_ADDR_FSYMA,  /*< Function symbol with address of patch.	 */
+	PATCH_ADDR_FSYMI,  /*< Function symbol with instruction offset.	 */
+	PATCH_ADDR_FSYMB,  /*< Function symbol with byte offset.	 */
+	PATCH_ADDR_FADDRA, /*< Function address with address of patch.	 */
 	PATCH_ADDR_FADDRI, /*< Function address with instruction offset. */
-	PATCH_ADDR_FADDRB, /*< Function address with byte offset.        */
+	PATCH_ADDR_FADDRB, /*< Function address with byte offset.	 */
 } patch_addr_type;
 
 typedef struct patch_addr {
@@ -73,12 +73,12 @@ typedef struct patch_addr {
 
 		struct {
 			const char *func_sym;
-			size_t      insn_offset;
+			size_t	    insn_offset;
 		} fsymi;
 
 		struct {
 			const char *func_sym;
-			size_t      byte_offset;
+			size_t	    byte_offset;
 		} fsymb;
 
 		struct {
@@ -88,12 +88,12 @@ typedef struct patch_addr {
 
 		struct {
 			uintptr_t  func_addr;
-			size_t     insn_offset;
+			size_t	   insn_offset;
 		} faddri;
 
 		struct {
 			uintptr_t func_addr;
-			size_t    byte_offset;
+			size_t	  byte_offset;
 		} faddrb;
 	};
 } patch_addr;
@@ -105,10 +105,10 @@ typedef enum patch_op_type {
 } patch_op_type;
 
 typedef struct patch_op {
-	patch_op_type type;	 /*< What's the operation.                                             */
-	patch_addr    addr;	 /*< Address of to apply the operation.                                */
-	patch_probe   probe;	 /*< User probe.  Only read if @type is %PATCH_OP_INSTALL.             */
-	void         *user_data; /*< User data for @probe.  Only read if @type is %PATCH_OP_INSTALL.   */
+	patch_op_type type;	 /*< What's the operation.					       */
+	patch_addr    addr;	 /*< Address of to apply the operation.				       */
+	patch_probe   probe;	 /*< User probe.  Only read if @type is %PATCH_OP_INSTALL.	       */
+	void	     *user_data; /*< User data for @probe.  Only read if @type is %PATCH_OP_INSTALL.   */
 	uint64_t      cookie;	 /*< Unique cookie for referencing the operation.  See patch_cancel(). */
 } patch_op;
 
@@ -171,7 +171,7 @@ extern patch_err patch_generic_trampoline_size(size_t *size);
  *
  * NOTE: The region of memory added must be of greater or equal to
  * patch_generic_trampoline_size().  Also, you must assume that the region of
- * memory where the trampoline is will be made writable and executable.  This is
+ * memory where the trampoline is will be made writable and executable.	 This is
  * at your own security risk!
  *
  * Return:
@@ -187,7 +187,7 @@ extern patch_err patch_add_generic_trampoline(uintptr_t at);
  * patch_queue() - Queue operation.
  *
  * @flags:  Modify the behavior of the operation.  See PATCH_Q* constants.
- * @op:     Operation to enqueue.
+ * @op:	    Operation to enqueue.
  *
  * Return:
  *
@@ -221,7 +221,7 @@ extern patch_err patch_cancel(uint64_t cookie);
 /**
  * patch_commit() - Commit all pending operations.
  *
- * @results:       Pointer filled with operations that has failed.
+ * @results:	   Pointer filled with operations that has failed.
  * @results_count: Number of operations failed in @results.
  *
  * Return:

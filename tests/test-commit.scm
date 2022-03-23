@@ -41,14 +41,14 @@
      (fold (cut and <> <>) #t
            (map (lambda (target)
                   (queue% 'install
-                             #:target target
-                             #:handler
-                             (procedure->pointer
-                               void
-                               (lambda (ctx)
-                                 (capture-probe
-                                  (1+ (capture-probe))))
-                               (list '*))))
+                          #:target target
+                          #:handler
+                          (procedure->pointer
+                           void
+                           (lambda (ctx)
+                             (capture-probe
+                              (1+ (capture-probe))))
+                           (list '*))))
                 targets))
      (good-commit? (const #f))
      (let ((before-probe (capture-probe)))
@@ -65,6 +65,16 @@
                  (trigger trigger-probe))
   (patches! (list target) trigger))
 
+(define valid-targets
+  (case arch
+    ((x86_64) '("patch_me_relative_call"
+                "patch_me_relative_jump"
+                "patch_me_relative_jump_cond"
+                "patch_me_relative_mov"
+                "patch_me_relative_push"
+                "patch_me_relative_cmp"))
+    (else '())))
+
 (test-begin "Commiting operations")
 
 (unless (eq? arch 'x86_64) (test-skip "x86_64"))
@@ -73,40 +83,16 @@
   (test-assert "Try to patch too small instruction"
     (not (patch! #:target
                  (list (string->pointer "patch_me")
-                       x86-64/too-small))))
+                       (libtest-addr "patch_me_too_small")))))
 
   (test-assert "Patch fit"
     (patch!))
 
-  (test-assert "Patch fit relative call"
-    (patch! #:target
-            (list (string->pointer "patch_me")
-                  x86-64/fit-relative-call)))
-
-  (test-assert "Patch fit relative jump"
-    (patch! #:target
-            (list (string->pointer "patch_me")
-                  x86-64/fit-relative-jump)))
-
-  (test-assert "Patch fit relative jump conditional"
-    (patch! #:target
-            (list (string->pointer "patch_me")
-                  x86-64/fit-relative-jump-cond)))
-
-  (test-assert "Patch fit relative mov"
-    (patch! #:target
-            (list (string->pointer "patch_me")
-                  x86-64/fit-relative-mov)))
-
-  (test-assert "Patch fit relative push"
-    (patch! #:target
-            (list (string->pointer "patch_me")
-                  x86-64/fit-relative-push)))
-
-  (test-assert "Patch fit relative cmp"
-    (patch! #:target
-            (list (string->pointer "patch_me")
-                  x86-64/fit-relative-cmp))))
+  (let ((fn (string->pointer "patch_me")))
+    (for-each (lambda (target)
+                (test-assert (string-append "Patch " target)
+                  (patch! #:target (list fn (libtest-addr target)))))
+              valid-targets)))
 
 (test-group "All architecture"
 
@@ -122,12 +108,15 @@
      (good-commit? (lambda () (queue% 'uninstall)))))
 
   (test-assert "Install multiple patches"
-    (patches! valid-targets))
+    (let ((fn (string->pointer "patch_me")))
+      (patches! (map (lambda (target)
+                       (list fn (libtest-addr target)))
+                     valid-targets))))
 
   (test-assert "Can't patch where a patch is"
     (and
      (good-commit? (lambda () (queue% 'install)))
-   (bad-commit? (lambda () (queue% 'install))))))
+     (bad-commit? (lambda () (queue% 'install))))))
 
 (test-end "Commiting operations")
 

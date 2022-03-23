@@ -269,6 +269,14 @@ patch_err patch_queue(u64 flags, patch_op *op)
 	}
 
 	switch (op->addr.type) {
+	case PATCH_ADDR_FSYMA:
+		addr = op->addr.fsyma.addr;
+		ret  = disasm_fsyma(op->addr.fsyma.func_sym,
+				    op->addr.fsyma.addr,
+				    &func_insn_offset,
+				    &insns, &insns_cnt);
+		break;
+
 	case PATCH_ADDR_FSYMI:
 		func_insn_offset = op->addr.fsymi.insn_offset;
 		ret = disasm_fsymi(op->addr.fsymi.func_sym,

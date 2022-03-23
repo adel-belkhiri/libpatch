@@ -71,6 +71,14 @@ okay:
 	RETURN_ERR(ret);
 }
 
+patch_err disasm_fsyma(const char *func_name, uptr addr, size_t *insn_offset,
+		       cs_insn **insns, size_t *insns_cnt)
+{
+	return disasm_faddra(cast(uptr, dlsym(RTLD_DEFAULT, func_name)),
+			     addr, insn_offset,
+			     insns, insns_cnt);
+}
+
 patch_err disasm_fsymi(const char *func_name, size_t insn_offset, uptr *paddr,
 		       cs_insn **insns, size_t *insns_cnt)
 
@@ -117,7 +125,6 @@ patch_err disasm_fsymi(const char *func_name, size_t insn_offset, uptr *paddr,
 			cs_free(tmp, cnt);
 		}
 	}
-
 no_sym:
 	RETURN_ERR(ret);
 }

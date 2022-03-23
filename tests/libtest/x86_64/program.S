@@ -1,5 +1,14 @@
 	.text
 	.global patch_me
+        .global patch_me_fit
+        .global patch_me_relative_call
+        .global patch_me_relative_jump
+        .global patch_me_relative_jump_cond
+        .global patch_me_relative_mov
+        .global patch_me_relative_push
+        .global patch_me_relative_cmp
+        .global patch_me_too_small
+        .global patch_me_out_of_bound
 	.type patch_me, %function
 fake_printf:
 	ret
@@ -10,24 +19,30 @@ patch_me:
 	mov    %edi,-0x4(%rbp)
 	mov    -0x4(%rbp),%eax
 	mov    %eax,%esi
+patch_me_fit:
 	mov    $0x402019,%edi   /* fit */
 	mov    $0x0,%eax
-	call   fake_printf      /* fit-relative-call */
-	jmp    next             /* fit-relative-jump */
+patch_me_relative_call:
+	call   fake_printf      /* fit */
+patch_me_relative_jump:
+	jmp    next             /* fit */
 	int3
 continue:
 	test   %rax, %rax
-	jne    error            /* fit-relative-jump-cond */
+patch_me_relative_jump_cond:
+	jne    error            /* fit */
 	jmp    next2
 continue2:
         movq   $0xafafafaf, %rax
-        movq   0x6(%rip), %rax /* fit-relative-mov */
+patch_me_relative_mov:
+        movq   0x6(%rip), %rax /* fit */
         test   %rax, %rax
         jz     continue3
         int3
         .skip 8, 0x00
 continue3:
         movq $0xafafafaf, %rax
+patch_me_relative_push:
         push 0x7(%rip)
         pop %rax
         test %rax, %rax
@@ -36,13 +51,16 @@ continue3:
         .skip 8, 0x00
 continue4:
         movq $0x00000000, %rax
+patch_me_relative_cmp:
         cmp 0x3(%rip), %rax
         je continue5
         int3
         .skip 8, 0x00
 continue5:
 	leave
-	ret                    /* too-small */
+patch_me_too_small:
+	ret
+patch_me_out_of_bound:
 	.size patch_me, .-patch_me
 	.skip 255
 next:

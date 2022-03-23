@@ -98,13 +98,15 @@
   (apply make-probe-context%
          (parse-c-struct blob <patch-struct/probe-context>)))
 
+(define (string-pointer x)
+  (pointer-address (string->pointer x)))
+
 (define-public (make-patch-addr addr)
   (match addr
-    (((? pointer? func) offset)
+    (((? string? func) (? number? offset))
      (list PATCH_ADDR_FSYMI
-           (pointer-address func) offset))
-    (((? string? func) offset)
-     (list PATCH_ADDR_FSYMI
-           (pointer-address (string->pointer func)) offset))
-    ((? number? abs) (list PATCH_ADDR_FADDRA 0 abs))
-    (((? number? abs)) (list PATCH_ADDR_FADDRA 0 abs))))
+           (string-pointer func) offset))
+    (((? pointer? func) (? number? abs) )
+     (list PATCH_ADDR_FSYMA (pointer-address func) abs))
+    ((or ((? number? abs)) (? number? abs))
+     (list PATCH_ADDR_FADDRA 0 abs))))

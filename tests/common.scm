@@ -54,45 +54,10 @@
   (module-function libtest "patch_me"
                    #:arg-types (list int)))
 
-(define x86-64/fit 6)
-(define x86-64/fit-relative-call 8)
-(define x86-64/fit-relative-jump 9)
-(define x86-64/fit-relative-jump-cond 12)
-(define x86-64/fit-relative-mov 15)
-(define x86-64/fit-relative-push 24)
-(define x86-64/fit-relative-cmp 34)
-(define x86-64/too-small 42)
-(define x86-64/out-of-bound 43)
-(define x86-64/misalign (+ (libtest-addr "patch_me") 2))
-
 (define default-target
   (list (string->pointer "patch_me")
         (case arch
-          ((x86_64) x86-64/fit)
-          (else #f))))
-
-(define valid-targets
-  (let ((fn (string->pointer "patch_me")))
-    (map (cut list fn <>)
-         (case arch
-           ((x86_64) (list
-                      x86-64/fit-relative-jump-cond
-                      x86-64/fit
-                      x86-64/fit-relative-jump
-                      x86-64/fit-relative-call
-
-                      ;; TODO - Right now when patching relative jump cond,
-                      ;; we introduce int3 for padding.  This results in
-                      ;; changing the offset of fit-relative-mov.  The good
-                      ;; ways would be to capture the absolute address when
-                      ;; queuing and reusing it after for unpatching.
-                                        ;x86-64/fit-relative-mov
-                      ))
-           (else #f)))))
-(define secondary-target
-  (list (string->pointer "patch_me")
-        (case arch
-          ((x86_64) x86-64/fit)
+          ((x86_64) (libtest-addr "patch_me_fit"))
           (else #f))))
 
 (init (list

@@ -23,6 +23,9 @@
   (add-cookie! (queue% 'install
                        #:target (list (libtest-addr "patch_me")))))
 
+(test-assert "Probe with function instruction offset"
+  (add-cookie! (queue% 'install
+                       #:target (list "patch_me" 0))))
 (test-assert "Uninstalling probe"
   (repeat 10 (add-cookie! (queue% 'uninstall))))
 
@@ -36,7 +39,7 @@
   (queue% 100000))
 
 (test-patch-error "Bad function"
-  (queue% 'install #:target (list (string->pointer "DOES_NOT_EXIST") 0)))
+  (queue% 'install #:target (list "DOES_NOT_EXIST" 0)))
 
 (test-patch-error "No function at address"
   (queue% 'install #:target (list 1)))
@@ -44,11 +47,10 @@
 (unless (eq? arch 'x86_64) (test-skip "x86-64"))
 (test-group "x86-64"
   (test-patch-error "Instruction offset too large"
-    (queue% 'install #:target (list (string->pointer "patch_me")
-                                    x86-64/out-of-bound)))
+    (queue% 'install #:target (list "patch_me" 100000000000000)))
 
   (test-patch-error "Address not on an instruction boundary"
-    (queue% 'install #:target (list x86-64/misalign))))
+    (queue% 'install #:target (list (+ 2 (libtest-addr "patch_me"))))))
 
 (test-end "Operation scheduling")
 

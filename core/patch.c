@@ -271,15 +271,16 @@ patch_err patch_queue(u64 flags, patch_op *op)
 	switch (op->addr.type) {
 	case PATCH_ADDR_FSYMI:
 		func_insn_offset = op->addr.fsymi.insn_offset;
-		ret = resolve_function_insn(op->addr.fsymi.func_sym,
+		ret = disasm_fsymi(op->addr.fsymi.func_sym,
 					    op->addr.fsymi.insn_offset,
 					    &addr, &insns, &insns_cnt);
 		break;
 	case PATCH_ADDR_FADDRA:
 		addr = op->addr.faddra.addr;
-		ret  = resolve_addr(op->addr.faddra.addr,
-				    &func_insn_offset,
-				    &insns, &insns_cnt);
+		ret  = disasm_faddra(op->addr.faddra.func_addr,
+				     op->addr.faddra.addr,
+				     &func_insn_offset,
+				     &insns, &insns_cnt);
 		break;
 	default:
 		ret = PATCH_EINVAL;

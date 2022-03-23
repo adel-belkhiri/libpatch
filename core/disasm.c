@@ -10,7 +10,7 @@
 
 #include "core/internal.h"
 
-static size_t get_function_insns(ulong func_addr, size_t func_size, cs_insn **insns)
+static size_t disasm_func(ulong func_addr, size_t func_size, cs_insn **insns)
 {
 	size_t cnt;
 
@@ -23,29 +23,31 @@ static size_t get_function_insns(ulong func_addr, size_t func_size, cs_insn **in
 	return cnt;
 }
 
-patch_err resolve_addr(uptr addr, size_t *insn_offset,
-		       cs_insn **insns, size_t *insns_cnt)
+patch_err disasm_faddra(uptr func_addr, uptr addr, size_t *insn_offset,
+			cs_insn **insns, size_t *insns_cnt)
 {
 	Dl_info info;
 	Elf64_Sym *sym;
 	int err;
 	patch_err ret;
+	void *dlwho;
 
 	INIT_ERR(ret);
 
 	ret = PATCH_EINVAL;
 
-	err = dladdr1(cast(void*, addr),
-		      &info, cast(void**, &sym), RTLD_DL_SYMENT);
+	dlwho = cast(void*, 0 == func_addr ? addr : func_addr);
+	err   = dladdr1(dlwho, &info, cast(void**, &sym), RTLD_DL_SYMENT);
+
 
 	if (err && info.dli_saddr && sym) {
 
 		size_t cnt;
 		cs_insn *tmp;
 
-		cnt = get_function_insns(cast(ulong, info.dli_saddr),
-					 sym->st_size,
-					 &tmp);
+		cnt = disasm_func(cast(ulong, info.dli_saddr),
+				  sym->st_size,
+				  &tmp);
 
 		for (size_t i=0; i<cnt; ++i) {
 
@@ -69,9 +71,8 @@ okay:
 	RETURN_ERR(ret);
 }
 
-patch_err resolve_function_insn(const char *func_name, size_t insn_offset,
-				  uptr *paddr, cs_insn **insns,
-				  size_t *insns_cnt)
+patch_err disasm_fsymi(const char *func_name, size_t insn_offset, uptr *paddr,
+		       cs_insn **insns, size_t *insns_cnt)
 
 {
 	Dl_info info;
@@ -104,8 +105,8 @@ patch_err resolve_function_insn(const char *func_name, size_t insn_offset,
 		size_t cnt;
 		cs_insn *tmp;
 
-		cnt = get_function_insns(cast(ulong, info.dli_saddr),
-					 sym->st_size, &tmp);
+		cnt = disasm_func(cast(ulong, info.dli_saddr),
+				  sym->st_size, &tmp);
 
 		if (cnt > insn_offset) {
 			ret        = PATCH_OK;

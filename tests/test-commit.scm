@@ -12,11 +12,11 @@
 (define (trigger-probe)
   (patch-me 0))
 
-(define* (queue% op
+(define* (queue% type
                  #:key
                  (target default-target)
-                 (handler (list %null-pointer %null-pointer)))
-  (apply queue (append (cons op target) handler)))
+                 (handler %null-pointer))
+  (apply queue (list type handler target)))
 
 (define (bad-commit? queue-command)
   (let ((cookie (queue-command)))
@@ -43,14 +43,12 @@
                   (queue% 'install
                              #:target target
                              #:handler
-                             (list
-                              (procedure->pointer
+                             (procedure->pointer
                                void
                                (lambda (ctx)
                                  (capture-probe
                                   (1+ (capture-probe))))
-                               (list '*))
-                              %null-pointer)))
+                               (list '*))))
                 targets))
      (good-commit? (const #f))
      (let ((before-probe (capture-probe)))

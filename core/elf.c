@@ -23,14 +23,13 @@ static size_t get_function_insns(ulong func_addr, size_t func_size, cs_insn **in
 	return cnt;
 }
 
-patch_err_t resolve_addr(uptr addr,
-			 const char **func_name, size_t *insn_offset,
-			 cs_insn **insns, size_t *insns_cnt)
+patch_err resolve_addr(uptr addr, size_t *insn_offset,
+		       cs_insn **insns, size_t *insns_cnt)
 {
 	Dl_info info;
 	Elf64_Sym *sym;
 	int err;
-	patch_err_t ret;
+	patch_err ret;
 
 	INIT_ERR(ret);
 
@@ -56,7 +55,6 @@ patch_err_t resolve_addr(uptr addr,
 
 			if (tmp[i].address == addr) {
 				ret          = PATCH_OK;
-				*func_name   = info.dli_sname;
 				*insn_offset = i;
 				*insns       = tmp;
 				*insns_cnt   = cnt;
@@ -71,7 +69,7 @@ okay:
 	RETURN_ERR(ret);
 }
 
-patch_err_t resolve_function_insn(const char *func_name, size_t insn_offset,
+patch_err resolve_function_insn(const char *func_name, size_t insn_offset,
 				  uptr *paddr, cs_insn **insns,
 				  size_t *insns_cnt)
 
@@ -80,7 +78,7 @@ patch_err_t resolve_function_insn(const char *func_name, size_t insn_offset,
 	Elf64_Sym *sym;
 	int err;
 	void *addr;
-	patch_err_t ret;
+	patch_err ret;
 
 	INIT_ERR(ret);
 

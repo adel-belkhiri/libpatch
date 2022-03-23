@@ -3,6 +3,7 @@
   #:use-module (ice-9 match)
   #:use-module (ice-9 receive)
   #:use-module (rnrs bytevectors)
+  #:use-module (srfi srfi-1)
   #:use-module (system foreign)
   #:use-module ((libpatch ffi) #:prefix ffi:)
   #:use-module (libpatch module)
@@ -31,6 +32,12 @@
    (make-exception
     (make-exception-with-irritants cookie)
     (make-patch-exception "Bad cookie"))))
+
+(define-public (&bad-op! . args)
+  (raise-exception
+   (make-exception
+    (make-exception-with-irritants args)
+    (make-patch-exception "Error while queuing operation"))))
 
 (define-public (&bad-commit! results)
   (raise-exception
@@ -104,19 +111,22 @@
     ([pointer? at] (pointer-address at))
     (else (&bad-trampoline! at)))))
 
-(define (queue op . probe-args)
-  (let ((cookie (make-c-struct (list uint64) (list 0)))
-        (op (case op
-              ((install) ffi:PATCH_OP_INSTALL)
-              ((uninstall) ffi:PATCH_OP_UNINSTALL)
-              (else op))))
-    (apply queue%
-           (match probe-args
-             ([addr probe user-data]
-              (list addr %null-pointer 0 op probe user-data cookie))
-             ([func func-offset probe user-data]
-              (list 0 func func-offset op probe user-data cookie))))
-    (car (parse-c-struct cookie (list uint64)))))
+(define* (queue type probe addr
+                #:key
+                (user-data %null-pointer))
+  (let* ((type (case type
+                 ((install) ffi:PATCH_OP_INSTALL)
+                 ((uninstall) ffi:PATCH_OP_UNINSTALL)
+                 (else (&bad-op! type))))
+         (op (make-c-struct ffi:<patch-struct/operation>
+                            (list type
+                                  (ffi:make-patch-addr addr)
+                                  probe
+                                  user-data
+                                  0))))
+    (if (apply queue% (list 0 op))
+        (last (parse-c-struct op ffi:<patch-struct/operation>))
+        (raise-exception (&bad-op! type probe addr)))))
 
 (define (cancel cookie)
   (cancel% cookie))

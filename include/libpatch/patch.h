@@ -5,13 +5,6 @@
 #  include <libpatch/x86_64/patch.h>
 #endif
 
-typedef struct cs_insn cs_insn;
-
-typedef enum patch_op {
-	PATCH_OP_INSTALL,
-	PATCH_OP_UNINSTALL,
-} patch_op_t;
-
 typedef enum patch_err {
 	PATCH_BUG = -1,         /*< Internal use only.         */
 	PATCH_OK,
@@ -24,12 +17,12 @@ typedef enum patch_err {
 	PATCH_ENEXIST,		/*< Patch does not exist.      */
 	PATCH_EEXIST,		/*< Patch already exist.       */
 	PATCH_EDISASM,		/*< Disassembler error.        */
-} patch_err_t;
+} patch_err;
 
 typedef struct patch_result {
 	uint64_t      cookie;
-	patch_err_t   reason;
-} patch_result_t;
+	patch_err   reason;
+} patch_result;
 
 struct patch_probe_context {
 	void *user_data;	                   /*< Custom user data.          */
@@ -39,13 +32,13 @@ struct patch_probe_context {
 	patch_reg_t gregs[PATCH_ARCH_GREGS_COUNT]; /*< General purpose registers. */
 };
 
-typedef void (*patch_probe_t)(struct patch_probe_context *ctx);
+typedef void (*patch_probe)(struct patch_probe_context *ctx);
 
-enum patch_opt_choice {
+typedef enum patch_opt_choice {
 	PATCH_OPT_HASHMAP_POW2_SIZE, /*< Power of two for the size of hashmaps. */
-};
+} patch_opt_choice;
 
-typedef struct patch_opt_t {
+typedef struct patch_opt {
 	enum patch_opt_choice what;
 	union {
 		long int number;
@@ -59,7 +52,65 @@ typedef struct patch_opt_t {
 		void       *ptr;
 		const char *str;
 	};
-} patch_opt_t;
+} patch_opt;
+
+typedef enum patch_addr_type {
+	PATCH_ADDR_FSYMA,  /*< Function symbol with address of patch.    */
+	PATCH_ADDR_FSYMI,  /*< Function symbol with instruction offset.  */
+	PATCH_ADDR_FSYMB,  /*< Function symbol with byte offset.         */
+	PATCH_ADDR_FADDRA, /*< Function address with address of patch.   */
+	PATCH_ADDR_FADDRI, /*< Function address with instruction offset. */
+	PATCH_ADDR_FADDRB, /*< Function address with byte offset.        */
+} patch_addr_type;
+
+typedef struct patch_addr {
+	patch_addr_type type;
+	union {
+		struct {
+			const char *func_sym;
+			uintptr_t   addr;
+		} fsyma;
+
+		struct {
+			const char *func_sym;
+			size_t      insn_offset;
+		} fsymi;
+
+		struct {
+			const char *func_sym;
+			size_t      byte_offset;
+		} fsymb;
+
+		struct {
+			uintptr_t func_addr;
+			uintptr_t addr;
+		} faddra;
+
+		struct {
+			uintptr_t  func_addr;
+			size_t     insn_offset;
+		} faddri;
+
+		struct {
+			uintptr_t func_addr;
+			size_t    byte_offset;
+		} faddrb;
+	};
+} patch_addr;
+
+
+typedef enum patch_op_type {
+	PATCH_OP_INSTALL,
+	PATCH_OP_UNINSTALL,
+} patch_op_type;
+
+typedef struct patch_op {
+	patch_op_type type;	 /*< What's the operation.                                             */
+	patch_addr    addr;	 /*< Address of to apply the operation.                                */
+	patch_probe   probe;	 /*< User probe.  Only read if @type is %PATCH_OP_INSTALL.             */
+	void         *user_data; /*< User data for @probe.  Only read if @type is %PATCH_OP_INSTALL.   */
+	uint64_t      cookie;	 /*< Unique cookie for referencing the operation.  See patch_cancel(). */
+} patch_op;
 
 /**
  * patch_init() - Initialize libpatch before doing anything else.
@@ -74,7 +125,7 @@ typedef struct patch_opt_t {
  *
  * %PATCH_ECONF if there was a configuration error dues to @opts.
  */
-extern patch_err_t patch_init(const patch_opt_t *opts, size_t opts_cnt);
+extern patch_err patch_init(const patch_opt *opts, size_t opts_cnt);
 
 /**
  * patch_configure() - Configure at runtime the library.
@@ -89,14 +140,14 @@ extern patch_err_t patch_init(const patch_opt_t *opts, size_t opts_cnt);
  *
  * %PATCH_ECONF if @opt can not be changed at runtime.
  */
-extern patch_err_t patch_configure(const patch_opt_t *opt);
+extern patch_err patch_configure(const patch_opt *opt);
 
 /**
  * patch_fini() - Finish using libpatch.
  *
  * Return: %PATCH_OK if finalization succeeded.
  */
-extern patch_err_t patch_fini(void);
+extern patch_err patch_fini(void);
 
 /**
  * patch_generic_trampoline_size() - Get generic trampoline size.
@@ -110,7 +161,7 @@ extern patch_err_t patch_fini(void);
  * %PATCH_ENOTSUP if generic trampoline is not supported on the current
  * architecture.
  */
-extern patch_err_t patch_generic_trampoline_size(size_t *size);
+extern patch_err patch_generic_trampoline_size(size_t *size);
 
 /**
  * patch_add_generic_trampoline() - Add region of memory to the pool of generic
@@ -130,22 +181,19 @@ extern patch_err_t patch_generic_trampoline_size(size_t *size);
  * %PATCH_ENOTSUP if generic trampoline is not supported on the current
  * architecture.
  */
-extern patch_err_t patch_add_generic_trampoline(uintptr_t at);
+extern patch_err patch_add_generic_trampoline(uintptr_t at);
 
 /**
- * patch_queue() - [Un]Install a tracepoint.
+ * patch_queue() - Queue operation.
  *
- * @addr:              Address where to [un]install the tracepoint.  0 if @func is used.
- * @func:              Function where to [un]install the tracepoint.  %NULL if @addr is used.
- * @func_insn_offset:  Instruction offset in @func.  Ignored if @func is %NULL.
- * @what:              Operation type.
- * @probe:             Probe to be called when tracepoint is hitted.  Must be %NULL if uninstalling.
- * @user_data:         Data copied in the struct patch_probe_context passed to @probe.
- * @cookie:            Filled with an unique cookie to be used with the patch_cancel() and patch_commit().
+ * @flags:  Modify the behavior of the operation.  See PATCH_Q* constants.
+ * @op:     Operation to enqueue.
  *
  * Return:
  *
- * %PATCH_OK: The operation has been scheduled and @cookie was written to.
+ * %PATCH_OK: The operation has been scheduled and @op->cookie was written to.
+ *
+ * If @op->type is %PATCH_OP_INSTALL:
  *
  * %PATCH_EINVAL: @addr is zero and @func is %NULL.
  * %PATCH_EINVAL: @addr is not on an instruction boundary.
@@ -155,7 +203,7 @@ extern patch_err_t patch_add_generic_trampoline(uintptr_t at);
  * %PATCH_EINVAL: @func_insn_offset is bigger than instruction count of @func.
  * %PATCH_EINVAL: @op is not a valid operation.
  */
-extern patch_err_t patch_queue(uintptr_t addr, const char *func, size_t func_insn_offset, patch_op_t what, patch_probe_t probe, void *user_data, uint64_t *cookie);
+extern patch_err patch_queue(uint64_t flags, patch_op *op);
 
 /**
  * patch_cancel() - Cancel a pending tracepoint operation.
@@ -168,7 +216,7 @@ extern patch_err_t patch_queue(uintptr_t addr, const char *func, size_t func_ins
  *
  * %PATCH_EINVAL if not pending operation match @cookie.
  */
-extern patch_err_t patch_cancel(uint64_t cookie);
+extern patch_err patch_cancel(uint64_t cookie);
 
 /**
  * patch_commit() - Commit all pending operations.
@@ -183,7 +231,7 @@ extern patch_err_t patch_cancel(uint64_t cookie);
  * %PATCH_EFAIL: If at least one operation has failed. *@results should be
  * freed with patch_free_results() after handling of error.
  */
-extern patch_err_t patch_commit(patch_result_t **results, size_t *results_count);
+extern patch_err patch_commit(patch_result **results, size_t *results_count);
 
 /**
  *
@@ -193,6 +241,6 @@ extern patch_err_t patch_commit(patch_result_t **results, size_t *results_count)
  *
  * Return: %PATCH_OK.
  */
-extern patch_err_t patch_drop_results(patch_result_t *results);
+extern patch_err patch_drop_results(patch_result *results);
 
 #endif

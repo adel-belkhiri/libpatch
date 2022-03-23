@@ -393,7 +393,7 @@ void unpatch_end_arch(void)
 	}
 }
 
-static patch_err_t patch_fit_insn(const struct patch_tp *tp, struct patch_struct *patch)
+static patch_err patch_fit_insn(const struct patch_tp *tp, struct patch_struct *patch)
 {
 	struct patch_insn *insn;
 	uptr start, end;
@@ -424,9 +424,9 @@ static patch_err_t patch_fit_insn(const struct patch_tp *tp, struct patch_struct
 
 static uptr generic_trampoline = 0;
 
-patch_err_t make_patch_arch(const struct patch_tp *tp, struct patch_struct *patch)
+patch_err make_patch_arch(const struct patch_tp *tp, struct patch_struct *patch)
 {
-	patch_err_t ret;
+	patch_err ret;
 
 	INIT_ERR(ret);
 
@@ -458,9 +458,9 @@ int drop_patch_arch( struct patch_struct *patch)
 	return 0;
 }
 
-patch_err_t patch_init_arch(void)
+patch_err patch_init_arch(void)
 {
-	patch_err_t err;
+	patch_err err;
 
 	if (init_cores_synchronization() &&
 	    init_threads_synchronization()) {

@@ -8,11 +8,11 @@
 (define (add-cookie! cookie)
   (set! cookies (cons cookie cookies)))
 
-(define* (queue% op
+(define* (queue% type
                  #:key
                  (target default-target)
-                 (handler (list %null-pointer %null-pointer)))
-  (apply queue (append (cons op target) handler)))
+                 (handler %null-pointer))
+  (apply queue (list type handler target)))
 
 (test-begin "Operation scheduling")
 

@@ -66,10 +66,10 @@ static void drop_patch_immediate(struct patch_struct *patch)
 	drop_patch_insn(patch);
 }
 
-static patch_err_t make_patch(hash_t *table, struct patch_tp *tp)
+static patch_err make_patch(hash_t *table, struct patch_tp *tp)
 {
 	size_t region_total_size;
-	patch_err_t ret;
+	patch_err ret;
 	struct patch_struct patch = { 0 };
 
 	INIT_ERR(ret);
@@ -224,7 +224,7 @@ struct pending_op {
 	struct pending_op *next;
 	struct patch_struct *patch;
 	u64 cookie;
-	enum patch_op type;
+	enum patch_op_type type;
 	bool err;
 };
 
@@ -243,71 +243,77 @@ static struct pending_op *to_patch   = NULL;
 static struct pending_op *to_unpatch = NULL;
 
 __public
-patch_err_t patch_queue(uptr addr, const char *func, size_t func_off,
-			enum patch_op what, patch_probe_t probe, void *user_data,
-			u64 *cookie)
+patch_err patch_queue(u64 flags, patch_op *op)
 {
 	static u64 next_cookie = 0;
-
 	struct pending_op **Q;
-	struct pending_op *op;
-	patch_err_t ret;
+	struct pending_op *pop;
+	patch_err ret;
 	cs_insn *insns;
 	size_t insns_cnt;
+	size_t func_insn_offset;
+	size_t addr;
 
 	INIT_ERR(ret);
 
-	if ((0 == addr) && (NULL == func)) {
+	switch (op->type) {
+	case PATCH_OP_INSTALL:
+		Q   = &to_patch;
+		break;
+	case PATCH_OP_UNINSTALL:
+		Q   = &to_unpatch;
+		break;
+	default:
 		ret = PATCH_EINVAL;
-	} else  if (0 != addr) {
-		ret = resolve_addr(addr,
-				   cast(const char **, &func),
-				   &func_off,
-				   &insns, &insns_cnt);
-	} else {
-		ret = resolve_function_insn(func,
-					    func_off,
-					    &addr,
-					    &insns, &insns_cnt);
+		goto bad_op_type;
+	}
+
+	switch (op->addr.type) {
+	case PATCH_ADDR_FSYMI:
+		func_insn_offset = op->addr.fsymi.insn_offset;
+		ret = resolve_function_insn(op->addr.fsymi.func_sym,
+					    op->addr.fsymi.insn_offset,
+					    &addr, &insns, &insns_cnt);
+		break;
+	case PATCH_ADDR_FADDRA:
+		addr = op->addr.faddra.addr;
+		ret  = resolve_addr(op->addr.faddra.addr,
+				    &func_insn_offset,
+				    &insns, &insns_cnt);
+		break;
+	default:
+		ret = PATCH_EINVAL;
+		goto bad_addr_type;
 	}
 
 	if (PATCH_OK != ret) {
-		goto out;
+		goto disasm_err;
 	}
 
-	op = make_pending_op();
+	pop = make_pending_op();
 
-	op->type = what;
+	pop->type         = op->type;
+	pop->tp.probe     = op->probe;
+	pop->tp.user_data = op->user_data;
+	pop->tp.addr      = addr;
+	pop->tp.func_off  = func_insn_offset;
+	pop->tp.insns_cnt = insns_cnt;
+	pop->tp.insns     = insns;
+	pop->err          = false;
 
-	op->tp.probe     = probe;
-	op->tp.user_data = user_data;
-	op->tp.addr      = addr;
-	op->tp.func      = func;
-	op->tp.func_off  = func_off;
-	op->tp.insns     = insns;
-	op->tp.insns_cnt = insns_cnt;
-	op->err          = false;
+	pop->cookie = op->cookie = next_cookie++;
+	add_to_list(pop, Q);
 
-	switch (what) {
-	case PATCH_OP_INSTALL:    Q = &to_patch;   break;
-	case PATCH_OP_UNINSTALL:  Q = &to_unpatch; break;
-	default:
-		drop_pending_op(op);
-		ret = PATCH_EINVAL;
-		goto out;
-	}
-
-	add_to_list(op, Q);
-
-	*cookie = op->cookie = next_cookie++;
-out:
+disasm_err:
+bad_addr_type:
+bad_op_type:
 	RETURN_ERR(ret);
 }
 
 __public
-patch_err_t patch_cancel(u64 cookie)
+patch_err patch_cancel(u64 cookie)
 {
-	patch_err_t ret;
+	patch_err ret;
 	struct pending_op *old;
 
 	old = del_from_list(cookie, cookie, to_patch);
@@ -364,16 +370,15 @@ static void synchronize_maps(hash_t *table)
 }
 
 __public
-patch_err_t patch_commit(patch_result_t **presults, size_t *pcount)
+patch_err patch_commit(patch_result **presults, size_t *pcount)
 {
 #define push_result(COOKIE, ERR)					\
 	if ((ERR)) {							\
-		patch_result_t *result;					\
+		patch_result *result;					\
 		if (count == size) {					\
 			size *= size;					\
 			results = xrealloc(results,			\
-					   sizeof(patch_result_t) *	\
-					   size);			\
+					   sizeof(*result) * size);	\
 		}							\
 		result = &results[count++];				\
 		result->cookie = (COOKIE);				\
@@ -381,8 +386,8 @@ patch_err_t patch_commit(patch_result_t **presults, size_t *pcount)
 	}
 
 	hash_t *table;
-	patch_err_t ret;
-	patch_result_t *results;
+	patch_err ret;
+	patch_result *results;
 	size_t size;
 	size_t count;
 
@@ -390,7 +395,7 @@ patch_err_t patch_commit(patch_result_t **presults, size_t *pcount)
 
 	count   = 0;
 	size    = 1;
-	results = xmalloc(sizeof(patch_result_t) * size);
+	results = xmalloc(sizeof(patch_result) * size);
 
 	if (!to_patch && !to_unpatch) {
 		ret = PATCH_OK;
@@ -501,7 +506,7 @@ no_op:
 }
 
 __public
-patch_err_t patch_drop_results(patch_result_t *results)
+patch_err patch_drop_results(patch_result *results)
 {
 	xfree(results);
 
@@ -513,9 +518,9 @@ static bool initialized = false;
 csh disassembler;
 
 __public
-patch_err_t patch_init(const patch_opt_t *opts, size_t opts_cnt)
+patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 {
-	patch_err_t ret;
+	patch_err ret;
 	size_t hash_size;
 	cs_err err;
 
@@ -570,18 +575,26 @@ static void remove_patches(void *closure, size_t count, size_t *keys, void **ele
 {
 	(void)closure;
 	(void)elements;
-	uint64_t cookie;
 
 	for (size_t i=0; i<count; ++i) {
-		patch_queue(keys[i], NULL, 0, PATCH_OP_UNINSTALL, NULL, NULL, &cookie);
+
+		patch_op op = {
+			.type = PATCH_OP_UNINSTALL,
+			.addr = {
+				.type        = PATCH_ADDR_FADDRA,
+				.faddra.addr = keys[i],
+			}
+		};
+
+		patch_queue(0, &op);
 	}
 }
 
 __public
-patch_err_t patch_fini(void)
+patch_err patch_fini(void)
 {
-	patch_err_t ret;
-	patch_result_t *results;
+	patch_err ret;
+	patch_result *results;
 	size_t results_count;
 
 	INIT_ERR(ret);
@@ -619,9 +632,9 @@ not_initialized:
 }
 
 __public
-patch_err_t patch_configure(const patch_opt_t *opt)
+patch_err patch_configure(const patch_opt *opt)
 {
-	patch_err_t ret;
+	patch_err ret;
 
 	INIT_ERR(ret);
 
@@ -635,7 +648,7 @@ patch_err_t patch_configure(const patch_opt_t *opt)
 }
 
 __public
-patch_err_t patch_generic_trampoline_size(size_t *size)
+patch_err patch_generic_trampoline_size(size_t *size)
 {
 	if (GENERIC_TRAMPOLINE_SIZE_ARCH > 0) {
 		*size = GENERIC_TRAMPOLINE_SIZE_ARCH;
@@ -646,7 +659,7 @@ patch_err_t patch_generic_trampoline_size(size_t *size)
 }
 
 __public
-patch_err_t patch_add_generic_trampoline(uptr at)
+patch_err patch_add_generic_trampoline(uptr at)
 {
 	if (GENERIC_TRAMPOLINE_SIZE_ARCH > 0) {
 

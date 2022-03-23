@@ -25,6 +25,7 @@
 (define-module (libpatch interface)
   #:use-module (ice-9 exceptions)
   #:use-module (libpatch module)
+  #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-9)
   #:use-module (system foreign)
   #:re-export (int8
@@ -49,10 +50,20 @@
                intptr_t
                uintptr_t
                void)
-  #:export (define-interface
-             install-interface-from-module
-             load-and-link-interface
-             make-interface-stubs))
+  #:export (define-c-enum
+            define-interface
+            install-interface-from-module
+            load-and-link-interface
+            make-interface-stubs))
+
+(define-syntax-rule (define-c-enum values ...)
+  (eval-when (expand load eval)
+    (let ((enum (list (quote values) ...)))
+      (fold (lambda (sym value)
+              (module-define! (current-module) sym value)
+              (1+ value))
+            0 enum)
+      (module-export! (current-module) enum))))
 
 (define-record-type <interface>
   (make-interface bindings return-types names arguments)

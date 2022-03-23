@@ -145,9 +145,9 @@
                         [k 0])
                  (if (< k count)
                      (begin
-                       (vector-set! vec k (parse-c-struct ptr ffi:<patch-result>))
+                       (vector-set! vec k (parse-c-struct ptr ffi:<patch-struct/result>))
                        (lp vec
-                           (make-pointer (+ (sizeof ffi:<patch-result>)
+                           (make-pointer (+ (sizeof ffi:<patch-struct/result>)
                                             (pointer-address ptr)))
                            (1+ k)))
                      vec))))))

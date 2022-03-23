@@ -2,7 +2,6 @@
   #:use-module (ice-9 match)
   #:use-module (libpatch interface)
   #:use-module (libpatch module)
-  #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-9)
   #:use-module (system foreign)
   #:export (make-probe-context
@@ -13,6 +12,10 @@
             probe-status
             probe-general-registers))
 
+(define arch
+  (string->symbol (utsname:machine (uname))))
+
+;;; Public API.
 (eval-when (expand load eval)
 
   (define-interface <patch-public-api>
@@ -31,52 +34,7 @@
                            (current-module)
                            #:export? #t))
 
-(define arch
-  (string->symbol (utsname:machine (uname))))
-
-(define <patch-type/reg>
-  (case arch
-    ([x86_64] uint64)))
-
-(define PATCH_ARG_GREGS_COUNT
-  (case arch
-    ([x86_64] 15)))
-
-(define <patch-struct/probe-context>
-  (list '* <patch-type/reg> <patch-type/reg> <patch-type/reg>
-        (make-list PATCH_ARG_GREGS_COUNT <patch-type/reg>)))
-
-(define <patch-type/probe> '*)
-
-(define <patch-struct/addr>
-  (list unsigned-int uintptr_t uintptr_t))
-
-
-(define-public <patch-struct/operation>
-  (list unsigned-int <patch-struct/addr> <patch-type/probe> '* uint64))
-
-(define-record-type <probe-context>
-  (make-probe-context% user-data pc sp status gregs)
-  probe-context?
-  (user-data probe-user-data)
-  (pc probe-program-counter)
-  (sp probe-stack-pointer)
-  (status probe-status)
-  (gregs probe-general-registers))
-
-(define (make-probe-context blob)
-  (apply make-probe-context%
-         (parse-c-struct blob <patch-struct/probe-context>)))
-
-(define-syntax-rule (define-c-enum values ...)
-  (eval-when (expand load eval)
-    (let ((enum (list (quote values) ...)))
-      (fold (lambda (sym value)
-              (module-define! (current-module) sym value)
-              (1+ value))
-            0 enum)
-      (module-export! (current-module) enum))))
-
+;;; Enums.
 (define-c-enum
   PATCH_OP_INSTALL
   PATCH_OP_UNINSTALL)
@@ -101,12 +59,44 @@
   PATCH_ADDR_FADDRI
   PATCH_ADDR_FADDRB)
 
-(define-public <patch-result> (list uint64 int))
+;;; Constants
+(define PATCH_ARG_GREGS_COUNT
+  (case arch
+    ([x86_64] 15)))
 
-(define (pointer?->address maybe-ptr)
-  (if (pointer? maybe-ptr)
-      (pointer-address maybe-ptr)
-      maybe-ptr))
+;;; Typedefs.
+(define <patch-type/probe> '*)
+
+(define <patch-type/reg>
+  (case arch
+    ([x86_64] uint64)))
+
+;;; Structs.
+(define <patch-struct/probe-context>
+  (list '* <patch-type/reg> <patch-type/reg> <patch-type/reg>
+        (make-list PATCH_ARG_GREGS_COUNT <patch-type/reg>)))
+
+(define <patch-struct/addr>
+  (list unsigned-int uintptr_t uintptr_t))
+
+(define-public <patch-struct/operation>
+  (list unsigned-int <patch-struct/addr> <patch-type/probe> '* uint64))
+
+(define-public <patch-struct/result> (list uint64 int))
+
+;;; Helpers.
+(define-record-type <probe-context>
+  (make-probe-context% user-data pc sp status gregs)
+  probe-context?
+  (user-data probe-user-data)
+  (pc probe-program-counter)
+  (sp probe-stack-pointer)
+  (status probe-status)
+  (gregs probe-general-registers))
+
+(define (make-probe-context blob)
+  (apply make-probe-context%
+         (parse-c-struct blob <patch-struct/probe-context>)))
 
 (define-public (make-patch-addr addr)
   (match addr

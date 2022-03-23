@@ -33,7 +33,7 @@
   (for-each (cut cancel <>) cookies))
 
 (test-patch-error "Invalid operation type"
-  (queue% -1))
+  (queue% 100000))
 
 (test-patch-error "Bad function"
   (queue% 'install #:target (list (string->pointer "DOES_NOT_EXIST") 0)))

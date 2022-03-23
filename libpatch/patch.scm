@@ -116,7 +116,7 @@
   (let* ((type (case type
                  ((install) ffi:PATCH_OP_INSTALL)
                  ((uninstall) ffi:PATCH_OP_UNINSTALL)
-                 (else (&bad-op! type))))
+                 (else type)))
          (op (make-c-struct ffi:<patch-struct/operation>
                             (list type
                                   (ffi:make-patch-addr addr)

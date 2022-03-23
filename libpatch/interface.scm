@@ -198,6 +198,9 @@ Throw @code{'bad-interface} if @var{interface} is not an interface defined by
                            (if resolver
                                (resolver next binding return-type name arguments)
                                (next binding return-type name arguments)))
+           (let ((ref (module-ref module binding)))
+             (when (procedure? ref)
+               (set-procedure-property! ref 'name binding)))
            (when export?
              (module-export! module (list binding))))))
 

@@ -54,9 +54,8 @@
            (make-exception
             (make-exception-with-irritants err)
             (make-patch-exception
-             (string-append
-              "Error while calling "
-              (or (procedure-name ff) "")))))))))
+             (format #f "Error while calling: ~a"
+                     (or (procedure-name ff) "<unknown>")))))))))
 
 (define init% (wrap-ff ffi:init))
 (define fini  (wrap-ff ffi:fini))

@@ -37,28 +37,29 @@
 
 (define* (patches! targets #:optional (trigger trigger-probe))
   (parameterize ((capture-probe 0))
-    (and
-     (fold (cut and <> <>) #t
-           (map (lambda (target)
-                  (queue% 'install
-                          #:target target
-                          #:handler
-                          (procedure->pointer
-                           void
-                           (lambda (ctx)
-                             (capture-probe
-                              (1+ (capture-probe))))
-                           (list '*))))
-                targets))
-     (good-commit? (const #f))
-     (let ((before-probe (capture-probe)))
-       (trigger)
-       (let ((after-probe (capture-probe)))
-         (for-each (cut queue% 'uninstall #:target <>) targets)
-         (commit)
-         (and (= 0 before-probe)
-              (= (length targets)
-                 after-probe)))))))
+    (let ((handler
+           (procedure->pointer
+            void
+            (lambda (ctx)
+              (capture-probe
+               (1+ (capture-probe))))
+            (list '*))))
+      (and
+       (fold (cut and <> <>) #t
+             (map (lambda (target)
+                    (queue% 'install
+                            #:target target
+                            #:handler handler))
+                  targets))
+       (good-commit? (const #f))
+       (let ((before-probe (capture-probe)))
+         (trigger)
+         (let ((after-probe (capture-probe)))
+           (for-each (cut queue% 'uninstall #:target <>) targets)
+           (commit)
+           (and (= 0 before-probe)
+                (= (length targets)
+                   after-probe))))))))
 
 (define* (patch! #:key
                  (target default-target)

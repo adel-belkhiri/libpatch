@@ -452,7 +452,7 @@ patch_err make_patch_arch(const struct patch_tp *tp, struct patch_struct *patch)
 int drop_patch_arch( struct patch_struct *patch)
 {
 	if (patch->olx_entry) {
-		xfree(cast(void*, patch->olx_entry));
+		drop_olx(patch->olx_entry);
 	}
 
 	return 0;
@@ -476,6 +476,8 @@ void patch_fini_arch(void)
 {
 	fini_threads_synchronization();
 	fini_cores_synchronization();
+
+	drop_all_olx_buffers();
 }
 
 void add_generic_trampoline_arch(uptr at)

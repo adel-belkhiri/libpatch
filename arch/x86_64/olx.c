@@ -4,8 +4,11 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
+#include <sys/mman.h>
+
 #include "core/internal.h"
 #include "mem/alloc.h"
+#include "mem/allocator.h"
 #include "utils/page.h"
 
 typedef struct bytevector {
@@ -390,20 +393,18 @@ static void phase2(bv_t *dispsbv, bv_t *ilist)
 	}
 }
 
+static struct allocator olx_allocator = {
+	.default_prot =	PROT_READ | PROT_WRITE | PROT_EXEC,
+};
+
 static u8 *merge(bv_t *ilist, bv_t *dlist)
 {
 	u8 *buf;
 
-	/*
-	 * TODO: This is a major security risk.  Make a custom allocator for OLX
-	 * buffers.
-	 */
-	buf = xmalloc(ilist->cnt + dlist->cnt);
+	buf = allocator_alloc(&olx_allocator, ilist->cnt + dlist->cnt);
 
 	memcpy(buf, ilist->bytes, ilist->cnt);
 	memcpy(buf + ilist->cnt, dlist->bytes, dlist->cnt);
-
-	make_region_rwx(cast(uptr, buf), ilist->cnt + dlist->cnt);
 
 	return buf;
 }
@@ -429,4 +430,14 @@ uptr make_olx(cs_insn *insns, size_t insns_cnt)
 	xfree(data_list);
 
 	return cast(uptr, final_buffer);
+}
+
+void drop_olx(uptr buf)
+{
+	allocator_free(&olx_allocator, cast(void*, buf));
+}
+
+void drop_all_olx_buffers(void)
+{
+	allocator_drop_all(&olx_allocator);
 }

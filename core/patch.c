@@ -230,7 +230,10 @@ struct pending_op {
 
 static void drop_pending_op(struct pending_op *op)
 {
-	cs_free(op->tp.insns, op->tp.insns_cnt);
+	if (op->tp.insns) {
+		cs_free(op->tp.insns, op->tp.insns_cnt);
+	}
+
 	xfree(op);
 }
 
@@ -593,15 +596,15 @@ static void remove_patches(void *closure, size_t count, size_t *keys, void **ele
 
 	for (size_t i=0; i<count; ++i) {
 
-		patch_op op = {
-			.type = PATCH_OP_UNINSTALL,
-			.addr = {
-				.type        = PATCH_ADDR_FADDRA,
-				.faddra.addr = keys[i],
-			}
-		};
+		struct pending_op *pop;
 
-		patch_queue(0, &op);
+		pop = make_pending_op();
+
+		pop->type    = PATCH_OP_UNINSTALL;
+		pop->tp.addr = keys[i];
+		pop->err     = false;
+
+		add_to_list(pop, &to_unpatch);
 	}
 }
 

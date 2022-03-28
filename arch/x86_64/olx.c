@@ -216,6 +216,7 @@ static void phase1(cs_insn *insns, size_t insns_cnt,
 		is_relative_branch = false;
 		is_call            = false;
 		is_jump            = false;
+		is_ret             = false;
 
 		for (size_t gi=0; gi<detail->groups_count; ++gi) {
 

@@ -123,7 +123,7 @@ static bool configure_sigrt_handler(int *sigrt,
 
 		sigaction(n, &newact, &oldact);
 
-		old_h = (oldact.sa_flags & SA_SIGINFO ?
+		old_h = ((oldact.sa_flags & SA_SIGINFO) ?
 			 cast(void*, oldact.sa_sigaction) :
 			 cast(void*, oldact.sa_handler));
 

@@ -55,7 +55,9 @@
        (let ((before-probe (capture-probe)))
          (trigger)
          (let ((after-probe (capture-probe)))
-           (for-each (cut queue% 'uninstall #:target <>) targets)
+           ;; We uninstall in random order for better coverage.
+           (for-each (cut queue% 'uninstall #:target <>)
+                     (shuffle targets))
            (commit)
            (and (= 0 before-probe)
                 (= (length targets)
@@ -108,11 +110,15 @@
      (good-commit? (lambda () (queue% 'install)))
      (good-commit? (lambda () (queue% 'uninstall)))))
 
-  (test-assert "Install multiple patches"
-    (let ((fn (string->pointer "patch_me")))
-      (patches! (map (lambda (target)
-                       (list fn (libtest-addr target)))
-                     valid-targets))))
+  ;; We do this multiple time while shuffling the valid targets for better
+  ;; coverage.
+  (test-group "Install multiple patches"
+    (repeat 10
+      (test-assert
+        (let ((fn (string->pointer "patch_me")))
+          (patches! (map (lambda (target)
+                           (list fn (libtest-addr target)))
+                         (shuffle valid-targets)))))))
 
   (test-assert "Can't patch where a patch is"
     (and

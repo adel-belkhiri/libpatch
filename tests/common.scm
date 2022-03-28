@@ -60,6 +60,19 @@
           ((x86_64) (libtest-addr "patch_me_fit"))
           (else #f))))
 
+(define (shuffle lst)
+  (let lp ((lst lst)
+           (shuffled '())
+           (N (length lst)))
+    (if (<= N 1)
+        (append shuffled lst)
+        (let ((k (random N)))
+          (lp (append (list-head lst k)
+                      (list-tail lst (1+ k)))
+              (cons (list-ref lst k)
+                    shuffled)
+              (1- N))))))
+
 (define (on-panic file linum func)
   (format (current-error-port)
     "libpatch has panicked at [~a:~a] in ~s()\n"

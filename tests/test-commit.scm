@@ -85,13 +85,13 @@
 
   (test-assert "Try to patch too small instruction"
     (not (patch! #:target
-                 (list (string->pointer "patch_me")
+                 (list (libtest-addr "patch_me")
                        (libtest-addr "patch_me_too_small")))))
 
   (test-assert "Patch fit"
     (patch!))
 
-  (let ((fn (string->pointer "patch_me")))
+  (let ((fn (libtest-addr "patch_me")))
     (for-each (lambda (target)
                 (test-assert (string-append "Patch " target)
                   (patch! #:target (list fn (libtest-addr target)))))
@@ -115,7 +115,7 @@
   (test-group "Install multiple patches"
     (repeat 10
       (test-assert
-        (let ((fn (string->pointer "patch_me")))
+        (let ((fn (libtest-addr "patch_me")))
           (patches! (map (lambda (target)
                            (list fn (libtest-addr target)))
                          (shuffle valid-targets)))))))

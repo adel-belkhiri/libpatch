@@ -1,4 +1,4 @@
-(use-modules
+>(use-modules
  (ice-9 exceptions)
  (libpatch module)
  (libpatch patch)
@@ -55,7 +55,7 @@
                    #:arg-types (list int)))
 
 (define default-target
-  (list (string->pointer "patch_me")
+  (list (libtest-addr "patch_me")
         (case arch
           ((x86_64) (libtest-addr "patch_me_fit"))
           (else #f))))

@@ -78,7 +78,7 @@
         (make-list PATCH_ARG_GREGS_COUNT <patch-type/reg>)))
 
 (define <patch-struct/addr>
-  (list unsigned-int uintptr_t uintptr_t))
+  (list uintptr_t uintptr_t))
 
 (define-public <patch-struct/operation>
   (list unsigned-int <patch-struct/addr> <patch-type/probe> '* uint64))
@@ -107,13 +107,12 @@
 
 (define-public (make-patch-addr addr)
   (match addr
-    (((? string? func) (? number? offset))
-     (list PATCH_ADDR_FSYMI
-           (string-pointer func) offset))
-    (((? pointer? func) (? number? abs) )
-     (list PATCH_ADDR_FSYMA (pointer-address func) abs))
-    ((or ((? number? abs)) (? number? abs))
-     (list PATCH_ADDR_FADDRA 0 abs))))
+    (((? number? patch-addr))
+     (list 0 patch-addr))
+    (((? pointer? func-addr) args ...)
+     (make-patch-addr (cons (pointer-address func-addr) args)))
+    (((? number? func-addr) (? number? patch-addr))
+     (list func-addr patch-addr))))
 
 (define (->number value)
   (match value

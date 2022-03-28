@@ -255,7 +255,6 @@ patch_err patch_queue(u64 flags, patch_op *op)
 	cs_insn *insns;
 	size_t insns_cnt;
 	size_t func_insn_offset;
-	size_t addr;
 
 	INIT_ERR(ret);
 
@@ -271,32 +270,9 @@ patch_err patch_queue(u64 flags, patch_op *op)
 		goto bad_op_type;
 	}
 
-	switch (op->addr.type) {
-	case PATCH_ADDR_FSYMA:
-		addr = op->addr.fsyma.addr;
-		ret  = disasm_fsyma(op->addr.fsyma.func_sym,
-				    op->addr.fsyma.addr,
-				    &func_insn_offset,
-				    &insns, &insns_cnt);
-		break;
-
-	case PATCH_ADDR_FSYMI:
-		func_insn_offset = op->addr.fsymi.insn_offset;
-		ret = disasm_fsymi(op->addr.fsymi.func_sym,
-				   op->addr.fsymi.insn_offset,
-				   &addr, &insns, &insns_cnt);
-		break;
-	case PATCH_ADDR_FADDRA:
-		addr = op->addr.faddra.addr;
-		ret  = disasm_faddra(op->addr.faddra.func_addr,
-				     op->addr.faddra.addr,
-				     &func_insn_offset,
-				     &insns, &insns_cnt);
-		break;
-	default:
-		ret = PATCH_EINVAL;
-		goto bad_addr_type;
-	}
+	ret = disasm_at(op->addr.func_addr, op->addr.patch_addr,
+			&func_insn_offset,
+			&insns, &insns_cnt);
 
 	if (PATCH_OK != ret) {
 		goto disasm_err;
@@ -307,7 +283,7 @@ patch_err patch_queue(u64 flags, patch_op *op)
 	pop->type         = op->type;
 	pop->tp.probe     = op->probe;
 	pop->tp.user_data = op->user_data;
-	pop->tp.addr      = addr;
+	pop->tp.addr      = op->addr.patch_addr;
 	pop->tp.func_off  = func_insn_offset;
 	pop->tp.insns_cnt = insns_cnt;
 	pop->tp.insns     = insns;
@@ -317,7 +293,6 @@ patch_err patch_queue(u64 flags, patch_op *op)
 	add_to_list(pop, Q);
 
 disasm_err:
-bad_addr_type:
 bad_op_type:
 	RETURN_ERR(ret);
 }

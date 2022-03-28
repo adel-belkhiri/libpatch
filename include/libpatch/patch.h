@@ -55,48 +55,9 @@ typedef struct patch_opt {
 	};
 } patch_opt;
 
-typedef enum patch_addr_type {
-	PATCH_ADDR_FSYMA,  /*< Function symbol with address of patch.	 */
-	PATCH_ADDR_FSYMI,  /*< Function symbol with instruction offset.	 */
-	PATCH_ADDR_FSYMB,  /*< Function symbol with byte offset.	 */
-	PATCH_ADDR_FADDRA, /*< Function address with address of patch.	 */
-	PATCH_ADDR_FADDRI, /*< Function address with instruction offset. */
-	PATCH_ADDR_FADDRB, /*< Function address with byte offset.	 */
-} patch_addr_type;
-
 typedef struct patch_addr {
-	patch_addr_type type;
-	union {
-		struct {
-			const char *func_sym;
-			uintptr_t   addr;
-		} fsyma;
-
-		struct {
-			const char *func_sym;
-			size_t	    insn_offset;
-		} fsymi;
-
-		struct {
-			const char *func_sym;
-			size_t	    byte_offset;
-		} fsymb;
-
-		struct {
-			uintptr_t func_addr;
-			uintptr_t addr;
-		} faddra;
-
-		struct {
-			uintptr_t  func_addr;
-			size_t	   insn_offset;
-		} faddri;
-
-		struct {
-			uintptr_t func_addr;
-			size_t	  byte_offset;
-		} faddrb;
-	};
+	uintptr_t func_addr;
+	uintptr_t patch_addr;
 } patch_addr;
 
 

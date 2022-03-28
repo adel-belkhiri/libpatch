@@ -98,9 +98,6 @@ extern void libpatch_generic_trampoline(void);
 
 extern uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx);
 
-extern patch_err disasm_faddra(uptr func_addr, uptr addr, size_t *insn_offset, cs_insn **insns, size_t *insns_cnt);
-
-extern patch_err disasm_fsyma(const char *func_name, uptr addr, size_t *insn_offset, cs_insn **insns, size_t *insns_cnt);
-extern patch_err disasm_fsymi(const char *func_name, size_t insn_offset, uptr *paddr, cs_insn **insns, size_t *insns_cnt);
+extern patch_err disasm_at(uptr func_addr, uptr patch_addr, size_t *insn_offset, cs_insn **insns, size_t *insns_cnt);
 
 #endif

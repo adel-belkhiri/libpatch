@@ -9,6 +9,7 @@
 #  define __malloc(...)      __attribute__((__malloc__, __malloc__(__VA_ARGS__)))
 #else
 #  define __alloc_size(...)
+#  define __alloc
 #  define __malloc(...)
 #endif
 
@@ -47,5 +48,37 @@
 #  define __internal            __attribute__((visibility("internal")))
 #  define __weak                __attribute__((__weak__))
 #else
-#  error Too old version of GCC
+#  define __alias(...)
+#  define __align_cache
+#  define __always_inline
+#  define __artificial
+#  define __copy(...)
+#  define __fallthrough
+#  define __flatten
+#  define __force
+#  define __ctor
+#  define __dtor
+#  define __return_notnull
+#  define __notnull
+#  define __non_null(...)
+#  define __noinline
+#  define __nonstring
+#  define __pure
+#  define __const
+#  define __format(f, n)
+#  define __noreturn
+#  define __must_check
+#  define __section(s)
+#  define __deprecated
+#  define __used
+#  define __unused
+#  define __packed
+#  define __align(x)
+#  define __align_max
+#  define likely(x)   (x)
+#  define unlikely(x) (x)
+#  define __public
+#  define __protected
+#  define __internal
+#  define __weak
 #endif	/* __GNUC__ */

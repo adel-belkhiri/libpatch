@@ -1,0 +1,5 @@
+ConfigurationNotChecked
+arithOperationsOnVoidPointer
+redundantAssignment
+unusedFunction
+variableScope

@@ -10,8 +10,11 @@ QUIET_TESTS   = @echo    '     TESTS    ';
 QUIET_LCOV    = @echo    '     LCOV     ';
 QUIET_INSTALL = @echo    '     INSTALL  ';
 QUIET_TAR     = @echo    '     TAR      ' $@;
+QUIET_CCHECK  = @echo    '     CPPCHECK ';
 
 GCC_WARNINGS=-Warray-bounds=2 -Wno-override-init -Wattribute-alias -Wcast-align -Wchar-subscripts -Wdouble-promotion -Wduplicated-branches -Wduplicated-cond -Wunreachable-code -Wendif-labels -Wextra -Wfloat-equal -Winit-self -Winline -Wcast-align -Wmissing-include-dirs -Wno-unused-parameter -Wnonnull -Wnonnull-compare -Wnull-dereference -Wshadow -Wsign-compare -Wstrict-overflow=5 -Wstringop-overflow=4 -Wno-stringop-truncation -Wuninitialized -Wwrite-strings
+
+CPPCHECK_SUPPRESS=--suppressions-list=.cppcheck-suppress.txt --suppress="*:$(GUIX_ENVIRONMENT)/*"
 
 -include .config.mk
 
@@ -55,6 +58,9 @@ LDFLAGS+=$(shell pkg-config --libs-only-L $(DEPS))
 LIBS=-pthread -ldl $(shell pkg-config --libs-only-l $(DEPS))
 
 all: libpatch.so
+
+static-check:
+	$(QUIET_CCHECK) cppcheck --enable=all $(CPPCHECK_SUPPRESS) --quiet --force $(CPPFLAGS) -I $(GUIX_ENVIRONMENT)/include .
 
 check: all $(GOBJECTS) tests/libtest.so
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(GTESTS)

@@ -1,2 +1,2 @@
 #!/bin/sh
-guix shell --pure gdb lcov -D -f .guix/libpatch.scm -- $@
+guix shell --pure cppcheck gdb lcov -D -f .guix/libpatch.scm -- $@

@@ -1,4 +1,6 @@
-((c-mode
+((nil
+  . ((eval . (defvar geiser-guile-init-file ".geiser"))))
+ (c-mode
   .
   ((projectile-project-compilation-cmd . "./tools/compile")
    (projectile-project-test-cmd . "./tools/run-all-tests")))

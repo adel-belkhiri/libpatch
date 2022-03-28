@@ -47,6 +47,8 @@ void patch_panic(const char *file, int linum, const char *func_name, const char 
 
 	vsnprintf(buf, sizeof(buf), fmt, ap);
 
+	va_end(ap);
+
 	fprintf(stderr,
 		"Thread `%s` panicked at [%s:%d] in %s(): %s\n",
 		thread_name, file, linum, func_name, buf);

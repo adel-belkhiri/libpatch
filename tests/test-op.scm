@@ -31,11 +31,6 @@
 (test-patch-error "Invalid operation type"
   (queue% 100000))
 
-;;; Do not support symbol function for now.
-(test-skip 1)
-(test-patch-error "Bad function"
-  (queue% 'install #:target (list "DOES_NOT_EXIST" 0)))
-
 (test-patch-error "No function at address"
   (queue% 'install #:target (list 1)))
 

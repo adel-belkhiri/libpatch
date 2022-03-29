@@ -335,13 +335,12 @@ static void copy_mini_patch(void *helement, void *velement)
 	pm->olx_entry = p->olx_entry;
 }
 
-static void synchronize_maps(hash_t *table)
+static void synchronize_maps(hash_t *htable)
 {
-	hash_t  *htable, *old_htable;
+	hash_t  *old_htable;
 	vhash_t *vtable, *old_vtable;
 
-	htable = copy_hash(table);
-	vtable = hash_to_vhash(table, sizeof(struct patch_struct_mini),
+	vtable = hash_to_vhash(htable, sizeof(struct patch_struct_mini),
 			       copy_mini_patch);
 
 	old_htable = patches_map;
@@ -479,8 +478,6 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	/* Cleanup defered operations. */
 	clear_list(to_patch,   drop_pending_op);
 	clear_list(to_unpatch, drop_pending_op);
-
-	drop_hash(table);
 
 	if (0 == count) {
 		ret = PATCH_OK;

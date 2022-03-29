@@ -259,8 +259,10 @@ vhash_t *hash_to_vhash(hash_t *from,
 			++counts_and_offsets[2 * i];
 		}
 
-                counts_and_offsets[2 * i + 1] = sum * elem_size;
-		sum += counts_and_offsets[2 * i];
+		if (counts_and_offsets[2 * i]) {
+			counts_and_offsets[2 * i + 1] = sum * elem_size;
+			sum += counts_and_offsets[2 * i];
+		}
 	}
 
 	total_size = (sizeof(struct vhash) +

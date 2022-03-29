@@ -360,17 +360,22 @@ __public
 patch_err patch_commit(patch_result **presults, size_t *pcount)
 {
 #define push_result(COOKIE, ERR)					\
-	if ((ERR)) {							\
-		patch_result *result;					\
-		if (count == size) {					\
-			size *= size;					\
-			results = xrealloc(results,			\
-					   sizeof(*result) * size);	\
+	do {								\
+		patch_err err = (ERR);					\
+									\
+		if (PATCH_OK != err) {					\
+			patch_result *result;				\
+			if (count == size) {				\
+				size *= 2;				\
+				results = xrealloc(results,		\
+						   sizeof(*result) *	\
+						   size);		\
+			}						\
+			result = &results[count++];			\
+			result->cookie = (COOKIE);			\
+			result->reason = err;				\
 		}							\
-		result = &results[count++];				\
-		result->cookie = (COOKIE);				\
-		result->reason = (ERR);					\
-	}
+	} while(0)
 
 	hash_t *table;
 	patch_err ret;

@@ -11,6 +11,7 @@ QUIET_LCOV    = @echo    '     LCOV     ';
 QUIET_INSTALL = @echo    '     INSTALL  ';
 QUIET_TAR     = @echo    '     TAR      ' $@;
 QUIET_CCHECK  = @echo    '     CPPCHECK ';
+QUIET_TEXI    = @echo    '     TEXI     ' $@;
 
 GCC_WARNINGS=-Warray-bounds=2 -Wno-override-init -Wattribute-alias -Wcast-align -Wchar-subscripts -Wdouble-promotion -Wduplicated-branches -Wduplicated-cond -Wunreachable-code -Wendif-labels -Wextra -Wfloat-equal -Winit-self -Winline -Wcast-align -Wmissing-include-dirs -Wno-unused-parameter -Wnonnull -Wnonnull-compare -Wnull-dereference -Wshadow -Wsign-compare -Wstrict-overflow=5 -Wstringop-overflow=4 -Wno-stringop-truncation -Wuninitialized -Wwrite-strings
 
@@ -104,6 +105,13 @@ coverage-summary.txt: coverage.info
 clean:
 	$(RM) -r coverage-html
 	$(RM) coverage-summary.txt
+	$(RM) -r doc/libpatch.html
+	find . -iname "*.aux" -delete
+	find . -iname "*.cp" -delete
+	find . -iname "*.cps" -delete
+	find . -iname "*.log" -delete
+	find . -iname "*.toc" -delete
+	find . -iname "*.pdf" -delete
 	find . -iname "*.info" -delete
 	find . -iname "*.gcno" -delete
 	find . -iname "*.gcda" -delete
@@ -128,4 +136,17 @@ install-cov: coverage-summary.txt
 	@install -d $(datarootdir)
 	@install --mode 444 -t $(datarootdir) $^
 
-.PHONY: all check clean install install-cov
+info: doc/libpatch.info
+pdf:  doc/libpatch.pdf
+html: doc/libpatch.html
+
+%.pdf: %.texi
+	$(QUIET_TEXI) texi2pdf --build=clean $< --output $@
+
+%.info: %.texi
+	$(QUIET_TEXI) texi2any --info $< --output $@
+
+%.html: %.texi
+	$(QUIET_TEXI) texi2any --html $< --output $@
+
+.PHONY: all check clean html info install install-cov pdf

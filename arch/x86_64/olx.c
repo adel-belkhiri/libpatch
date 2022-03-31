@@ -120,17 +120,16 @@ static void push_relative_push(bv_t **pilist, const cs_insn *insn)
 	*pilist = push_bytevector(*pilist, &emulate_push, sizeof(emulate_push));
 }
 
-static void push_relative_generic(bv_t **pdisps, bv_t **pilist, bv_t **pdlist,
-				  const cs_insn *insn, enum x86_reg free_reg)
+static void push_relative_generic(bv_t **pilist, const cs_insn *insn, enum x86_reg free_reg)
 {
 	u8 buf[MAX_INSN_SIZE];
-	u8 push, pop, modrm;
-	u32 disp;
-	struct resolve resolve;
+	u8 push, pop, dest;
 	u8 new_rm;
+	uptr rip;
 	cs_x86 *x86;
 
 	x86 = &insn->detail->x86;
+	rip = insn->address + insn->size;
 
 	memcpy(buf, insn->bytes, insn->size);
 
@@ -139,25 +138,25 @@ static void push_relative_generic(bv_t **pdisps, bv_t **pilist, bv_t **pdlist,
 		new_rm = 0b011;
 		push   = 0x53;
 		pop    = 0x5b;
-		modrm  = 0x1d;
+		dest   = 0xbb;
 		break;
 	case X86_REG_RCX:
 		new_rm = 0b001;
 		push   = 0x51;
 		pop    = 0x59;
-		modrm  = 0x0d;
+		dest   = 0xb9;
 		break;
 	case X86_REG_RDI:
 		new_rm = 0b111;
 		push   = 0x57;
 		pop    = 0x5f;
-		modrm  = 0x3d;
+		dest   = 0xbf;
 		break;
 	case X86_REG_RDX:
 		new_rm = 0b010;
 		push   = 0x52;
 		pop    = 0x5a;
-		modrm  = 0x15;
+		dest   = 0xba;
 		break;
 	default:
 		panic("Logic error on free register for OLX");
@@ -167,20 +166,13 @@ static void push_relative_generic(bv_t **pdisps, bv_t **pilist, bv_t **pdlist,
 	/* push %r */
 	*pilist = push_bytevector(*pilist, &push, sizeof(pop));
 
-	/* mov DISP(%rip), %r */
-	ulong next;
-	u8 mov[] = {
-		0x48, 0x8b, modrm, 0x00, 0x00, 0x00, 0x00
+	/* movabs $RIP, %r */
+	u8 movabs[] = {
+		0x48, dest, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 	};
 
-	next           = insn->address + insn->size;
-	disp           = (*pdlist)->cnt;
-	resolve.at     = (*pilist)->cnt + 3;
-	resolve.align  = 4;
-	memcpy(mov + 3, &disp, sizeof(disp));
-	*pilist = push_bytevector(*pilist, &mov, sizeof(mov));
-	*pdlist = push_bytevector(*pdlist, &next, sizeof(next));
-	*pdisps = push_bytevector(*pdisps, &resolve, sizeof(resolve));
+	memcpy(movabs + 2, &rip, sizeof(rip));
+	*pilist = push_bytevector(*pilist, &movabs, sizeof(movabs));
 
 	/* Do instruction */
 	buf[x86->encoding.modrm_offset] = (x86->modrm & ~(0b11000111)) | new_rm | 0b10000000;
@@ -341,7 +333,7 @@ static void phase1(cs_insn *insns, size_t insns_cnt,
 					push_relative_push(&ilist, &insns[i]);
 					break;
 				default:
-					push_relative_generic(&disps, &ilist, &dlist, &insns[i], free_reg);
+					push_relative_generic(&ilist, &insns[i], free_reg);
 					break;
 				}
 

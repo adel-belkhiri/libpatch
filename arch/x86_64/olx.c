@@ -435,7 +435,7 @@ uptr make_olx(cs_insn *insns, size_t insns_cnt)
 
 void drop_olx(uptr buf)
 {
-	allocator_free(&olx_allocator, cast(void*, buf));
+	allocator_free(&olx_allocator, cast(void*, buf), 0x00);
 }
 
 void drop_all_olx_buffers(void)

@@ -15,7 +15,7 @@ struct allocator {
 };
 
 extern void *allocator_alloc(struct allocator *allocator, size_t size);
-extern void  allocator_free(struct allocator *allocator, void *ptr);
+extern void  allocator_free(struct allocator *allocator, void *ptr, u8 poison);
 extern void  allocator_drop_all(struct allocator *allocator);
 
 #endif

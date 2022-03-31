@@ -109,14 +109,15 @@ static bool pointer_in_page(uptr page, uptr ptr)
 	return page == (ptr & ~(PAGE_SIZE - 1));
 }
 
-void allocator_free(struct allocator *allocator, void *ptr)
+void allocator_free(struct allocator *allocator, void *ptr, u8 poison)
 {
 	struct header *header;
 	struct page *page;
 	struct page_entry *new_entry;
 	struct page_entry *entry, **pentry;
 
-	header          = container_of(ptr, struct header, blob);
+	header = container_of(ptr, struct header, blob);
+
 	new_entry       = cast(struct page_entry*, header);
 	new_entry->size = header->size;
 
@@ -133,6 +134,9 @@ void allocator_free(struct allocator *allocator, void *ptr)
 	if (!page) {
 		panic("Freeing of unknown pointer %p", ptr);
 	}
+
+	memset(cast(char*, new_entry) + sizeof(*new_entry),
+	       poison, new_entry->size - sizeof(*new_entry));
 
 	for (pentry=&(page->first_entry); (entry=*pentry); pentry=&entry->next) {
 

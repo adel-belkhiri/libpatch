@@ -95,7 +95,12 @@
     (for-each (lambda (target)
                 (test-assert (string-append "Patch " target)
                   (patch! #:target (list fn (libtest-addr target)))))
-              valid-targets)))
+              valid-targets))
+
+  (test-assert "patch-leaf"
+    (patch! #:target (list (libtest-addr "patch_me_leaf")
+                           (libtest-addr "patch_me_leaf_jump"))
+            #:trigger (lambda () (patch-me-leaf 0)))))
 
 (test-group "All architecture"
 

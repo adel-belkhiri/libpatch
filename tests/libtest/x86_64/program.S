@@ -71,3 +71,38 @@ next2:
 	int3
 error:
 	int3
+
+        .global patch_me_leaf
+        .global patch_me_leaf_jump
+        .type patch_me_leaft, %function
+patch_me_leaf:
+        mov $0, %rax
+        mov $16, %rcx
+
+push_red_zone:
+        push %rax
+        inc %rax
+        loop push_red_zone
+
+        mov $16, %rcx
+pop_red_zone:
+        pop %rax
+        loop pop_red_zone
+patch_me_leaf_jump:
+        /*
+	 * We skip the first value on the red-zone because we're currenlty doing a call.
+	 * Change this when we support jump to trampoline without call.
+	 */
+        mov $1, %rax
+        mov %rsp, %rbx
+        sub $16, %rbx
+        mov $15, %rcx
+loop_check:
+        cmp %rax, (%rbx)
+        jne fault
+        inc %rax
+        sub $8, %rbx
+        loop loop_check
+        ret
+        .size patch_me_leaf, .-patch_me_leaf
+fault:  int3

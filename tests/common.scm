@@ -54,6 +54,10 @@
   (module-function libtest "patch_me"
                    #:arg-types (list int)))
 
+(define patch-me-leaf
+  (module-function libtest "patch_me_leaf"
+                   #:arg-types (list int)))
+
 (define default-target
   (list (libtest-addr "patch_me")
         (case arch

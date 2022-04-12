@@ -387,7 +387,7 @@ static void phase2(bv_t *dispsbv, bv_t *ilist)
 }
 
 static struct allocator olx_allocator = {
-	.default_prot =	PROT_READ | PROT_WRITE | PROT_EXEC,
+	.default_prot =	PROT_READ | PROT_WRITE
 };
 
 static u8 *merge(bv_t *ilist, bv_t *dlist)

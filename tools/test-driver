@@ -160,6 +160,7 @@ current output port is supposed to be redirected to a '.log' file."
 ;;;
 
 (define (main . args)
+
   (let* ((opts   (getopt-long (command-line) %options))
          (option (cut option-ref opts <> <>)))
     (cond
@@ -186,6 +187,7 @@ current output port is supposed to be redirected to a '.log' file."
                       (option 'test-name #f))
                 (raise-exception exp))
             (lambda ()
+              (sigaction SIGINT (lambda _  (throw 'SIGINT)))
               (load-from-path (option 'test-name #f)))))
         (close-port log)
         (close-port trs)

@@ -396,6 +396,7 @@ patch_err patch_init_arch(const patch_opt *opts, size_t opts_cnt)
 			break;
 			break;
 		default:
+			break;
 		}
 	}
 

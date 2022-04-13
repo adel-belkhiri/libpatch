@@ -30,10 +30,6 @@ ARCH?=$(shell uname --machine)
 CC?=gcc
 CFLAGS?=-Werror -O2 -g
 
-ifeq ($(CC), cc)
-CC=gcc
-endif
-
 SOURCES=$(wildcard core/*.c mem/*.c utils/*.c arch/$(ARCH)/*.c)
 ASM_SOURCES=$(wildcard arch/$(ARCH)/*s)
 OBJECTS=$(SOURCES:%.c=%.o) $(ASM_SOURCES:%.s=%.o)
@@ -58,6 +54,13 @@ CPPFLAGS+=$(shell pkg-config --cflags-only-I $(DEPS))
 CFLAGS+=$(shell pkg-config --cflags-only-other $(DEPS))
 LDFLAGS+=$(shell pkg-config --libs-only-L $(DEPS))
 LIBS=-pthread -ldl $(shell pkg-config --libs-only-l $(DEPS))
+
+ifeq ($(CC), cc)
+CC=gcc
+else ifeq ($(CC), clang)
+CFLAGS += -Wno-unknown-warning-option
+endif
+
 
 all: libpatch.so
 

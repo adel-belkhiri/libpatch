@@ -230,6 +230,7 @@ static void phase1(cs_insn *insns, size_t insns_cnt,
 				break;
 
 			default:
+				break;
 			}
 		}
 
@@ -317,6 +318,7 @@ static void phase1(cs_insn *insns, size_t insns_cnt,
 					}
 					break;
 				default:
+					break;
 				}
 			}
 
@@ -368,8 +370,9 @@ static void phase2(bv_t *dispsbv, bv_t *ilist)
 	size_t cnt;
 	struct resolve *resolves;
 
+	/* Double cast to avoid -Wcast-align */
+	resolves = cast(struct resolve *, cast(void*, dispsbv->bytes));
 	cnt      = dispsbv->cnt / sizeof(*resolves);
-	resolves = cast(struct resolve *, dispsbv->bytes);
 
 	for (size_t i=0; i<cnt; ++i) {
 

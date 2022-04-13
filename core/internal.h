@@ -45,7 +45,7 @@ struct patch_struct {
 	struct patch_struct_arch arch;
 	patch_probe probe;
 	void *user_data;
-	struct olx_entry *olx_entry;
+	struct olx_entry olx_entry;
 	uptr trampoline_region;
 	size_t orig_insns_count;
 	u16 trampoline_region_size;
@@ -56,7 +56,7 @@ struct patch_struct {
 struct patch_struct_mini {
 	patch_probe probe;
 	void *user_data;
-	struct olx_entry *olx_entry;
+	struct olx_entry olx_entry;
 };
 
 static inline void copy_patch_insn(struct patch_insn *pinsn, cs_insn *cinsn)

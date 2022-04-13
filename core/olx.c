@@ -49,23 +49,36 @@ void *get_tls_olx(void)
 	return olx;
 }
 
-struct olx_entry *make_olx_entry(size_t size)
+void init_olx_entry(struct olx_entry *entry, size_t size)
 {
-	struct olx_entry *entry;
-
-	entry = xmalloc(sizeof(*entry));
-
 	entry->begin   = cast(uptr, allocator_alloc(&olx_allocator, size));
 	entry->size    = size;
-	entry->ref_cnt = 1;
+	entry->ref_cnt = xmalloc(sizeof(u64));
 
-	return entry;
+	*(entry->ref_cnt) = 1;
 }
 
-void drop_olx_entry(struct olx_entry *entry)
+void fini_olx_entry(struct olx_entry *entry)
 {
-	if (0 == --entry->ref_cnt) {
-		allocator_free(&olx_allocator, cast(void*, entry->begin), 0x00);
-		free(entry);
+	u64 ref_cnt;
+
+	if (!entry->ref_cnt) {
+		return;
 	}
+
+	ref_cnt = *(entry->ref_cnt);
+
+	if (1 == ref_cnt) {
+		allocator_free(&olx_allocator, cast(void*, entry->begin), 0x00);
+		free(entry->ref_cnt);
+	} else {
+		*(entry->ref_cnt) = ref_cnt - 1;
+	}
+}
+
+void copy_olx_entry(struct olx_entry *entry, struct olx_entry *copy)
+{
+	*(entry->ref_cnt) += 1;
+
+	memcpy(copy, entry, sizeof(struct olx_entry));
 }

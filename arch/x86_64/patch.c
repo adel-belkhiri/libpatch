@@ -326,8 +326,9 @@ static patch_err patch_fit_insn(const struct patch_tp *tp, struct patch_struct *
 	insn->olx_offset = 0;
 	patch->arch.algo = ARCH_ALGO_FIT;
 
-	patch->olx_entry = make_olx(&tp->insns[tp->func_off],
-				    patch->orig_insns_count);
+	make_olx(&tp->insns[tp->func_off],
+		 patch->orig_insns_count,
+		 &patch->olx_entry);
 
 	start = patch->orig_insns[0].address;
 	end   = start + patch->orig_insns[0].size;
@@ -370,9 +371,7 @@ patch_err make_patch_arch(const struct patch_tp *tp, struct patch_struct *patch)
 
 int drop_patch_arch( struct patch_struct *patch)
 {
-	if (patch->olx_entry) {
-		drop_olx_entry(patch->olx_entry);
-	}
+	fini_olx_entry(&patch->olx_entry);
 
 	return 0;
 }

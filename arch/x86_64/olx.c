@@ -386,29 +386,26 @@ static void phase2(bv_t *dispsbv, bv_t *ilist)
 	}
 }
 
-static struct olx_entry *merge(bv_t *ilist, bv_t *dlist)
+static void merge(bv_t *ilist, bv_t *dlist, struct olx_entry *entry)
 {
 	u8 *buf;
 	size_t size;
-	struct olx_entry *entry;
 
 	size = ilist->cnt + dlist->cnt;
 
-	entry = make_olx_entry(size);
-	buf   = cast(u8*, entry->begin);
+	init_olx_entry(entry, size);
+
+	buf = cast(u8*, entry->begin);
 
 	memcpy(buf, ilist->bytes, ilist->cnt);
 	memcpy(buf + ilist->cnt, dlist->bytes, dlist->cnt);
-
-	return entry;
 }
 
-struct olx_entry *make_olx(cs_insn *insns, size_t insns_cnt)
+void make_olx(cs_insn *insns, size_t insns_cnt, struct olx_entry *entry)
 {
 	bv_t *displacements;
 	bv_t *instruction_list;
 	bv_t *data_list;
-	struct olx_entry *entry;
 
 	phase1(insns, insns_cnt,
 	       &displacements,
@@ -417,11 +414,9 @@ struct olx_entry *make_olx(cs_insn *insns, size_t insns_cnt)
 
 	phase2(displacements, instruction_list);
 
-	entry = merge(instruction_list, data_list);
+	merge(instruction_list, data_list, entry);
 
 	xfree(displacements);
 	xfree(instruction_list);
 	xfree(data_list);
-
-	return entry;
 }

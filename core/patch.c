@@ -313,7 +313,8 @@ static void copy_mini_patch(void *helement, void *velement)
 
 	pm->user_data = p->user_data;
 	pm->probe     = p->probe;
-	pm->olx_entry = copy_olx_entry(p->olx_entry);
+
+	copy_olx_entry(&p->olx_entry, &pm->olx_entry);
 }
 
 static void drop_olx_entries(void *nil, size_t count, size_t *keys, void **elements)
@@ -325,7 +326,7 @@ static void drop_olx_entries(void *nil, size_t count, size_t *keys, void **eleme
 	pm = cast(void*, elements);
 
 	for (size_t i=0; i<count; ++i) {
-		drop_olx_entry(pm[i].olx_entry);
+		fini_olx_entry(&pm[i].olx_entry);
 	}
 }
 
@@ -677,7 +678,7 @@ uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx)
 	ctx->user_data = p->user_data;
 	ret            = cast(uptr, local_olx);
 
-	memcpy(local_olx, cast(void*, p->olx_entry->begin), p->olx_entry->size);
+	memcpy(local_olx, cast(void*, p->olx_entry.begin), p->olx_entry.size);
 
 got_unpatched:
 	rcu_read_unlock_bp();

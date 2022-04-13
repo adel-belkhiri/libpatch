@@ -88,10 +88,10 @@ tests/libtest.so: $(TOBJECTS)
 -include $(OBJECTS:%.o=%.d)
 
 %.o: %.s
-	$(QUIET_ASM) $(CC) -r -c -o $@ $<
+	$(QUIET_ASM) $(CC) -c -o $@ $<
 
 tests/%.o: tests/%.S
-	$(QUIET_ASM) $(CC) -I arch/$(ARCH) -r -c -o $@ $<
+	$(QUIET_ASM) $(CC) -I arch/$(ARCH) -c -o $@ $<
 
 %.go: %.scm
 	$(QUIET_GUILD) ./pre-inst-env ./tools/compile-scheme $< $@ | awk '$$0 !~ /wrote.+/'

@@ -527,7 +527,8 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 		if (PATCH_OK != ret) goto oops;	\
 	})
 
-	init_or_oops(init_olx, olx_oops);
+	init_or_oops(init_const, out);
+	init_or_oops(init_olx, out);
 	init_or_oops(init_disasm, disasm_oops);
 	init_or_oops(patch_init_arch, arch_oops, opts, opts_cnt);
 
@@ -536,14 +537,13 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 	initialized = true;
 	ret         = PATCH_OK;
 
-	goto okay;
+	goto out;
 
 arch_oops:
 	fini_disasm();
 disasm_oops:
 	fini_olx();
-olx_oops:
-okay:
+out:
 	RETURN_ERR(ret);
 }
 

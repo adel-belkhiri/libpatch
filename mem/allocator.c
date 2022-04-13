@@ -9,6 +9,7 @@
 
 #include <sys/mman.h>
 
+#include "core/const.h"
 #include "mem/alloc.h"
 #include "mem/allocator.h"
 
@@ -27,11 +28,11 @@ static struct page *make_page(struct allocator *allocator)
 	struct page *new_page;
 	struct page_entry *first_entry;
 
-	first_entry = mmap(NULL, PAGE_SIZE, allocator->default_prot,
+	first_entry = mmap(NULL, system_page_size, allocator->default_prot,
 			   MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
 
 	first_entry->next = NULL;
-	first_entry->size = PAGE_SIZE;
+	first_entry->size = system_page_size;
 
 	new_page = xmalloc(sizeof(*new_page));
 
@@ -59,7 +60,7 @@ void *allocator_alloc(struct allocator *allocator, size_t size)
 
 	real_size = align_to_type(sizeof(struct header) + size, struct header);
 
-	assert(real_size < PAGE_SIZE - sizeof(struct page_entry));
+	assert(real_size < system_page_size - sizeof(struct page_entry));
 
 	for (page=allocator->pages; page; page=page->next) {
 
@@ -106,7 +107,7 @@ found:
 
 static bool pointer_in_page(uptr page, uptr ptr)
 {
-	return page == (ptr & ~(PAGE_SIZE - 1));
+	return page == (ptr & ~(system_page_size - 1));
 }
 
 void allocator_free(struct allocator *allocator, void *ptr, u8 poison)
@@ -201,7 +202,7 @@ void allocator_drop_all(struct allocator *allocator)
 		struct page *old;
 
 		if (page->first_entry != page->start ||
-		    page->first_entry->size != PAGE_SIZE) {
+		    page->first_entry->size != system_page_size) {
 			/* TODO: Return error in patch_fini() instead. */
 			panic("Some allocation were not returned");
 		}
@@ -209,7 +210,7 @@ void allocator_drop_all(struct allocator *allocator)
 		old  = page;
 		page = page->next;
 
-		munmap(old->first_entry, PAGE_SIZE);
+		munmap(old->first_entry, system_page_size);
 		xfree(old);
 	}
 

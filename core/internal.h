@@ -1,6 +1,7 @@
 #ifndef LIBPATCH_CORE_INTERNAL_H
 #define LIBPATCH_CORE_INTERNAL_H
 
+#include "core/const.h"
 #include "core/disasm.h"
 #include "mem/alloc.h"
 #include "mem/allocator.h"

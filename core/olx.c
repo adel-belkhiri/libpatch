@@ -18,7 +18,7 @@ static struct allocator olx_allocator = {
 
 static void drop_local_olx(void *olx)
 {
-	munmap(olx, PAGE_SIZE);
+	munmap(olx, system_page_size);
 }
 
 patch_err init_olx(void)
@@ -41,7 +41,7 @@ void *get_tls_olx(void)
 
 	if (unlikely(!olx)) {
 		/* FIXME: W^X */
-		olx = mmap(NULL, PAGE_SIZE, PROT_READ | PROT_WRITE | PROT_EXEC,
+		olx = mmap(NULL, system_page_size, PROT_READ | PROT_WRITE | PROT_EXEC,
 			   MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
 		pthread_setspecific(olx_key, olx);
 	}

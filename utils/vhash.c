@@ -55,6 +55,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#include "core/const.h"
 #include "mem/alloc.h"
 #include "utils/vhash.h"
 
@@ -240,12 +241,10 @@ vhash_t *hash_to_vhash(hash_t *from,
 	size_t *counts_and_offsets;
 	size_t bucket_cnt;
 	size_t total_size;
-	size_t cache_l1_size;
 	size_t orig_elem_size;
 
 	orig_elem_size = from->elem_size;
 	bucket_cnt     = from->bucket_cnt;
-	cache_l1_size  = sysconf(_SC_LEVEL1_DCACHE_SIZE);
 
 	/* First pass count the number of elements. */
 	counts_and_offsets = xcalloc(bucket_cnt, 2 * sizeof(size_t));

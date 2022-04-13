@@ -15,6 +15,6 @@ int make_region_rwx(uptr start, size_t size)
 	page      = align_to_page(start);
 	next_page = align_to_page(start + size);
 
-	return mprotect(page, PAGE_SIZE * (1 + (next_page - page) / PAGE_SIZE),
+	return mprotect(page, system_page_size * (1 + (next_page - page) / system_page_size),
 			PROT_READ | PROT_WRITE | PROT_EXEC);
 }

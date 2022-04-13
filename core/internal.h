@@ -3,6 +3,7 @@
 
 #include "core/const.h"
 #include "core/disasm.h"
+#include "core/olx.h"
 #include "mem/alloc.h"
 #include "mem/allocator.h"
 #include "utils/list.h"
@@ -38,23 +39,6 @@ struct patch_insn {
 	u8  bytes[MAX_INSN_SIZE];
 	u8  olx_offset;		/* This limit the size of the OLX buffer. */
 };
-
-struct olx_entry {
-	struct {
-		uptr   begin;
-		size_t size;
-	} __aligned(64);
-
-	/* Align to avoid false sharing. */
-	u64    ref_cnt;
-};
-
-static inline struct olx_entry *copy_olx_entry(struct olx_entry *entry)
-{
-	++entry->ref_cnt;
-
-	return entry;
-}
 
 struct patch_struct {
 	struct list_head node;
@@ -117,11 +101,5 @@ extern void libpatch_generic_trampoline_post(void);
 
 extern uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx);
 
-/* OLX */
-extern patch_err init_olx(void);
-extern void fini_olx(void);
-extern struct olx_entry *make_olx_entry(size_t size);
-extern void drop_olx_entry(struct olx_entry *entry);
-extern void *get_tls_olx(void);
 
 #endif

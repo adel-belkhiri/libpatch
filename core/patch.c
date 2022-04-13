@@ -493,14 +493,11 @@ patch_err patch_drop_results(patch_result *results)
 
 static bool initialized = false;
 
-csh disassembler;
-
 __public
 patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 {
 	patch_err ret;
 	size_t hash_size;
-	cs_err err;
 
 	INIT_ERR(ret);
 
@@ -523,32 +520,18 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 
 	patches_map = make_hash(hash_size, sizeof(struct patch_struct));
 
-	ret = init_olx();
+#define init_or_oops(func, oops, ...)		\
+	({					\
+		ret = func(__VA_ARGS__);	\
+						\
+		if (PATCH_OK != ret) goto oops;	\
+	})
 
-	if (PATCH_OK != ret){
-		goto olx_oops;
-	}
+	init_or_oops(init_olx, olx_oops);
+	init_or_oops(init_disasm, disasm_oops);
+	init_or_oops(patch_init_arch, arch_oops, opts, opts_cnt);
 
-	err = cs_open(DISASSEMBLER_ARCH, DISASSEMBLER_MODE, &disassembler);
-
-	if (err) {
-		ret = PATCH_EDISASM;
-		goto capstone_oops;
-	}
-
-	err = (cs_option(disassembler, CS_OPT_DETAIL, CS_OPT_ON) |
-	       cs_option(disassembler, CS_OPT_SYNTAX, CS_OPT_SYNTAX_ATT));
-
-	if (err) {
-		ret = PATCH_EDISASM;
-		goto capstone_option_oops;
-	}
-
-	ret = patch_init_arch(opts, opts_cnt);
-
-	if (PATCH_OK != ret) {
-		goto arch_oops;
-	}
+#undef init_or_oops
 
 	initialized = true;
 	ret         = PATCH_OK;
@@ -556,9 +539,8 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 	goto okay;
 
 arch_oops:
-capstone_option_oops:
-	cs_close(&disassembler);
-capstone_oops:
+	fini_disasm();
+disasm_oops:
 	fini_olx();
 olx_oops:
 okay:
@@ -615,9 +597,7 @@ patch_err patch_fini(void)
 
 	patch_fini_arch();
 
-	if (CS_ERR_OK != cs_close(&disassembler)) {
-		ret = PATCH_EFINI;
-	}
+	(void)fini_disasm();
 
 	fini_olx();
 

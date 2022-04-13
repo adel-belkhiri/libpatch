@@ -1,15 +1,13 @@
 #ifndef LIBPATCH_CORE_INTERNAL_H
 #define LIBPATCH_CORE_INTERNAL_H
 
-#include <capstone/capstone.h>
-
-#include "internal-arch.h"
-
-#include "libpatch/patch.h"
-
+#include "core/disasm.h"
 #include "mem/alloc.h"
 #include "mem/allocator.h"
 #include "utils/list.h"
+
+/* Architecture dependant stuff. */
+#include "internal-arch.h"
 
 #ifdef DEBUG
 #  define INIT_ERR(var) ({ var = PATCH_BUG; })
@@ -95,8 +93,6 @@ static inline void drop_patch_insn(struct patch_struct *patch)
 #define for_each_orig_patch_insn(it, patch)				\
 	for (size_t it=0; it<(patch)->orig_insns_count; ++it)
 
-extern csh disassembler;
-
 extern patch_err patch_init_arch(const patch_opt *opts, size_t opts_cnt);
 extern void patch_fini_arch(void);
 
@@ -119,8 +115,6 @@ extern void libpatch_generic_trampoline(void);
 extern void libpatch_generic_trampoline_post(void);
 
 extern uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx);
-
-extern patch_err disasm_at(uptr func_addr, uptr patch_addr, size_t *insn_offset, cs_insn **insns, size_t *insns_cnt);
 
 /* OLX */
 extern patch_err init_olx(void);

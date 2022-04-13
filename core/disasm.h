@@ -1,0 +1,14 @@
+#ifndef LIBPATCH_CORE_DISASM_H
+#define LIBPATCH_CORE_DISASM_H
+
+#include <capstone/capstone.h>
+
+#include "libpatch/patch.h"
+
+extern csh disassembler;
+
+extern patch_err disasm_at(uptr func_addr, uptr patch_addr, size_t *insn_offset, cs_insn **insns, size_t *insns_cnt);
+extern patch_err init_disasm(void);
+extern patch_err fini_disasm(void);
+
+#endif

@@ -48,7 +48,8 @@ GSOURCES=$(wildcard libpatch/*.scm)
 GOBJECTS=$(GSOURCES:%.scm=%.go)
 
 # Scheme tests
-GTESTS=$(wildcard tests/test-*.scm)
+SIMPLE_GTESTS=$(wildcard tests/test-*.scm)
+STRESS_GTESTS=$(wildcard tests/stress/test-*.scm)
 
 CPPFLAGS=-I. -Iinclude -iprefix include/libpatch -Iarch/$(ARCH) -include include/.libpatch/def.h
 CFLAGS+=-Wall -Wextra $(GCC_WARNINGS) -fvisibility=hidden
@@ -64,7 +65,10 @@ static-check:
 	$(QUIET_CCHECK) cppcheck --enable=all $(CPPCHECK_SUPPRESS) --quiet --force $(CPPFLAGS) -I $(GUIX_ENVIRONMENT)/include .
 
 check: all $(GOBJECTS) tests/libtest.so
-	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(GTESTS)
+	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
+
+check-stress: all $(GOBJECTS) tests/libtest.so
+	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(STRESS_GTESTS)
 
 print-%:
 	@echo $* = $($*)
@@ -149,4 +153,4 @@ html: doc/libpatch.html
 %.html: %.texi
 	$(QUIET_TEXI) texi2any --html $< --output $@
 
-.PHONY: all check clean html info install install-cov pdf
+.PHONY: all check check-stress clean html info install install-cov pdf

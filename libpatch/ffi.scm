@@ -50,7 +50,8 @@
 
 (define-c-enum
   PATCH_OPT_HASHMAP_POW2_SIZE
-  PATCH_OPT_PANIC_HOOK)
+  PATCH_OPT_PANIC_HOOK
+  PATCH_OPT_SIGILL_BOOLEAN)
 
 (define-c-enum
   PATCH_ADDR_FSYMA
@@ -107,6 +108,8 @@
 
 (define-public (make-patch-addr addr)
   (match addr
+    (((? boolean? x))
+      (if x 1 0))
     (((? number? patch-addr))
      (list 0 patch-addr))
     (((? pointer? func-addr) args ...)
@@ -116,6 +119,7 @@
 
 (define (->number value)
   (match value
+    ((? boolean? value) (if value 1 0))
     ((? number? value) value)
     ((? pointer? ptr) (->number (pointer-address ptr)))
     ((? string? str) (->number (string->pointer str)))
@@ -127,5 +131,6 @@
    (case what
           ((hashmap-size) PATCH_OPT_HASHMAP_POW2_SIZE)
           ((panic-hook) PATCH_OPT_PANIC_HOOK)
+          ((sigill) PATCH_OPT_SIGILL_BOOLEAN)
           (else what))
    (->number value)))

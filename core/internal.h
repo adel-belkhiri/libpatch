@@ -7,6 +7,8 @@
 
 #include "libpatch/patch.h"
 
+#include "mem/alloc.h"
+#include "mem/allocator.h"
 #include "utils/list.h"
 
 #ifdef DEBUG
@@ -38,12 +40,29 @@ struct patch_insn {
 	u8  olx_offset;		/* This limit the size of the OLX buffer. */
 };
 
+struct olx_entry {
+	struct {
+		uptr   begin;
+		size_t size;
+	} __aligned(64);
+
+	/* Align to avoid false sharing. */
+	u64    ref_cnt;
+};
+
+static inline struct olx_entry *copy_olx_entry(struct olx_entry *entry)
+{
+	++entry->ref_cnt;
+
+	return entry;
+}
+
 struct patch_struct {
 	struct list_head node;
 	struct patch_struct_arch arch;
 	patch_probe probe;
 	void *user_data;
-	uptr olx_entry;
+	struct olx_entry *olx_entry;
 	uptr trampoline_region;
 	size_t orig_insns_count;
 	u16 trampoline_region_size;
@@ -54,7 +73,7 @@ struct patch_struct {
 struct patch_struct_mini {
 	patch_probe probe;
 	void *user_data;
-	uptr olx_entry;
+	struct olx_entry *olx_entry;
 };
 
 static inline void copy_patch_insn(struct patch_insn *pinsn, cs_insn *cinsn)
@@ -78,10 +97,12 @@ static inline void drop_patch_insn(struct patch_struct *patch)
 
 extern csh disassembler;
 
-extern patch_err patch_init_arch(void);
+extern patch_err patch_init_arch(const patch_opt *opts, size_t opts_cnt);
 extern void patch_fini_arch(void);
 
 extern void add_generic_trampoline_arch(uptr at);
+
+extern struct patch_struct_mini *find_patch(uptr at);
 
 extern void patch_begin_arch(void);
 extern void patch_arch(struct patch_struct *patch);
@@ -95,9 +116,17 @@ extern patch_err make_patch_arch(const struct patch_tp *tp, struct patch_struct 
 extern int drop_patch_arch(struct patch_struct *patch);
 
 extern void libpatch_generic_trampoline(void);
+extern void libpatch_generic_trampoline_post(void);
 
 extern uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx);
 
 extern patch_err disasm_at(uptr func_addr, uptr patch_addr, size_t *insn_offset, cs_insn **insns, size_t *insns_cnt);
+
+/* OLX */
+extern patch_err init_olx(void);
+extern void fini_olx(void);
+extern struct olx_entry *make_olx_entry(size_t size);
+extern void drop_olx_entry(struct olx_entry *entry);
+extern void *get_tls_olx(void);
 
 #endif

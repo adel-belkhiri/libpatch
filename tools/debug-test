@@ -16,6 +16,7 @@
         "gdb"
         "--eval-command" "handle SIGPWR noprint pass"
         "--eval-command" "handle SIGXCPU noprint pass"
+        "--eval-command" "handle SIGILL noprint pass"
         (let ((path (get-libasan-path)))
           (if path
               (format #f "--init-eval-command=set environment LD_PRELOAD=~a" path)

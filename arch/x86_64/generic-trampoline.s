@@ -1,4 +1,4 @@
-	.text
+        .text
 	.global libpatch_generic_trampoline
 	.type libpatch_generic_trampoline, %function
 
@@ -15,14 +15,13 @@ libpatch_generic_trampoline:
 	* is to do sixteen `push -0x8(%rsp)`.  This effectively substract 128 to %rsp
 	* while preserving the content of the red-zone.	 The second solution is the one
 	* used here and do clever `xchg` to achieve the same in a faster way.
+        *
+	* However, the current implementation of intermediate trampolines is corrupting
+	* the first 8 bytes of the red-zone.
 	*
-	* The following table shows results of a micro-benchmark made for both method.
-	* The benchmark calculates the time for skipping the red-zone and restoring it
-	* for both methods.
-	*
-	* | Method | Average 1 thread (ns) | Average 32 threads (ns) |
-	* | push   |	     85		   |	     152	     |
-	* | xchg   |	     75		   |	     138	     |
+        * Using a testing program and perf(1), the second method as around 23 points
+	* less of overhead on a single thread program and peak at 33 points less of
+	* overhead for a 32 threads program on a 32 cores machine.
 	*
 	* To help understand the constants used, here's something to help:
 	*
@@ -92,7 +91,14 @@ libpatch_generic_trampoline:
 	pop %rsp
 
 	/* Store continuation (OLX). */
+        test %rax, %rax
+        jnz got_olx
+        movq 8(%rsp), %rax
+        movq %rax, 0x120(%rsp)
+        jmp got_unpatched
+got_olx:
 	movq %rax, 0x120(%rsp)
+got_unpatched:
 
 	/* gregs */
 	movq 24(%rsp),	%rax

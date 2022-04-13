@@ -21,6 +21,10 @@ patch_me:
 	mov    %eax,%esi
 patch_me_fit:
 	mov    $0x402019,%edi	/* fit */
+        cmp    $0x402019, %edi
+        je     okay
+        int3
+okay:
 	mov    $0x0,%eax
 patch_me_relative_call:
 	call   fake_printf	/* fit */

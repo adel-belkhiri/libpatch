@@ -13,9 +13,15 @@
 #include <linux/membarrier.h>
 #include <linux/version.h>
 
+#include <urcu/urcu-bp.h>
+
 #include "core/internal.h"
 #include "mem/alloc.h"
 #include "utils/page.h"
+
+/* int3 by default */
+static u8 trap_byte = 0xcc;
+static int trap_sig = SIGTRAP;
 
 int membarrier(int cmd, unsigned int flags, int cpu_id)
 {
@@ -34,9 +40,9 @@ static void store_byte(uptr at, u8 byte)
 	memcpy(cast(void*, at), &byte, sizeof(u8));
 }
 
-static void store_int3(struct patch_struct *patch)
+static void store_trap(struct patch_struct *patch)
 {
-	store_byte(patch->orig_insns[0].address, 0xcc);
+	store_byte(patch->orig_insns[0].address, trap_byte);
 }
 
 static void store_jmp(struct patch_struct *patch)
@@ -105,197 +111,112 @@ static void restore_head(struct patch_struct *patch)
 	       &patch->orig_insns[0].bytes[0], 1);
 }
 
-static bool configure_sigrt_handler(int *sigrt,
-				    void (*h)(int, siginfo_t *, void *))
+static bool init_membarriers(void)
 {
-	struct sigaction newact;
-	struct sigaction oldact;
-	bool ret;
-
-	newact.sa_sigaction = h;
-	newact.sa_flags     = SA_SIGINFO | SA_RESTART;
-
-	ret = true;
-
-	for (int n = SIGRTMIN; n <= SIGRTMAX; ++n) {
-
-		void *old_h;
-
-		sigaction(n, &newact, &oldact);
-
-		old_h = ((oldact.sa_flags & SA_SIGINFO) ?
-			 cast(void*, oldact.sa_sigaction) :
-			 cast(void*, oldact.sa_handler));
-
-		if (old_h) {
-			sigaction(n, &oldact, NULL);
-		} else {
-			*sigrt = n;
-			goto found_sigrt;
-		}
-	}
-
-	ret = false;
-
-found_sigrt:
-	return ret;
-}
-
-static int remove_sigrt_handler(int sigrt)
-{
-	struct sigaction act = {
-		.sa_handler = SIG_DFL
+	int commands[] = {
+		MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE,
+		MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_RSEQ,
 	};
 
-	return sigaction(sigrt, &act, NULL);
-}
+	int requirements;
+	int err;
 
-static int send_sigrt_to_all_threads(int sigrt)
-{
-	char path[PATH_MAX + 1];
-	DIR* directory;
-	struct dirent* directory_entry;
-	long tid;
-	pid_t pid;
+	requirements = 0;
 
-	pid = getpid();
-
-	snprintf(path, sizeof(path), "/proc/%u/task", pid);
-
-	directory = opendir(path);
-	if (directory == NULL) {
-		panic("failed to open directory `%s`", path);
-		goto fail_open_directory;
+	for (size_t i=0; i<array_size(commands); ++i) {
+		requirements |= commands[i];
 	}
 
-	errno = 0;
-	while (1) {
-		directory_entry = readdir(directory);
-		if (directory_entry == NULL) {
-			if (errno != 0) {
-				panic("failed to read directory entry");
-				goto fail_read_directory;
-			}
+	err = membarrier(MEMBARRIER_CMD_QUERY, 0, 0);
 
-			break;
-		}
-
-		/* skip "." and ".." directories */
-		if (directory_entry->d_name[0] == '.') {
-			continue;
-		}
-
-		tid = strtol(directory_entry->d_name, NULL, 10);
-		if (errno != 0 || tid < 0) {
-			assert(!"failed to parse TID\n");
-			goto fail_parse_tid;
-		}
-
-		/* ignore our TID */
-		if (tid == getpid()) {
-			continue;
-		}
-
-		/*
-		 * By reading /proc/<pid>/task directory, there is the possibility of
-		 * a race condition where a thread exits before we send the signal.
-		 * Therefore, we do not check for errors on this call.
-		 */
-		tgkill(pid, tid, sigrt);
+	if (err < 0 ) {
+		return false;
 	}
 
-	if (closedir(directory) < 0) {
-		assert(!"failed to close directory\n");
+	if ((err & requirements) != requirements) {
+		return false;
 	}
 
-	return 0;
+	for (size_t i=0; i<array_size(commands); ++i) {
+		err = membarrier(commands[i], 0, 0);
 
-fail_parse_tid:
-fail_read_directory:
-	closedir(directory);
-fail_open_directory:
-	return -1;
+		if (err < 0) {
+			return false;
+		}
+	}
+
+	return true;
 }
 
-static int threads_sync_sigrt = -1;
-
-static void threads_sync_sigrt_handler(int sig, siginfo_t *info, void *ucontext)
-{
-	(void)sig;
-	(void)info;
-	(void)ucontext;
-
-	/*
-	 * TODO - Finish this function.
-	 *
-	 * I'm also not sure if this signal fence is necessary.
-	 */
-	__atomic_signal_fence(__ATOMIC_SEQ_CST);
-}
-
-static bool init_threads_synchronization(void)
-{
-	return configure_sigrt_handler(&threads_sync_sigrt,
-				       threads_sync_sigrt_handler);
-}
-
-static void fini_threads_synchronization(void)
-{
-	remove_sigrt_handler(threads_sync_sigrt);
-}
-
-static void sync_all_threads(void)
-{
-	__atomic_signal_fence(__ATOMIC_SEQ_CST);
-	send_sigrt_to_all_threads(threads_sync_sigrt);
-}
-
-#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 16, 0)
-static int cores_sync_sigrt = -1;
-
-static void cores_sync_sigrt_handler(int sig, siginfo_t *info, void *ucontext)
-{
-	(void)sig;
-	(void)info;
-	(void)ucontext;
-
-	asm volatile("CPUID"::: "eax","ebx","ecx","edx", "memory");
-}
-
-static bool init_cores_synchronization(void)
-{
-	return configure_sigrt_handler(&cores_sync_sigrt,
-				       cores_sync_sigrt_handler);
-}
-
-static void fini_cores_synchronization(void)
-{
-	remove_sigrt_handler(cores_sync_sigrt);
-}
-
-static void sync_cores(void)
-{
-	send_sigrt_to_all_threads(cores_sync_sigrt);
-}
-#else
-static bool init_cores_synchronization(void)
-{
-	return (0 ==
-		membarrier(MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE, 0, 0));
-}
-
-static void fini_cores_synchronization(void)
+static void fini_membarriers(void)
 {
 	/* Can't unregister membarrier expedited */
 }
 
+#define ensure_membarrier(CMD) \
+	if (unlikely(membarrier(CMD, 0, 0) < 0))	\
+		panic("membarrier() - %m")
+
 static void sync_cores(void)
 {
-	if (unlikely(membarrier(MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE, 0, 0) < 0)) {
-		panic("membarrier() - %m");
-	}
+	ensure_membarrier(MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE);
 }
-#endif
+
+static void sync_rseq(void)
+{
+	ensure_membarrier(MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_RSEQ);
+}
+
+#undef ensure_membarrier
+
+static void on_trap(int sig, siginfo_t *info, void *ucontext)
+{
+	(void)sig;
+	(void)info;
+
+	mcontext_t *mctx;
+	uptr rip, next;
+
+	mctx = &cast(ucontext_t*, ucontext)->uc_mcontext;
+
+	rip  = cast(uptr, mctx->gregs[REG_RIP]);
+	next = rip + CALL_INSN_SIZE;
+
+	rcu_read_lock_bp();
+
+	/*
+	 * If we don't find a patch, it means that by the time we've triggered
+	 * the interrupt and we end up here, the tracepoint has been removed.
+	 * The correct thing to do here is to simply return.
+	 */
+	if (likely(find_patch(rip))) {
+		mctx->gregs[REG_RIP] = cast(greg_t, &libpatch_generic_trampoline);
+		mctx->gregs[REG_RSP] -= 8;
+		memcpy(cast(void*, mctx->gregs[REG_RSP]), &next, sizeof(next));
+	}
+
+	rcu_read_unlock_bp();
+}
+
+static bool init_sigtrap(void)
+{
+	struct sigaction act;
+
+	act.sa_sigaction = on_trap;
+	act.sa_flags     = SA_SIGINFO;
+
+	return 0 == sigaction(trap_sig, &act, NULL);
+}
+
+static void fini_sigtrap(void)
+{
+	struct sigaction act;
+
+	act.sa_flags = 0;
+	act.sa_handler = SIG_DFL;
+
+	sigaction(trap_sig, &act, NULL);
+}
 
 static ulong state = 0;
 
@@ -310,7 +231,7 @@ void patch_arch(struct patch_struct *patch)
 
 	switch (patch->arch.algo) {
 	case ARCH_ALGO_FIT:
-		store_int3(patch);
+		store_trap(patch);
 		break;
 	}
 
@@ -322,7 +243,7 @@ void patch_end_arch(void)
 	struct patch_struct *patch, *n;
 
 	if (state & ARCH_THREADS_SYNC) {
-		sync_all_threads();
+		// FIXME: sync_all_threads();
 	}
 
 	list_for_each_entry(patch, &patches_list, node){
@@ -361,7 +282,7 @@ void unpatch_arch(struct patch_struct *patch)
 
 	switch (patch->arch.algo) {
 	case ARCH_ALGO_FIT:
-		store_int3(patch);
+		store_trap(patch);
 		restore_body(patch);
 		break;
 	}
@@ -388,9 +309,7 @@ void unpatch_end_arch(void)
 		list_del(&patch->node);
 	}
 
-	if (state & ARCH_THREADS_SYNC) {
-		sync_all_threads();
-	}
+	sync_rseq();
 }
 
 static patch_err patch_fit_insn(const struct patch_tp *tp, struct patch_struct *patch)
@@ -452,32 +371,64 @@ patch_err make_patch_arch(const struct patch_tp *tp, struct patch_struct *patch)
 int drop_patch_arch( struct patch_struct *patch)
 {
 	if (patch->olx_entry) {
-		drop_olx(patch->olx_entry);
+		drop_olx_entry(patch->olx_entry);
 	}
 
 	return 0;
 }
 
-patch_err patch_init_arch(void)
+patch_err patch_init_arch(const patch_opt *opts, size_t opts_cnt)
 {
 	patch_err err;
+	bool success;
 
-	if (init_cores_synchronization() &&
-	    init_threads_synchronization()) {
-		err = PATCH_OK;
-	} else {
-		err = PATCH_ESYS;
+	for (size_t i=0; i<opts_cnt; ++i) {
+		switch (opts[i].what) {
+		case PATCH_OPT_SIGILL_BOOLEAN:
+			if (opts[i].boolean) {
+				/*
+				 * Illegal instruction in 64
+				 * bits mode but also not
+				 * valid in 32.
+				 */
+				trap_byte = 0x9a;
+				trap_sig  = SIGILL;
+			}
+			break;
+			break;
+		default:
+		}
 	}
 
+	err = PATCH_ESYS;
+
+	success = init_sigtrap();
+
+	if (!success) {
+		goto fail_sigtrap;
+	}
+
+	success = init_membarriers();
+
+	if (!success) {
+		goto fail_membarriers;
+	}
+
+	err = PATCH_OK;
+
+	goto out;
+
+fail_membarriers:
+	fini_sigtrap();
+fail_sigtrap:
+out:
 	return err;
 }
 
 void patch_fini_arch(void)
 {
-	fini_threads_synchronization();
-	fini_cores_synchronization();
-
-	drop_all_olx_buffers();
+	fini_membarriers();
+	fini_sigtrap();
 }
 
 void add_generic_trampoline_arch(uptr at)

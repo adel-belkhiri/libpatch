@@ -10,10 +10,12 @@
  (srfi srfi-64))
 
 (define-syntax-rule (repeat N expr expr* ...)
-  (let lp ([n 0])
-    (when (< n N)
-      (begin expr expr* ...)
-      (lp (1+ n)))))
+  (let lp ((n N) (lst '()))
+    (if (= n 0)
+        lst
+        (lp (1- n)
+            (cons
+             (begin expr expr* ...) lst)))))
 
 (define-syntax-rule (test-patch-error label exp exp* ...)
   (test-assert label
@@ -85,6 +87,12 @@
     (pointer->string func))
   (exit EXIT_FAILURE))
 
+(define (add-generic-trampoline!)
+  (let ((addr (libtest-addr "i_am_generic_trampoline")))
+    (add-trampoline/generic addr)
+    addr))
+
 (init (list
        `(hashmap-size . 0)
-       `(panic-hook . ,(list void on-panic (list '* int '*)))))
+       `(panic-hook . ,(list void on-panic (list '* int '*)))
+       `(sigill . #t)))

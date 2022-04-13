@@ -35,13 +35,15 @@ struct patch_probe_context {
 typedef void (*patch_probe)(struct patch_probe_context *ctx);
 
 typedef enum patch_opt_choice {
-	PATCH_OPT_HASHMAP_POW2_SIZE, /*< Power of two for the size of hashmaps. */
-	PATCH_OPT_PANIC_HOOK,	     /*< Install panic hook.			*/
+	PATCH_OPT_HASHMAP_POW2_SIZE, /*< Power of two for the size of hashmaps.           */
+	PATCH_OPT_PANIC_HOOK,	     /*< Install panic hook.			          */
+	PATCH_OPT_SIGILL_BOOLEAN,    /*< Use SIGILL instead of SIGTRAP (e.g. under GDB).  */
 } patch_opt_choice;
 
 typedef struct patch_opt {
 	enum patch_opt_choice what;
 	union {
+		_Bool    boolean;
 		long int number;
 		size_t	   size;
 		uint8_t	     u8;

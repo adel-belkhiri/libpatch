@@ -386,28 +386,29 @@ static void phase2(bv_t *dispsbv, bv_t *ilist)
 	}
 }
 
-static struct allocator olx_allocator = {
-	.default_prot =	PROT_READ | PROT_WRITE
-};
-
-static u8 *merge(bv_t *ilist, bv_t *dlist)
+static struct olx_entry *merge(bv_t *ilist, bv_t *dlist)
 {
 	u8 *buf;
+	size_t size;
+	struct olx_entry *entry;
 
-	buf = allocator_alloc(&olx_allocator, ilist->cnt + dlist->cnt);
+	size = ilist->cnt + dlist->cnt;
+
+	entry = make_olx_entry(size);
+	buf   = cast(u8*, entry->begin);
 
 	memcpy(buf, ilist->bytes, ilist->cnt);
 	memcpy(buf + ilist->cnt, dlist->bytes, dlist->cnt);
 
-	return buf;
+	return entry;
 }
 
-uptr make_olx(cs_insn *insns, size_t insns_cnt)
+struct olx_entry *make_olx(cs_insn *insns, size_t insns_cnt)
 {
 	bv_t *displacements;
 	bv_t *instruction_list;
 	bv_t *data_list;
-	u8 *final_buffer;
+	struct olx_entry *entry;
 
 	phase1(insns, insns_cnt,
 	       &displacements,
@@ -416,21 +417,11 @@ uptr make_olx(cs_insn *insns, size_t insns_cnt)
 
 	phase2(displacements, instruction_list);
 
-	final_buffer = merge(instruction_list, data_list);
+	entry = merge(instruction_list, data_list);
 
 	xfree(displacements);
 	xfree(instruction_list);
 	xfree(data_list);
 
-	return cast(uptr, final_buffer);
-}
-
-void drop_olx(uptr buf)
-{
-	allocator_free(&olx_allocator, cast(void*, buf), 0x00);
-}
-
-void drop_all_olx_buffers(void)
-{
-	allocator_drop_all(&olx_allocator);
+	return entry;
 }

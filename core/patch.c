@@ -4,6 +4,10 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
+#include <sys/mman.h>
+
+#include <pthread.h>
+
 #include <urcu/urcu-bp.h>
 
 #include "core/internal.h"
@@ -15,14 +19,14 @@
 static hash_t  *patches_map      = NULL;
 static vhash_t *fast_patches_map = NULL;
 
-static struct patch_struct *find_patch(hash_t *table, uptr at)
+static struct patch_struct *search_patch(uptr at)
 {
-	return find_hash(table, at);
+	return find_hash(patches_map, at);
 }
 
 static inline struct patch_struct_mini *
-search_patch(size_t key, size_t *keys,
-	     size_t count, struct patch_struct_mini *patches)
+bsearch_patch(size_t key, size_t *keys,
+	      size_t count, struct patch_struct_mini *patches)
 {
 	size_t lo, hi;
 
@@ -57,7 +61,12 @@ static struct patch_struct_mini *vfind_patch(uptr at)
 
 	find_vhash_row(vhash, at, &keys, cast(void**, &patches), &count);
 
-	return search_patch(at, keys, count, patches);
+	return bsearch_patch(at, keys, count, patches);
+}
+
+struct patch_struct_mini *find_patch(uptr at)
+{
+	return vfind_patch(at);
 }
 
 static void drop_patch_immediate(struct patch_struct *patch)
@@ -66,7 +75,7 @@ static void drop_patch_immediate(struct patch_struct *patch)
 	drop_patch_insn(patch);
 }
 
-static patch_err make_patch(hash_t *table, struct patch_tp *tp)
+static patch_err make_patch(struct patch_tp *tp)
 {
 	size_t region_total_size;
 	patch_err ret;
@@ -92,7 +101,7 @@ static patch_err make_patch(hash_t *table, struct patch_tp *tp)
 	}
 
 	for (size_t i=0; i<patch.orig_insns_count; ++i) {
-		if (find_patch(table, patch.orig_insns[i].address)) {
+		if (search_patch(patch.orig_insns[i].address)) {
 			ret = PATCH_EEXIST;
 			drop_patch_immediate(&patch);
 			goto patch_overlap;
@@ -112,7 +121,7 @@ static patch_err make_patch(hash_t *table, struct patch_tp *tp)
 	}
 
 	for_each_orig_patch_insn(i, &patch) {
-		put_unique_hash(table,
+		put_unique_hash(patches_map,
 				cast(size_t, patch.orig_insns[i].address),
 				&patch);
 	}
@@ -125,9 +134,9 @@ arch_fail:
 }
 
 __notnull
-static int drop_patch(hash_t *table, struct patch_tp *tp)
+static int drop_patch(struct patch_tp *tp)
 {
-	struct patch_struct *p = find_patch(table, tp->addr);
+	struct patch_struct *p = search_patch(tp->addr);
 	u64 to_remove[MAX_REGION_INSN];
 	size_t to_remove_cnt;
 
@@ -140,38 +149,10 @@ static int drop_patch(hash_t *table, struct patch_tp *tp)
 	}
 
 	for (size_t i=0; i<to_remove_cnt; ++i) {
-		del_hash(table, to_remove[i]);
+		del_hash(patches_map, to_remove[i]);
 	}
 
 	return 0;
-}
-
-/**
- * find_mini_patch() - Find tracepoint informations.
- *
- * @addr: Start address of the probe region.
- * @psm:  Filled tracepoint information.
- *
- * Return: %true if @psm was filled, otherwise %false.
- */
-bool find_mini_patch(uptr addr, struct patch_struct_mini *psm)
-{
-	bool ret;
-	struct patch_struct_mini *p;
-
-	ret = false;
-
-	rcu_read_lock_bp();
-
-	if ((p = vfind_patch(addr))) {
-
-		*psm = *p;
-		ret  = true;
-	}
-
-	rcu_read_unlock_bp();
-
-	return ret;
 }
 
 #define for_each(var, lst) for (typeof(lst) var = lst; var; var = var->next)
@@ -332,27 +313,38 @@ static void copy_mini_patch(void *helement, void *velement)
 
 	pm->user_data = p->user_data;
 	pm->probe     = p->probe;
-	pm->olx_entry = p->olx_entry;
+	pm->olx_entry = copy_olx_entry(p->olx_entry);
 }
 
-static void synchronize_maps(hash_t *htable)
+static void drop_olx_entries(void *nil, size_t count, size_t *keys, void **elements)
 {
-	hash_t  *old_htable;
+	(void)nil;
+	(void)keys;
+	struct patch_struct_mini *pm;
+
+	pm = cast(void*, elements);
+
+	for (size_t i=0; i<count; ++i) {
+		drop_olx_entry(pm[i].olx_entry);
+	}
+}
+
+static void synchronize_tables(void)
+{
 	vhash_t *vtable, *old_vtable;
 
-	vtable = hash_to_vhash(htable, sizeof(struct patch_struct_mini),
+	vtable = hash_to_vhash(patches_map, sizeof(struct patch_struct_mini),
 			       copy_mini_patch);
 
-	old_htable = patches_map;
 	old_vtable = fast_patches_map;
 
-	rcu_assign_pointer(patches_map, htable);
 	rcu_assign_pointer(fast_patches_map, vtable);
 
-	synchronize_rcu_bp();
-
-	drop_hash(old_htable);
-	drop_vhash(old_vtable);
+	if (old_vtable) {
+		synchronize_rcu_bp();
+		vhash_for_each(old_vtable, NULL, drop_olx_entries);
+		drop_vhash(old_vtable);
+	}
 }
 
 __public
@@ -376,7 +368,6 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 		}							\
 	} while(0)
 
-	hash_t *table;
 	patch_err ret;
 	patch_result *results;
 	size_t size;
@@ -393,8 +384,6 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 		goto no_op;
 	}
 
-	table = copy_hash(patches_map);
-
 	/*
 	 * 1) Remove the tracepoints in the binary.  After this, it's guaranteed
 	 * that removed tracepoints can not be dereference in the cache.
@@ -410,7 +399,7 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	for_each(U, to_unpatch) {
 		struct patch_struct *patch;
 
-		patch = find_patch(table, U->tp.addr);
+		patch = search_patch(U->tp.addr);
 
 		if (!patch){
 			push_result(U->cookie, PATCH_ENEXIST);
@@ -432,7 +421,7 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	 */
 	for_each(U, to_unpatch) {
 		if (!U->err) {
-			drop_patch(table, &U->tp);
+			drop_patch(&U->tp);
 		}
 	}
 
@@ -444,13 +433,13 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	 */
 	for_each(P, to_patch) {
 		push_result(P->cookie,
-			    make_patch(table, &P->tp));
+			    make_patch(&P->tp));
 	}
 
 	/*
 	 * 4) Synchronize the read-only table.
 	 */
-	synchronize_maps(table);
+	synchronize_tables();
 
 	/*
 	 * 5) Install the new tracepoints in the binary.  Patching is seperated
@@ -466,7 +455,7 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 
 		struct patch_struct *patch;
 
-		patch = find_patch(table, P->tp.addr);
+		patch = search_patch(P->tp.addr);
 
 		if (patch) {
 			patch_arch(patch);
@@ -534,6 +523,12 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 
 	patches_map = make_hash(hash_size, sizeof(struct patch_struct));
 
+	ret = init_olx();
+
+	if (PATCH_OK != ret){
+		goto olx_oops;
+	}
+
 	err = cs_open(DISASSEMBLER_ARCH, DISASSEMBLER_MODE, &disassembler);
 
 	if (err) {
@@ -549,7 +544,9 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 		goto capstone_option_oops;
 	}
 
-	if (PATCH_OK != patch_init_arch()) {
+	ret = patch_init_arch(opts, opts_cnt);
+
+	if (PATCH_OK != ret) {
 		goto arch_oops;
 	}
 
@@ -562,6 +559,8 @@ arch_oops:
 capstone_option_oops:
 	cs_close(&disassembler);
 capstone_oops:
+	fini_olx();
+olx_oops:
 okay:
 	RETURN_ERR(ret);
 }
@@ -620,6 +619,8 @@ patch_err patch_fini(void)
 		ret = PATCH_EFINI;
 	}
 
+	fini_olx();
+
 	initialized = false;
 
 not_initialized:
@@ -675,16 +676,35 @@ patch_err patch_add_generic_trampoline(uptr at)
 
 uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx)
 {
-	struct patch_struct_mini p;
-	bool ret;
+	struct patch_struct_mini *p;
+	uptr ret;
+	patch_probe probe;
+	void *local_olx;
 
-	ret = find_mini_patch(ctx->pc, &p);
+	ret       = 0;
+	probe     = NULL;
+	local_olx = get_tls_olx();
 
-	assert(ret);
+	rcu_read_lock_bp();
 
-	ctx->user_data = p.user_data;
+	p = vfind_patch(ctx->pc);
 
-	p.probe(ctx);
+	if (!p) {
+		goto got_unpatched;
+	}
 
-	return p.olx_entry;
+	probe          = p->probe;
+	ctx->user_data = p->user_data;
+	ret            = cast(uptr, local_olx);
+
+	memcpy(local_olx, cast(void*, p->olx_entry->begin), p->olx_entry->size);
+
+got_unpatched:
+	rcu_read_unlock_bp();
+
+	if (probe) {
+		probe(ctx);
+	}
+
+	return ret;
 }

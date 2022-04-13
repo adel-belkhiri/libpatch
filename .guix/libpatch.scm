@@ -59,7 +59,7 @@ possible coverage.  the library support many popular hardware architecture.")
     (name "libpatch-cov")
     (arguments
      (append
-      `(#:test-target "coverage-summary.txt")
+      `(#:test-target "coverage-extended")
       (substitute-keyword-arguments (package-arguments libpatch)
         ((#:phases phases)
          `(modify-phases ,phases

@@ -100,6 +100,8 @@ coverage.info: check
 	              $(LCOV) --remove $@ "*/core/panic.c" "*/include/.libpatch/*" "*/mem/alloc.c" \
 	                      --output $@
 
+coverage-extended: check-stress coverage-summary.txt
+
 coverage-html: coverage.info
 	@genhtml --branch-coverage -o $@ $^
 

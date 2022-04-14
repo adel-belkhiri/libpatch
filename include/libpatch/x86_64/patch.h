@@ -19,6 +19,6 @@
 #define PATCH_X86_64_R14 13
 #define PATCH_X86_64_R15 14
 
-typedef uint64_t patch_reg_t;
+typedef uint64_t patch_reg;
 
 #endif

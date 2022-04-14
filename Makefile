@@ -139,6 +139,8 @@ install: all
 	@install --mode 444 -t $(includedir)/libpatch include/libpatch/patch.h
 	@install -d $(includedir)/libpatch/x86_64
 	@install --mode 444 -t $(includedir)/libpatch/x86_64 include/libpatch/x86_64/patch.h
+	@install -d $(libdir)/pkgconfig
+	@install --mode 644 -t $(libdir)/pkgconfig etc/libpatch.pc
 
 install-cov: coverage-summary.txt
 	$(QUIET_INSTALL)

@@ -1,6 +1,8 @@
 #ifndef LIBPATCH_PATCH_H
 #define LIBPATCH_PATCH_H
 
+#include <stdint.h>
+
 #if __x86_64__
 #  include <libpatch/x86_64/patch.h>
 #endif

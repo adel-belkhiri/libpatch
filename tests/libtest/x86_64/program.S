@@ -12,6 +12,7 @@
 	.type patch_me, %function
 fake_printf:
 	ret
+	.align 64
 patch_me:
 	push   %rbp
 	mov    %rsp,%rbp
@@ -19,6 +20,7 @@ patch_me:
 	mov    %edi,-0x4(%rbp)
 	mov    -0x4(%rbp),%eax
 	mov    %eax,%esi
+	.skip 0x2f, 0x90
 patch_me_fit:
 	mov    $0x402019,%edi	/* fit */
         cmp    $0x402019, %edi

@@ -16,7 +16,11 @@ size_t cache_l1_size;
 patch_err init_const(void)
 {
 	define_const(system_page_size, _SC_PAGESIZE);
-	define_const(cache_l1_size, _SC_LEVEL1_DCACHE_SIZE);
+	define_const(cache_l1_size, _SC_LEVEL1_ICACHE_LINESIZE);
+
+	if (cast(size_t, -1) == cache_l1_size) {
+		define_const(cache_l1_size, _SC_LEVEL1_DCACHE_LINESIZE);
+	}
 
 	return PATCH_OK;
 }

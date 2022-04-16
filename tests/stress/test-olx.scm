@@ -6,7 +6,7 @@
 
 (define cnd (make-condition-variable))
 (define mtx (make-mutex))
-(define duration (* 3600 24))
+(define duration (* 3600 12))
 (define continue? (make-atomic-box #t))
 
 (define hit-cnt (make-atomic-box 0))
@@ -40,12 +40,12 @@
                (commit)
                (usleep (random 100000)))))))
     (let ((workers
-           (repeat (current-processor-count)
+           (repeat (* 2 (current-processor-count))
              (begin-thread
               (while (atomic-box-ref continue?)
                 (begin
                   (trigger-probe)))))))
-      (sleep 180)
+      (sleep duration)
       (atomic-box-set! continue? #f)
       (for-each (cut join-thread <>) (cons patcher workers)))
     (> (atomic-box-ref hit-cnt)

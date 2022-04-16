@@ -242,8 +242,8 @@ void patch_end_arch(void)
 {
 	struct patch_struct *patch, *n;
 
-	if (state & ARCH_THREADS_SYNC) {
-		// FIXME: sync_all_threads();
+	if (state & ARCH_CORES_SYNC) {
+		sync_cores();
 	}
 
 	list_for_each_entry(patch, &patches_list, node){
@@ -283,7 +283,6 @@ void unpatch_arch(struct patch_struct *patch)
 	switch (patch->arch.algo) {
 	case ARCH_ALGO_FIT:
 		store_trap(patch);
-		restore_body(patch);
 		break;
 	}
 
@@ -293,6 +292,19 @@ void unpatch_arch(struct patch_struct *patch)
 void unpatch_end_arch(void)
 {
 	struct patch_struct *patch, *n;
+
+	if (state & ARCH_CORES_SYNC) {
+		sync_cores();
+	}
+
+	list_for_each_entry(patch, &patches_list, node) {
+
+		switch (patch->arch.algo) {
+		case ARCH_ALGO_FIT:
+			restore_body(patch);
+			break;
+		}
+	}
 
 	if (state & ARCH_CORES_SYNC) {
 		sync_cores();

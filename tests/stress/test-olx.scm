@@ -6,7 +6,7 @@
 
 (define cnd (make-condition-variable))
 (define mtx (make-mutex))
-(define duration (* 3600 12))
+(define duration (* 60 3))
 (define continue? (make-atomic-box #t))
 
 (define hit-cnt (make-atomic-box 0))

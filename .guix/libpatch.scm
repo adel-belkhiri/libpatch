@@ -7,6 +7,7 @@
   #:use-module (gnu packages engineering)
   #:use-module (gnu packages gdb)
   #:use-module (gnu packages guile)
+  #:use-module (gnu packages package-management)
   #:use-module (gnu packages pkg-config)
   #:use-module (guix build utils)
   #:use-module (guix build-system gnu)
@@ -21,7 +22,13 @@
     (name "libpatch")
     (version "1.0.1")
     (source
-     (local-file ".." "libpatch" #:recursive? #t))
+     (local-file ".." "libpatch"
+                 #:recursive? #t
+                 #:select? (lambda (filename . _)
+                             (not
+                              (or
+                               (string-contains filename ".git")
+                               (string= (basename filename) ".local.mk"))))))
     (build-system gnu-build-system)
     (arguments
      `(#:phases
@@ -31,19 +38,19 @@
              (substitute* '("pre-inst-env"
                             "tools/run-tests"
                             "tools/test-driver")
-               (("/usr/bin/env") (which "env")))
-             ;; Maybe delete .local.mk if from local source
-             (catch #t
-               (lambda ()
-                 (invoke "rm" ".local.mk"))
-               (const #t))))
+               (("/usr/bin/env") (which "env")))))
          (replace 'configure
            (lambda* _
              (call-with-output-file ".config.mk"
                (lambda (port)
                  (format port "prefix=~a\n" %output))))))))
     (inputs (list capstone liburcu))
-    (native-inputs (list coreutils pkg-config gcc-toolchain-11 guile-3.0))
+    (native-inputs
+     (list
+      coreutils
+      gcc-toolchain-11
+      guile-3.0
+      pkg-config))
     (synopsis "Dynamic binary patcher")
     (description "libpatch is a lighweight c library that can be used by
 tracers, debuggers and other tools for insertion of probes in a program at

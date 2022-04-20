@@ -24,11 +24,15 @@
     (source
      (local-file ".." "libpatch"
                  #:recursive? #t
-                 #:select? (lambda (filename . _)
-                             (not
-                              (or
-                               (string-contains filename ".git")
-                               (string= (basename filename) ".local.mk"))))))
+                 #:select?  (lambda (filename . _)
+                                (not
+                                 (or
+                                  (string-contains filename ".git")
+                                  (string-prefix? ".so" filename)
+                                  (string-prefix? ".o" filename)
+                                  (string-prefix? ".d" filename)
+                                  (string-prefix? ".go" filename)
+                                  (string= (basename filename) ".local.mk"))))))
     (build-system gnu-build-system)
     (arguments
      `(#:phases
@@ -37,7 +41,8 @@
            (lambda _
              (substitute* '("pre-inst-env"
                             "tools/run-tests"
-                            "tools/test-driver")
+                            "tools/test-driver"
+                            "tools/compile-scheme")
                (("/usr/bin/env") (which "env")))))
          (replace 'configure
            (lambda* _
@@ -51,6 +56,10 @@
       gcc-toolchain-11
       guile-3.0
       pkg-config))
+    (native-search-paths
+     (list (search-path-specification
+            (variable "GUILE_EXTENSIONS_PATH")
+            (files '("lib/guile/3.0/extensions")))))
     (synopsis "Dynamic binary patcher")
     (description "libpatch is a lighweight c library that can be used by
 tracers, debuggers and other tools for insertion of probes in a program at

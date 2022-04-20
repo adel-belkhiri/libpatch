@@ -24,6 +24,11 @@ libdir?=$(prefix)/lib
 includedir?=$(prefix)/include
 datarootdir?=$(prefix)/share
 
+guilegodir?=$(libdir)/guile/3.0/site-ccache/libpatch
+guileextdir?=$(libdir)/guile/3.0/extensions
+guilescmdir?=$(datarootdir)/guile/site/3.0/libpatch
+
+
 -include .local.mk
 
 ARCH?=$(shell uname --machine)
@@ -62,12 +67,12 @@ CFLAGS += -Wno-unknown-warning-option
 endif
 
 
-all: libpatch.so
+all: libpatch.so $(GOBJECTS)
 
 static-check:
 	$(QUIET_CCHECK) cppcheck --enable=all $(CPPCHECK_SUPPRESS) --quiet --force $(CPPFLAGS) -I $(GUIX_ENVIRONMENT)/include .
 
-check: all $(GOBJECTS) tests/libtest.so
+check: all tests/libtest.so
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
 
 check-stress: all $(GOBJECTS) tests/libtest.so
@@ -93,7 +98,7 @@ tests/libtest.so: $(TOBJECTS)
 tests/%.o: tests/%.S
 	$(QUIET_ASM) $(CC) -I arch/$(ARCH) -c -o $@ $<
 
-%.go: %.scm
+%.go: %.scm libpatch.so
 	$(QUIET_GUILD) ./pre-inst-env ./tools/compile-scheme $< $@ | awk '$$0 !~ /wrote.+/'
 
 LCOV=lcov --rc lcov_branch_coverage=1
@@ -131,8 +136,7 @@ clean:
 	find . -iname "*.d" -delete
 	find . -iname "*.so" -delete
 
-install: all
-	$(QUIET_INSTALL)
+install-libpatch:
 	@install -d $(libdir)
 	@install -t $(libdir) libpatch.so
 	@install -d $(includedir)/libpatch
@@ -141,6 +145,17 @@ install: all
 	@install --mode 444 -t $(includedir)/libpatch/x86_64 include/libpatch/x86_64/patch.h
 	@install -d $(libdir)/pkgconfig
 	@install --mode 644 -t $(libdir)/pkgconfig etc/libpatch.pc
+
+install-guile-libpatch:
+	@install -d $(guileextdir)
+	@install -t $(guileextdir) libpatch.so
+	@install -d $(guilegodir)
+	@install --mode 444 -t $(guilegodir) libpatch/*.go
+	@install -d $(guilescmdir)
+	@install --mode 444 -t $(guilescmdir) libpatch/*.scm
+
+install: install-libpatch install-guile-libpatch
+	$(QUIET_INSTALL)
 
 install-cov: coverage-summary.txt
 	$(QUIET_INSTALL)

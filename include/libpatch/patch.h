@@ -19,6 +19,7 @@ typedef enum patch_err {
 	PATCH_ENEXIST,		/*< Patch does not exist.      */
 	PATCH_EEXIST,		/*< Patch already exist.       */
 	PATCH_EDISASM,		/*< Disassembler error.	       */
+	PATCH_EDWARF,
 } patch_err;
 
 typedef struct patch_result {
@@ -40,6 +41,7 @@ typedef enum patch_opt_choice {
 	PATCH_OPT_HASHMAP_POW2_SIZE, /*< Power of two for the size of hashmaps.           */
 	PATCH_OPT_PANIC_HOOK,	     /*< Install panic hook.			          */
 	PATCH_OPT_SIGILL_BOOLEAN,    /*< Use SIGILL instead of SIGTRAP (e.g. under GDB).  */
+	PATCH_OPT_DEBUG_PATH_STR,    /*< Where to find .debug file (.gnu_debuglink).      */
 } patch_opt_choice;
 
 typedef struct patch_opt {

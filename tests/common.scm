@@ -95,4 +95,5 @@
 (init (list
        `(hashmap-size . 0)
        `(panic-hook . ,(list void on-panic (list '* int '*)))
-       `(sigill . #t)))
+       `(sigill . #t)
+       `(debuginfo . ".")))

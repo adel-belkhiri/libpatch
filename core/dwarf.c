@@ -1,0 +1,111 @@
+/*
+ * SPDX-License-Identifier: GPL-2.0
+ *
+ * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+ */
+
+#include <unistd.h>
+
+#include <elfutils/libdwfl.h>
+
+#include "core/internal.h"
+#include "utils/buf.h"
+
+static Dwfl *handle;
+static Dwfl_Callbacks callbacks = {
+		.find_elf       = dwfl_linux_proc_find_elf,
+		.find_debuginfo = dwfl_standard_find_debuginfo
+};
+
+patch_err init_dwarf(char **dpaths)
+{
+	patch_err err;
+
+	callbacks.debuginfo_path = dpaths;
+
+	err    = PATCH_EDWARF;
+	handle = dwfl_begin(&callbacks);
+
+	if (NULL == handle) {
+		goto fail_begin;
+	}
+
+	dwfl_report_begin(handle);
+
+	if (0 == dwfl_linux_proc_report(handle, getpid())) {
+		err = PATCH_OK;
+	}
+
+	/* FIXME:  What does this return? */
+	dwfl_report_end(handle, NULL, NULL);
+
+fail_begin:
+	return err;
+}
+
+patch_err fini_dwarf(void)
+{
+	dwfl_end(handle);
+	buf_del(callbacks.debuginfo_path);
+
+	handle = NULL;
+
+	return PATCH_OK;
+}
+
+struct match_info {
+	uptr   addr;
+	uptr   faddr;
+	size_t fsize;
+
+};
+
+static int find_addr_info(Dwfl_Module *mod, void **nil,
+			  const char *modname, Dwarf_Addr start, void *arg)
+{
+	(void)nil;
+	(void)start;
+	(void)modname;
+
+	struct match_info *match;
+	GElf_Sym sym;
+	GElf_Off offset;
+
+	const char *found;
+
+	match = arg;
+
+	dwfl_module_getsymtab(mod);
+
+	found = dwfl_module_addrinfo(mod, match->addr, &offset, &sym,
+				     NULL, NULL, NULL);
+	if (found) {
+
+		match->faddr = match->addr - offset;
+		match->fsize = sym.st_size;
+
+		return DWARF_CB_ABORT;
+	}
+
+	return DWARF_CB_OK;
+
+}
+
+patch_err dwarf_addr_info(uptr addr, uptr *faddr, size_t *size)
+{
+	patch_err err;
+	struct match_info info = {
+		.addr = addr
+	};
+
+	err = PATCH_EDWARF;
+
+	if (dwfl_getmodules(handle, find_addr_info, &info, 0) > 0) {
+		err    = PATCH_OK;
+		*faddr = info.faddr;
+		*size  = info.fsize;
+	}
+
+	return err;
+}
+

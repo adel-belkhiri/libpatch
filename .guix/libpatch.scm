@@ -4,6 +4,7 @@
   #:use-module (gnu packages code)
   #:use-module (gnu packages commencement)
   #:use-module (gnu packages datastructures)
+  #:use-module (gnu packages elf)
   #:use-module (gnu packages engineering)
   #:use-module (gnu packages gdb)
   #:use-module (gnu packages guile)
@@ -49,7 +50,7 @@
              (call-with-output-file ".config.mk"
                (lambda (port)
                  (format port "prefix=~a\n" %output))))))))
-    (inputs (list capstone liburcu))
+    (inputs (list capstone elfutils liburcu))
     (native-inputs
      (list
       coreutils

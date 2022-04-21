@@ -12,6 +12,7 @@
 
 #include "core/internal.h"
 #include "mem/alloc.h"
+#include "utils/buf.h"
 #include "utils/list.h"
 #include "utils/vhash.h"
 #include "utils/page.h"
@@ -499,10 +500,12 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 {
 	patch_err ret;
 	size_t hash_size;
+	char **debug_paths;
 
 	INIT_ERR(ret);
 
 	hash_size = 4096;
+	buf_new(debug_paths);
 
 	for (size_t i=0; i<opts_cnt; ++i) {
 
@@ -513,6 +516,9 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 		switch (opts[i].what) {
 		case PATCH_OPT_HASHMAP_POW2_SIZE:
 			hash_size = (1 << opts[i].size);
+			break;
+		case PATCH_OPT_DEBUG_PATH_STR:
+			buf_push(debug_paths, cast(char**, &opts[i].str));
 			break;
 		default:
 			break;
@@ -528,8 +534,15 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 		if (PATCH_OK != ret) goto oops;	\
 	})
 
+	/* Null terminated. */
+	{
+		char *null = NULL;
+		buf_push(debug_paths, &null);
+	}
+
 	init_or_oops(init_const, out);
 	init_or_oops(init_olx, out);
+	init_or_oops(init_dwarf, dwarf_oops, debug_paths);
 	init_or_oops(init_disasm, disasm_oops);
 	init_or_oops(patch_init_arch, arch_oops, opts, opts_cnt);
 
@@ -543,6 +556,8 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 arch_oops:
 	fini_disasm();
 disasm_oops:
+	fini_dwarf();
+dwarf_oops:
 	fini_olx();
 out:
 	RETURN_ERR(ret);
@@ -599,6 +614,7 @@ patch_err patch_fini(void)
 	patch_fini_arch();
 
 	(void)fini_disasm();
+	(void)fini_dwarf();
 
 	fini_olx();
 

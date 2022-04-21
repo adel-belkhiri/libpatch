@@ -3,6 +3,7 @@
 
 #include "core/const.h"
 #include "core/disasm.h"
+#include "core/dwarf.h"
 #include "core/olx.h"
 #include "mem/alloc.h"
 #include "mem/allocator.h"

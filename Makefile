@@ -38,7 +38,7 @@ CFLAGS?=-Werror -O2 -g
 SOURCES=$(wildcard core/*.c mem/*.c utils/*.c arch/$(ARCH)/*.c)
 ASM_SOURCES=$(wildcard arch/$(ARCH)/*s)
 OBJECTS=$(SOURCES:%.c=%.o) $(ASM_SOURCES:%.s=%.o)
-DEPS=capstone liburcu-bp
+DEPS=capstone libdw liburcu-bp
 
 # Test library
 TSOURCES=$(wildcard tests/libtest/*.S tests/libtest/$(ARCH)/*.S)
@@ -58,7 +58,7 @@ CFLAGS+=-Wall -Wextra $(GCC_WARNINGS) -fvisibility=hidden
 CPPFLAGS+=$(shell pkg-config --cflags-only-I $(DEPS))
 CFLAGS+=$(shell pkg-config --cflags-only-other $(DEPS))
 LDFLAGS+=$(shell pkg-config --libs-only-L $(DEPS))
-LIBS=-pthread -ldl $(shell pkg-config --libs-only-l $(DEPS))
+LIBS=-pthread $(shell pkg-config --libs-only-l $(DEPS))
 
 ifeq ($(CC), cc)
 CC=gcc

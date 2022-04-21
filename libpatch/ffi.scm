@@ -51,7 +51,8 @@
 (define-c-enum
   PATCH_OPT_HASHMAP_POW2_SIZE
   PATCH_OPT_PANIC_HOOK
-  PATCH_OPT_SIGILL_BOOLEAN)
+  PATCH_OPT_SIGILL_BOOLEAN
+  PATCH_OPT_DEBUG_PATH_STR)
 
 (define-c-enum
   PATCH_ADDR_FSYMA
@@ -132,5 +133,6 @@
           ((hashmap-size) PATCH_OPT_HASHMAP_POW2_SIZE)
           ((panic-hook) PATCH_OPT_PANIC_HOOK)
           ((sigill) PATCH_OPT_SIGILL_BOOLEAN)
+          ((debuginfo) PATCH_OPT_DEBUG_PATH_STR)
           (else what))
    (->number value)))

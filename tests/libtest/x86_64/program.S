@@ -80,7 +80,7 @@ error:
 
         .global patch_me_leaf
         .global patch_me_leaf_jump
-        .type patch_me_leaft, %function
+        .type patch_me_leaf, %function
 patch_me_leaf:
         mov $0, %rax
         mov $16, %rcx

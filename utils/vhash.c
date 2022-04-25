@@ -218,19 +218,28 @@ void put_unique_hash(hash_t *table, size_t key, void *element)
 	table->buckets[index] = node;
 }
 
+static inline size_t vhash_count(const vhash_t *vhash, size_t in_bucket)
+{
+	return vhash->counts_and_offsets[2 * in_bucket];
+}
+
+static inline size_t vhash_offset(const vhash_t *vhash, size_t in_bucket)
+{
+	return vhash->counts_and_offsets[2 * in_bucket + 1];
+}
+
 static inline void *vhash_keys(vhash_t *vhash, size_t in_bucket)
 {
 	return (cast(void*, vhash) +
 		sizeof(vhash_t) +
 		sizeof(size_t) * vhash->bucket_cnt * 2 +
-		vhash->counts_and_offsets[2 * in_bucket + 1]);
+		vhash_offset(vhash, in_bucket));
 }
 
 static inline void *vhash_elements(vhash_t *vhash, size_t in_bucket)
 {
 	return (vhash_keys(vhash, in_bucket) +
-		sizeof(size_t) * vhash->counts_and_offsets[2 * in_bucket]);
-
+		sizeof(size_t) * vhash_count(vhash, in_bucket));
 }
 
 vhash_t *hash_to_vhash(hash_t *from,
@@ -266,7 +275,7 @@ vhash_t *hash_to_vhash(hash_t *from,
 
 	total_size = (sizeof(struct vhash) +
 		      sizeof(size_t) * bucket_cnt * 2 +
-		      sizeof(size_t) * sum +
+		      sizeof(size_t) * sum + /* Keys */
 		      elem_size * sum);
 
 	/* Extra padding to avoid false sharing. */
@@ -288,29 +297,30 @@ vhash_t *hash_to_vhash(hash_t *from,
 		void *elements;
 		size_t *keys;
 		size_t node_size;
+		size_t cnt;
 		void *it;
 		void *buf, *tmp;
 
+		cnt       = vhash_count(table, i);
 		node_size = sizeof(struct hash_node) + orig_elem_size;
 
-		buf      = xcalloc(counts_and_offsets[2 * i], node_size);
+		buf      = xcalloc(cnt, node_size);
 		keys     = vhash_keys(table, i);
 		elements = vhash_elements(table, i);
 		it       = elements;
 		tmp      = buf;
 		node     = from->buckets[i];
 
-		for (size_t j=0; j<counts_and_offsets[2 * i]; ++j) {
+		for (size_t j=0; j<cnt; ++j) {
 			memcpy(tmp, node, node_size);
 			tmp += node_size;
 			node = node->next;
 		}
 
-		qsort(buf, counts_and_offsets[2 * i], node_size,
-		      cmp_hash_node);
+		qsort(buf, cnt, node_size, cmp_hash_node);
 
 		tmp = buf;
-		for (size_t j=0; j<counts_and_offsets[2 * i]; ++j) {
+		for (size_t j=0; j<cnt; ++j) {
 			keys[j] = cast(struct hash_node*, tmp)->key;
 			transform(cast(struct hash_node*, tmp)->blob, it);
 			it += elem_size;
@@ -335,7 +345,7 @@ void find_vhash_row(vhash_t *table, size_t key, size_t **keys, void **elements, 
 	size_t index;
 
 	index     = key & (table->bucket_cnt - 1);
-	*count    = table->counts_and_offsets[2 * index];
+	*count    = vhash_count(table, index);
 	*keys     = vhash_keys(table, index);
 	*elements = vhash_elements(table, index);
 }
@@ -350,10 +360,12 @@ void vhash_for_each(vhash_t *table, void *closure,
 		size_t *keys;
 		size_t cnt;
 
-                cnt      = table->counts_and_offsets[i];
+                cnt      = vhash_count(table, i);
 		keys     = vhash_keys(table, i);
                 elements = vhash_elements(table, i);
 
-		k(closure, cnt, keys, elements);
+		if (cnt > 0) {
+			k(closure, cnt, keys, elements);
+		}
 	}
 }

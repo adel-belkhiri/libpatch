@@ -109,14 +109,10 @@
 
 (define-public (make-patch-addr addr)
   (match addr
-    (((? boolean? x))
-      (if x 1 0))
-    (((? number? patch-addr))
-     (list 0 patch-addr))
-    (((? pointer? func-addr) args ...)
-     (make-patch-addr (cons (pointer-address func-addr) args)))
-    (((? number? func-addr) (? number? patch-addr))
-     (list func-addr patch-addr))))
+    (((? string? sym) (? number? insn-offset))
+     (list (pointer-address (string->pointer sym)) insn-offset))
+    ((? number? addr)
+     (list 0 addr))))
 
 (define (->number value)
   (match value

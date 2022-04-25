@@ -252,9 +252,17 @@ patch_err patch_queue(u64 flags, patch_op *op)
 		goto bad_op_type;
 	}
 
-	ret = disasm_at(op->addr.func_addr, op->addr.patch_addr,
-			&func_insn_offset,
-			&insns, &insns_cnt);
+	/* Symbol + insn offset. */
+	if (op->addr.func_sym) {
+		func_insn_offset = op->addr.insn_offset;
+		ret = disasm_at2(op->addr.func_sym,
+				 func_insn_offset,
+				 &insns, &insns_cnt);
+	} else {
+		ret = disasm_at(op->addr.patch_addr,
+				&func_insn_offset,
+				&insns, &insns_cnt);
+	}
 
 	if (PATCH_OK != ret) {
 		goto disasm_err;

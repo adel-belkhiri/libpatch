@@ -12,62 +12,6 @@
 
 csh disassembler;
 
-static size_t disasm_func(ulong func_addr, size_t func_size, cs_insn **insns)
-{
-	size_t cnt;
-
-	cnt = cs_disasm(disassembler,
-			cast(const u8*, func_addr),
-			func_size,
-			func_addr,
-			0,
-			insns);
-	return cnt;
-}
-
-patch_err disasm_at(uptr func_addr, uptr addr, size_t *insn_offset,
-		    cs_insn **insns, size_t *insns_cnt)
-{
-	patch_err ret;
-	size_t fsize;
-	size_t cnt;
-	cs_insn *tmp;
-
-	if (0 == func_addr) {
-		ret = PATCH_EINVAL;
-		goto out;
-	}
-
-	ret = dwarf_addr_info(func_addr, &func_addr, &fsize);
-
-	if (PATCH_OK != ret) {
-		goto out;
-	}
-
-	cnt = disasm_func(cast(ulong, func_addr), fsize, &tmp);
-
-	ret = PATCH_EDISASM;
-
-	for (size_t i=0; i<cnt; ++i) {
-
-		if (tmp[i].address > addr) {
-			break;
-		}
-
-		if (tmp[i].address == addr) {
-			ret          = PATCH_OK;
-			*insn_offset = i;
-			*insns       = tmp;
-			*insns_cnt   = cnt;
-			goto out;
-		}
-	}
-
-	cs_free(tmp, cnt);
-out:
-	return ret;
-}
-
 patch_err init_disasm(void)
 {
 	cs_err err;
@@ -109,5 +53,84 @@ patch_err fini_disasm(void)
 		ret = PATCH_OK;
 	}
 
+	return ret;
+}
+
+static size_t disasm_func(ulong faddr, size_t fsize, cs_insn **insns)
+{
+	size_t cnt;
+
+	cnt = cs_disasm(disassembler,
+			cast(const u8*, faddr),
+			fsize,
+			faddr,
+			0,
+			insns);
+	return cnt;
+}
+
+patch_err disasm_at(uptr addr, size_t *insn_offset,
+		    cs_insn **insns, size_t *insns_cnt)
+{
+	patch_err ret;
+	uptr faddr;
+	size_t fsize;
+	size_t cnt;
+	cs_insn *tmp;
+
+	ret = dwarf_addr_info(addr, &faddr, &fsize);
+
+	if (PATCH_OK != ret) {
+		goto out;
+	}
+
+	cnt = disasm_func(cast(ulong, faddr), fsize, &tmp);
+	ret = PATCH_EDISASM;
+
+	for (size_t i=0; i<cnt; ++i) {
+
+		if (tmp[i].address > addr) {
+			break;
+		}
+
+		if (tmp[i].address == addr) {
+			ret          = PATCH_OK;
+			*insn_offset = i;
+			*insns       = tmp;
+			*insns_cnt   = cnt;
+			goto out;
+		}
+	}
+
+	cs_free(tmp, cnt);
+out:
+	return ret;
+}
+
+patch_err disasm_at2(const char *func_sym, size_t insn_offset, cs_insn **insns, size_t *insns_cnt)
+{
+	patch_err ret;
+	uptr faddr;
+	size_t fsize;
+	size_t cnt;
+	cs_insn *tmp;
+
+	ret = dwarf_sym_info(func_sym, &faddr, &fsize);
+
+	if (PATCH_OK != ret) {
+		goto out;
+	}
+
+	cnt = disasm_func(cast(ulong, faddr), fsize, &tmp);
+
+	if (insn_offset < cnt) {
+		ret        = PATCH_OK;
+		*insns     = tmp;
+		*insns_cnt = cnt;
+	} else {
+		ret = PATCH_EDISASM;
+		cs_free(tmp, cnt);
+	}
+out:
 	return ret;
 }

@@ -84,22 +84,18 @@
 (test-group "x86_64"
 
   (test-assert "Try to patch too small instruction"
-    (not (patch! #:target
-                 (list (libtest-addr "patch_me")
-                       (libtest-addr "patch_me_too_small")))))
+    (not (patch! #:target (libtest-addr "patch_me_too_small"))))
 
   (test-assert "Patch fit"
     (patch!))
 
-  (let ((fn (libtest-addr "patch_me")))
-    (for-each (lambda (target)
-                (test-assert (string-append "Patch " target)
-                  (patch! #:target (list fn (libtest-addr target)))))
-              valid-targets))
+  (for-each (lambda (target)
+              (test-assert (string-append "Patch " target)
+                (patch! #:target (libtest-addr target))))
+            valid-targets)
 
   (test-assert "patch-leaf"
-    (patch! #:target (list (libtest-addr "patch_me_leaf")
-                           (libtest-addr "patch_me_leaf_jump"))
+    (patch! #:target (libtest-addr "patch_me_leaf_jump")
             #:trigger (lambda () (patch-me-leaf 0)))))
 
 (test-group "All architecture"
@@ -120,10 +116,9 @@
   (test-group "Install multiple patches"
     (repeat 10
       (test-assert
-        (let ((fn (libtest-addr "patch_me")))
           (patches! (map (lambda (target)
-                           (list fn (libtest-addr target)))
-                         (shuffle valid-targets)))))))
+                           (libtest-addr target))
+                         (shuffle valid-targets))))))
 
   (test-assert "Can't patch where a patch is"
     (and

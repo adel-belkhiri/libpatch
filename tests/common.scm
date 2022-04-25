@@ -1,13 +1,13 @@
 >(use-modules
- (ice-9 exceptions)
- (libpatch module)
- (libpatch patch)
- ((libpatch ffi) #:prefix ffi:)
- (system foreign)
- (system foreign-library)
- (srfi srfi-1)
- (srfi srfi-26)
- (srfi srfi-64))
+  (ice-9 exceptions)
+  (libpatch module)
+  (libpatch patch)
+  ((libpatch ffi) #:prefix ffi:)
+  (system foreign)
+  (system foreign-library)
+  (srfi srfi-1)
+  (srfi srfi-26)
+  (srfi srfi-64))
 
 (define-syntax-rule (repeat N expr expr* ...)
   (let lp ((n N) (lst '()))
@@ -61,10 +61,9 @@
                    #:arg-types (list int)))
 
 (define default-target
-  (list (libtest-addr "patch_me")
-        (case arch
-          ((x86_64) (libtest-addr "patch_me_fit"))
-          (else #f))))
+  (case arch
+    ((x86_64) (libtest-addr "patch_me_fit"))
+    (else #f)))
 
 (define (shuffle lst)
   (let lp ((lst lst)
@@ -81,10 +80,10 @@
 
 (define (on-panic file linum func)
   (format (current-error-port)
-    "libpatch has panicked at [~a:~a] in ~s()\n"
-    (pointer->string file)
-    linum
-    (pointer->string func))
+          "libpatch has panicked at [~a:~a] in ~s()\n"
+          (pointer->string file)
+          linum
+          (pointer->string func))
   (exit EXIT_FAILURE))
 
 (define (add-generic-trampoline!)

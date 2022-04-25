@@ -32,14 +32,19 @@
   (queue% 100000))
 
 (test-patch-error "No function at address"
-  (queue% 'install #:target (list 1)))
+  (queue% 'install #:target 0))
 
 (unless (eq? arch 'x86_64) (test-skip "x86-64"))
 (test-group "x86-64"
 
+  (test-assert "Patch with instruction offset."
+    (queue% 'install #:target (list "patch_me" 53)))
+
+  (test-patch-error "Patch with instruction offset too far."
+    (queue% 'install #:target (list "patch_me" #xffffffff)))
+
   (test-patch-error "Address not on an instruction boundary"
-    (queue% 'install #:target (list (libtest-addr "patch_me")
-                                    (+ 2 (libtest-addr "patch_me"))))))
+    (queue% 'install #:target (+ 2 (libtest-addr "patch_me")))))
 
 (test-end "Operation scheduling")
 

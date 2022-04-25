@@ -62,8 +62,11 @@ typedef struct patch_opt {
 } patch_opt;
 
 typedef struct patch_addr {
-	uintptr_t func_addr;
-	uintptr_t patch_addr;
+	const char *func_sym;
+	union {
+		size_t    insn_offset;
+		uintptr_t patch_addr;
+	};
 } patch_addr;
 
 

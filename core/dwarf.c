@@ -54,10 +54,12 @@ patch_err fini_dwarf(void)
 }
 
 struct match_info {
-	uptr   addr;
+	union {
+		uptr       addr;
+		const char *sym;
+	};
 	uptr   faddr;
 	size_t fsize;
-
 };
 
 static int find_addr_info(Dwfl_Module *mod, void **nil,
@@ -74,9 +76,6 @@ static int find_addr_info(Dwfl_Module *mod, void **nil,
 	const char *found;
 
 	match = arg;
-
-	dwfl_module_getsymtab(mod);
-
 	found = dwfl_module_addrinfo(mod, match->addr, &offset, &sym,
 				     NULL, NULL, NULL);
 	if (found) {
@@ -109,3 +108,55 @@ patch_err dwarf_addr_info(uptr addr, uptr *faddr, size_t *size)
 	return err;
 }
 
+static int find_sym_info(Dwfl_Module *mod, void **nil,
+			  const char *modname, Dwarf_Addr start, void *arg)
+{
+	(void)nil;
+	(void)start;
+	(void)modname;
+
+	struct match_info *match;
+	GElf_Sym sym;
+	GElf_Addr addr;
+	int cnt;
+
+	match = arg;
+	cnt   = dwfl_module_getsymtab(mod);
+
+	for (int i=0; i<cnt; ++i) {
+
+		const char *name;
+
+		name = dwfl_module_getsym_info(mod, i, &sym, &addr, NULL, NULL, NULL);
+
+		if (name && streq(match->sym, name)) {
+			match->faddr = addr;
+			match->fsize = sym.st_size;
+
+			return DWARF_CB_ABORT;
+		}
+	}
+
+	return DWARF_CB_OK;
+
+}
+
+patch_err dwarf_sym_info(const char *sym, uptr *faddr, size_t *size)
+{
+	patch_err err;
+
+	struct match_info info = {
+		.sym = sym
+	};
+
+	err = PATCH_EDWARF;
+
+	if (dwfl_getmodules(handle, find_sym_info, &info, 0) > 0) {
+		err    = PATCH_OK;
+		*faddr = info.faddr;
+		*size  = info.fsize;
+	}
+
+
+	return err;
+}

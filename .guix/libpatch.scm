@@ -29,10 +29,10 @@
                                 (not
                                  (or
                                   (string-contains filename ".git")
-                                  (string-prefix? ".so" filename)
-                                  (string-prefix? ".o" filename)
-                                  (string-prefix? ".d" filename)
-                                  (string-prefix? ".go" filename)
+                                  (string-suffix? ".so" filename)
+                                  (string-suffix? ".o" filename)
+                                  (string-suffix? ".d" filename)
+                                  (string-suffix? ".go" filename)
                                   (string= (basename filename) ".local.mk"))))))
     (build-system gnu-build-system)
     (arguments

@@ -90,14 +90,9 @@ prefix=~a
 
 DEBUG=-O0 -ggdb3 -DDEBUG
 
-# False positive with liburcu
-ASAN=-fsanitize=address,alignment,bounds,bounds-strict,null,signed-integer-overflow,undefined,vla-bound -ftrapv
-
 COVERAGE=-fprofile-arcs -ftest-coverage
 
-STATIC_ANALYSIS=-fanalyzer
-
-CFLAGS=$(DEBUG) $(ASAN) $(COVERAGE) $(STATIC_ANALYSIS)" %output))))))))))
+CFLAGS=$(DEBUG) $(COVERAGE)" %output))))))))))
 
     (native-inputs
      (modify-inputs (package-native-inputs libpatch)

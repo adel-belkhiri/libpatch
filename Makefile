@@ -52,6 +52,9 @@ GOBJECTS=$(GSOURCES:%.scm=%.go)
 SIMPLE_GTESTS=$(wildcard tests/test-*.scm)
 STRESS_GTESTS=$(wildcard tests/stress/test-*.scm)
 
+# Example tests
+EXAMPLES=examples/test
+
 CPPFLAGS=-I. -Iinclude -iprefix include/libpatch -Iarch/$(ARCH) -include include/.libpatch/def.h
 CFLAGS+=-Wall -Wextra $(GCC_WARNINGS) -fvisibility=hidden
 
@@ -66,14 +69,18 @@ else ifeq ($(CC), clang)
 CFLAGS += -Wno-unknown-warning-option
 endif
 
-
 all: libpatch.so $(GOBJECTS)
 
 static-check:
 	$(QUIET_CCHECK) cppcheck --enable=all $(CPPCHECK_SUPPRESS) --quiet --force $(CPPFLAGS) -I $(GUIX_ENVIRONMENT)/include .
 
-check: all tests/libtest.so
+check: check-scheme check-examples
+
+check-scheme: all tests/libtest.so
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
+
+check-examples: $(EXAMPLES)
+	@for ex in $(EXAMPLES); do echo "Running example $$ex"; ./$$ex > $$ex.log; done
 
 check-stress: all $(GOBJECTS) tests/libtest.so
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(STRESS_GTESTS)
@@ -101,6 +108,9 @@ tests/%.o: tests/%.S
 %.go: %.scm libpatch.so
 	$(QUIET_GUILD) ./pre-inst-env ./tools/compile-scheme $< $@ | awk '$$0 !~ /wrote.+/'
 
+examples/%: examples/%.c libpatch.so
+	$(QUIET_CC) $(CC) -O0 -g -Wl,-rpath=. -L. -I include/ -o $@ $< -lpatch
+
 LCOV=lcov --rc lcov_branch_coverage=1
 
 coverage.info: check
@@ -108,7 +118,7 @@ coverage.info: check
 	              $(LCOV) --remove $@ "*/core/panic.c" "*/include/.libpatch/*" "*/mem/alloc.c" \
 	                      --output $@
 
-coverage-extended: check-stress coverage-summary.txt
+coverage-extended: check check-stress coverage-summary.txt
 
 coverage-html: coverage.info
 	@genhtml --branch-coverage -o $@ $^
@@ -175,4 +185,4 @@ html: doc/libpatch.html
 %.html: %.texi
 	$(QUIET_TEXI) texi2any --html $< --output $@
 
-.PHONY: all check check-stress clean html info install install-cov pdf
+.PHONY: all check check-examples check-scheme check-stress clean html info install install-cov pdf

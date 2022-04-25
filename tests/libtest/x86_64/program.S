@@ -10,6 +10,7 @@
 	.global patch_me_too_small
 	.global patch_me_out_of_bound
 	.type patch_me, %function
+	.type fake_printf, %function
 fake_printf:
 	ret
 	.align 64

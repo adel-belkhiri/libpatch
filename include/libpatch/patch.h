@@ -8,18 +8,19 @@
 #endif
 
 typedef enum patch_err {
-	PATCH_BUG = -1,		/*< Internal use only.	       */
+	PATCH_BUG = -1,		/*< Internal use only.	        */
 	PATCH_OK,
-	PATCH_EINVAL,		/*< Invalid arguments passed.  */
-	PATCH_ENOTSUP,		/*< Operation not supported.   */
-	PATCH_EFINI,		/*< Error while finalization.  */
-	PATCH_EFAIL,		/*< Fail to patch.	       */
-	PATCH_ESYS,		/*< System error.	       */
-	PATCH_ECONF,		/*< Error while configuring.   */
-	PATCH_ENEXIST,		/*< Patch does not exist.      */
-	PATCH_EEXIST,		/*< Patch already exist.       */
-	PATCH_EDISASM,		/*< Disassembler error.	       */
-	PATCH_EDWARF,
+	PATCH_EINVAL,		/*< Invalid arguments passed.   */
+	PATCH_ENOTSUP,		/*< Operation not supported.    */
+	PATCH_EFINI,		/*< Error while finalization.   */
+	PATCH_EFAIL,		/*< Fail to patch.	        */
+	PATCH_ESYS,		/*< System error.	        */
+	PATCH_ECONF,		/*< Error while configuring.    */
+	PATCH_ENEXIST,		/*< Patch does not exist.       */
+	PATCH_EEXIST,		/*< Patch already exist.        */
+	PATCH_EDISASM,		/*< Disassembler error.	        */
+	PATCH_EDWARF,		/*< Dwarf error.                */
+	PATCH_EINIT,		/*< Library is not initialiezd. */
 } patch_err;
 
 typedef struct patch_result {

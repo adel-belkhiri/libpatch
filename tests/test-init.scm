@@ -1,14 +1,12 @@
 (use-modules
  (ice-9 exceptions)
- (libpatch patch))
+ (libpatch patch)
+ ((libpatch ffi) #:prefix ffi:))
 
 (test-begin "Library initialization")
 
-(test-assert "Finalization before initialization"
-  (guard (exn ((patch-exception? exn) #t)
-              (else #f))
-    (fini)
-    #f))
+(test-eq "Finalization before initialization"
+  ffi:PATCH_EINIT (ffi:fini))
 
 (test-assert (init '()))
 

@@ -602,7 +602,7 @@ patch_err patch_fini(void)
 	ret = PATCH_OK;
 
 	if (!initialized) {
-		ret = PATCH_EFINI;
+		ret = PATCH_EINIT;
 		goto not_initialized;
 	}
 

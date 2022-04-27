@@ -28,7 +28,6 @@ guilegodir?=$(libdir)/guile/3.0/site-ccache/libpatch
 guileextdir?=$(libdir)/guile/3.0/extensions
 guilescmdir?=$(datarootdir)/guile/site/3.0/libpatch
 
-
 -include .local.mk
 
 ARCH?=$(shell uname --machine)
@@ -69,7 +68,7 @@ else ifeq ($(CC), clang)
 CFLAGS += -Wno-unknown-warning-option
 endif
 
-all: libpatch.so $(GOBJECTS)
+all: libpatch.so $(GOBJECTS) $(DOCUMENTATION)
 
 static-check:
 	$(QUIET_CCHECK) cppcheck --enable=all $(CPPCHECK_SUPPRESS) --quiet --force $(CPPFLAGS) -I $(GUIX_ENVIRONMENT)/include .

@@ -9,41 +9,8 @@
 #include "core/internal.h"
 #include "mem/alloc.h"
 #include "mem/allocator.h"
+#include "utils/bv.h"
 #include "utils/page.h"
-
-typedef struct bytevector {
-	size_t cnt;
-	size_t capacity;
-	u8 bytes[];
-} bv_t;
-
-struct resolve {
-	size_t at;
-	u8 align;
-};
-
-static bv_t *make_bytevector(size_t N)
-{
-	bv_t *bv     = xmalloc(sizeof(*bv) + N);
-	bv->cnt      = 0;
-	bv->capacity = N;
-
-	return bv;
-}
-
-static bv_t *push_bytevector(bv_t *bv, void *bytes, size_t cnt)
-{
-	if (bv->capacity - bv->cnt < cnt) {
-		bv->capacity = bv->cnt + cnt + 1;
-		bv = xrealloc(bv, sizeof(*bv) + bv->capacity);
-	}
-
-	memcpy(bv->bytes + bv->cnt, bytes, cnt);
-
-	bv->cnt += cnt;
-
-	return bv;
-}
 
 static void push_abs_jump(bv_t **pdisps, bv_t **pilist, bv_t **pdlist, uptr to)
 {

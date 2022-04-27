@@ -1,6 +1,6 @@
 (use-modules
-  (ice-9 popen)
-  (ice-9 textual-ports))
+ (ice-9 popen)
+ (ice-9 textual-ports))
 
 (define-syntax-rule (setenv* (name value) ...)
   (begin
@@ -17,3 +17,11 @@
     (if (eof-object? libasan-path)
         #f
         libasan-path)))
+
+(define (ld-preload-asan)
+  (let ((path (get-libasan-path)))
+    (when path
+      (setenv*
+       ("LD_PRELOAD" path)
+       ("LSAN_OPTIONS" (format #f "suppressions=~a/.lsan-suppress.txt:"
+                               (getcwd)))))))

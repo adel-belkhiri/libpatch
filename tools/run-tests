@@ -22,13 +22,5 @@
                  "yes")))))
 
 (define (main args)
-
-  (let ((path (get-libasan-path)))
-    (when path
-      (setenv*
-       ("LD_PRELOAD" path)
-       ("LSAN_OPTIONS" "suppressions=.lsan-suppress.txt")
-       ;("LSAN_OPTIONS" "detect_leaks=0")
-       )))
-
+  (ld-preload-asan)
   (exit (fold logior 0 (map (cut run-test <>) (cdr args)))))

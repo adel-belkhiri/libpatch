@@ -71,7 +71,7 @@ static void install_probe(void)
 
 		/* Maybe we've failed to find "func"? */
 		if (PATCH_OK != err) {
-			fprintf(stderr, "Failed to queue command: %s+%s\n",
+			fprintf(stderr, "Failed to queue command: %s+%zu\n",
 				op.addr.func_sym, op.addr.insn_offset);
 			exit(EXIT_FAILURE);
 		}
@@ -89,7 +89,7 @@ static void install_probe(void)
 	fprintf(stderr, "Failed to patch function\n");
 	exit(EXIT_FAILURE);
 success:
-
+	return;
 }
 
 static void probe(struct patch_probe_context *ctx)
@@ -98,7 +98,6 @@ static void probe(struct patch_probe_context *ctx)
 	       (int)ctx->gregs[PATCH_X86_64_RDI]);
 }
 
-__attribute__((optimize("O0")))
 static void dummy(void)
 {
 	for (int i=0; i<random(); ++i) {

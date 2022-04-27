@@ -130,10 +130,14 @@ static bool init_membarriers(void)
 	err = membarrier(MEMBARRIER_CMD_QUERY, 0, 0);
 
 	if (err < 0 ) {
+		err_push("membarrier(QUERY): %m");
 		return false;
 	}
 
 	if ((err & requirements) != requirements) {
+		err_push("membarrier(QUERY): Missing requirements:  "
+			 "Got %d expected %d",
+			 err, requirements);
 		return false;
 	}
 
@@ -141,6 +145,7 @@ static bool init_membarriers(void)
 		err = membarrier(commands[i], 0, 0);
 
 		if (err < 0) {
+			err_push("membarrier(%d): %m", commands[i]);
 			return false;
 		}
 	}
@@ -153,7 +158,7 @@ static void fini_membarriers(void)
 	/* Can't unregister membarrier expedited */
 }
 
-#define ensure_membarrier(CMD) \
+#define ensure_membarrier(CMD)				\
 	if (unlikely(membarrier(CMD, 0, 0) < 0))	\
 		panic("membarrier() - %m")
 
@@ -201,11 +206,18 @@ static void on_trap(int sig, siginfo_t *info, void *ucontext)
 static bool init_sigtrap(void)
 {
 	struct sigaction act;
+	int err;
 
 	act.sa_sigaction = on_trap;
 	act.sa_flags     = SA_SIGINFO;
 
-	return 0 == sigaction(trap_sig, &act, NULL);
+	err = sigaction(trap_sig, &act, NULL);
+
+	if (0 != err) {
+		err_push("sigaction(%d): %m", trap_sig);
+	}
+
+	return 0 == err;
 }
 
 static void fini_sigtrap(void)
@@ -360,11 +372,10 @@ patch_err make_patch_arch(const struct patch_tp *tp, struct patch_struct *patch)
 {
 	patch_err ret;
 
-	INIT_ERR(ret);
-
 	if (tp->insns[tp->func_off].size >= CALL_INSN_SIZE) {
 		ret = patch_fit_insn(tp, patch);
 	} else {
+		err_push("All patching algorithms failed");
 		ret = PATCH_EFAIL;
 	}
 
@@ -374,11 +385,12 @@ patch_err make_patch_arch(const struct patch_tp *tp, struct patch_struct *patch)
 			patch->trampoline_region       = generic_trampoline;
 			patch->trampoline_entry_offset = 0;
 		} else {
+			err_push("No reachable trampoline");
 			ret = PATCH_EFAIL;
 		}
 	}
 
-	RETURN_ERR(ret);
+	return ret;
 }
 
 int drop_patch_arch( struct patch_struct *patch)

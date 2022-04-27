@@ -10,6 +10,17 @@
 #define WITH_CONTEXT(ARGS...) WITH_CONTEXT_PRIMITIVE(MAKE_ID(with_context), ARGS)
 
 /*
+ * MLL = Macro logic language.
+ *
+ * None recursive of logic operator, because well it does not work properly.
+ */
+#define MLL_TRUE(X, Y)       X
+#define MLL_FALSE(X, Y)      Y
+#define MLL_NOT(B, ...)      B(FALSE, TRUE)
+#define MLL_OR(B1, B2, ...)  B1(1, B2(1, 0))
+#define MLL_AND(B1, B2, ...) B1(B2(1, 0), 0)
+
+/*
  * The linker can goes haywaire with alignement of structure placed in ELF
  * section.  This is a huge problem for iterator on such section.  Forcing
  * alignement of 8 bytes for structures on 64-bit architectures seems to solve

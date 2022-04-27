@@ -23,13 +23,18 @@
     (guard
         (exn
          ((patch-exception? exn)
-          (= cookie (car (vector-ref (exception-irritants exn) 0))))
-         (else #f))
+          (let ((result (vector-ref (exception-irritants exn) 0)))
+            (display (caddr result))
+            (= cookie (car result))))
+         (else (raise-exception exn)))
       (commit)
       #f)))
 
 (define (good-commit? queue-command)
-  (guard (exn (else #f))
+  (guard (exn ((patch-exception? exn)
+               (display (caddr (vector-ref (exception-irritants exn) 0)))
+               #f)
+          (else (raise-exception exn)))
     (begin
       (queue-command)
       (commit)

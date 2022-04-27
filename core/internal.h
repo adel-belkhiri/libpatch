@@ -2,6 +2,7 @@
 #define LIBPATCH_CORE_INTERNAL_H
 
 #include "core/const.h"
+#include "core/err.h"
 #include "core/disasm.h"
 #include "core/dwarf.h"
 #include "core/olx.h"
@@ -12,14 +13,28 @@
 /* Architecture dependant stuff. */
 #include "internal-arch.h"
 
-#ifdef DEBUG
-#  define INIT_ERR(var) ({ var = PATCH_BUG; })
-#  define RETURN_ERR_PRIMITIVE(var, val) ({ typeof(val) var = val; assert(var >= PATCH_OK); return var; })
-#  define RETURN_ERR(val) RETURN_ERR_PRIMITIVE(MAKE_ID(check_err_), val)
-#else
-#  define INIT_ERR(var) do { } while (0)
-#  define RETURN_ERR(val) do { return val; } while(0)
-#endif
+#define INIT_ERR(var, ...)						\
+	({								\
+		var = PATCH_BUG;					\
+		err_push(__VA_ARGS__);					\
+	})
+
+#define RESET_ERR(var, ...)			\
+	({					\
+		var = PATCH_BUG;		\
+		err_reset();			\
+		err_push(__VA_ARGS__);		\
+	})
+
+#define RETURN_ERR_PRIMITIVE(var, val)		\
+	({					\
+		typeof(val) var = val;		\
+		assert(var >= PATCH_OK);	\
+		last_err = var;			\
+		return var;			\
+	})
+#define RETURN_ERR(val) RETURN_ERR_PRIMITIVE(MAKE_ID(check_err_), val)
+
 
 struct patch_tp {
 	void           *user_data; /*< User data passed to context.              */

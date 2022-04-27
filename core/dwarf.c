@@ -17,6 +17,8 @@ static Dwfl_Callbacks callbacks = {
 		.find_debuginfo = dwfl_standard_find_debuginfo
 };
 
+#define DWLF_ERR dwfl_errmsg(0)
+
 static void drop_callbacks(void)
 {
 	for (size_t i=0; i<buf_cnt(callbacks.debuginfo_path) - 1; ++i) {
@@ -29,6 +31,9 @@ static void drop_callbacks(void)
 patch_err init_dwarf(char **dpaths)
 {
 	patch_err err;
+	pid_t pid;
+
+	INIT_ERR(err, "init_dwarf()");
 
 	callbacks.debuginfo_path = dpaths;
 
@@ -40,6 +45,7 @@ patch_err init_dwarf(char **dpaths)
 	handle = dwfl_begin(&callbacks);
 
 	if (NULL == handle) {
+		err_push("dwfl_begin(): %s", DWLF_ERR);
 		goto fail_begin;
 	}
 
@@ -48,6 +54,8 @@ patch_err init_dwarf(char **dpaths)
 	pid = getpid();
 
 	if (0 != dwfl_linux_proc_report(handle, pid)) {
+		err_push("dwfl_linux_proc_report(pid=%d): %s",
+			 pid, DWLF_ERR);
 		goto fail_report;
 	}
 
@@ -129,6 +137,10 @@ patch_err dwarf_addr_info(uptr addr, uptr *faddr, size_t *size, const char **fsy
 		*faddr = info.faddr;
 		*size  = info.fsize;
 		*fsym  = info.sym;
+	} else {
+		err_push("dwarf_addr_info(%zu): %s", addr, DWLF_ERR);
+		err_push("Could not resolve address");
+		err = PATCH_EDWARF;
 	}
 
 	return err;
@@ -149,6 +161,11 @@ static int find_sym_info(Dwfl_Module *mod, void **nil,
 	match = arg;
 	cnt   = dwfl_module_getsymtab(mod);
 
+	if (cnt < 0) {
+		err_push("find_sym_info(modname=%s): %s", modname);
+		goto next;
+	}
+
 	for (int i=0; i<cnt; ++i) {
 
 		const char *name;
@@ -162,7 +179,7 @@ static int find_sym_info(Dwfl_Module *mod, void **nil,
 			return DWARF_CB_ABORT;
 		}
 	}
-
+next:
 	return DWARF_CB_OK;
 
 }
@@ -175,14 +192,15 @@ patch_err dwarf_sym_info(const char *sym, uptr *faddr, size_t *size)
 		.sym = sym
 	};
 
-	err = PATCH_EDWARF;
-
 	if (dwfl_getmodules(handle, find_sym_info, &info, 0) > 0) {
 		err    = PATCH_OK;
 		*faddr = info.faddr;
 		*size  = info.fsize;
+	} else {
+		err_push("dwarf_sym_info(%s): %s", sym, DWLF_ERR);
+		err_push("Could not resolve symbol");
+		err = PATCH_EDWARF;
 	}
-
 
 	return err;
 }

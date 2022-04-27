@@ -19,7 +19,8 @@
 
 (define-syntax-rule (test-patch-error label exp exp* ...)
   (test-assert label
-    (guard (exn ((patch-exception? exn) #t)
+    (guard (exn ((patch-exception? exn)
+                 (display (exception-message exn)) #t)
                 (else (raise-exception exn)))
       exp exp* ...
       #f)))

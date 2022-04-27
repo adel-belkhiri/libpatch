@@ -82,7 +82,7 @@ static patch_err make_patch(struct patch_tp *tp)
 	patch_err ret;
 	struct patch_struct patch = { 0 };
 
-	INIT_ERR(ret);
+	INIT_ERR(ret, "make_patch");
 
 	INIT_LIST_HEAD(&patch.node);
 
@@ -98,12 +98,19 @@ static patch_err make_patch(struct patch_tp *tp)
 	}
 
 	if (patch.orig_insns_count == 0) {
+		err_push("No instruction can be patched");
 		goto cant_patch;
 	}
 
 	for (size_t i=0; i<patch.orig_insns_count; ++i) {
-		if (search_patch(patch.orig_insns[i].address)) {
+
+		uptr addr;
+
+		addr = patch.orig_insns[i].address;
+
+		if (search_patch(addr)) {
 			ret = PATCH_EEXIST;
+			err_push("Already a patch at %p", addr);
 			drop_patch_immediate(&patch);
 			goto patch_overlap;
 		}
@@ -115,8 +122,12 @@ static patch_err make_patch(struct patch_tp *tp)
 		region_total_size += patch.orig_insns[0].size;
 	}
 
+	/* FIXME: Does not work on W^X system. */
 	if (make_region_rwx(patch.orig_insns[0].address, region_total_size)) {
 		ret = PATCH_ESYS;
+		err_push("make_regionx_rwx(%p, %zu)",
+			 patch.orig_insns[0].address,
+			 region_total_size);
 		drop_patch_immediate(&patch);
 		goto bad_mem_protection;
 	}
@@ -238,7 +249,8 @@ patch_err patch_queue(u64 flags, patch_op *op)
 	size_t insns_cnt;
 	size_t func_insn_offset;
 
-	INIT_ERR(ret);
+	RESET_ERR(ret, "patch_queue(%" PRIu64 ", op.type=%u)",
+		  flags, op->type);
 
 	switch (op->type) {
 	case PATCH_OP_INSTALL:
@@ -248,6 +260,7 @@ patch_err patch_queue(u64 flags, patch_op *op)
 		Q   = &to_unpatch;
 		break;
 	default:
+		err_push("Invalid operation type");
 		ret = PATCH_EINVAL;
 		goto bad_op_type;
 	}
@@ -293,6 +306,8 @@ patch_err patch_cancel(u64 cookie)
 	patch_err ret;
 	struct pending_op *old;
 
+	RESET_ERR(ret, "patch_cancel(%" PRIu64 ")", cookie);
+
 	old = del_from_list(cookie, cookie, to_patch);
 
 	if (old) {
@@ -305,6 +320,7 @@ patch_err patch_cancel(u64 cookie)
 		goto found;
 	}
 
+	err_push("Invalid cookie" );
 	ret = PATCH_EINVAL;
 
 	goto nope;
@@ -373,8 +389,12 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 						   size);		\
 			}						\
 			result = &results[count++];			\
-			result->cookie = (COOKIE);			\
-			result->reason = err;				\
+			result->cookie  = (COOKIE);			\
+			result->error   = err;				\
+			result->details =				\
+				strdup(flush_err(err_map_str(err)));	\
+									\
+			err_reset();					\
 		}							\
 	} while(0)
 
@@ -383,7 +403,7 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	size_t size;
 	size_t count;
 
-	INIT_ERR(ret);
+	err_reset();
 
 	count   = 0;
 	size    = 1;
@@ -407,11 +427,13 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	 */
 	unpatch_begin_arch();
 	for_each(U, to_unpatch) {
+
 		struct patch_struct *patch;
 
 		patch = search_patch(U->tp.addr);
 
 		if (!patch){
+			err_push("No patch at %p", U->tp.addr);
 			push_result(U->cookie, PATCH_ENEXIST);
 			U->err = true;
 		} else {
@@ -496,9 +518,17 @@ no_op:
 __public
 patch_err patch_drop_results(patch_result *results)
 {
+	patch_err ret;
+
+	/* Force cleaning error. */
+	err_reset();
+
+	ret = PATCH_OK;
+
+	free(results->details);
 	xfree(results);
 
-	return PATCH_OK;
+	RETURN_ERR(ret);
 }
 
 static bool initialized = false;
@@ -510,7 +540,10 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 	size_t hash_size;
 	char **debug_paths;
 
-	INIT_ERR(ret);
+	/* Early init of error. */
+	init_err();
+
+	RESET_ERR(ret, "patch_init(opts_cnt=%zu)", opts_cnt);
 
 	hash_size = 4096;
 	buf_new(debug_paths);
@@ -597,14 +630,14 @@ patch_err patch_fini(void)
 	patch_result *results;
 	size_t results_count;
 
-	INIT_ERR(ret);
-
-	ret = PATCH_OK;
-
 	if (!initialized) {
 		ret = PATCH_EINIT;
 		goto not_initialized;
 	}
+
+	RESET_ERR(ret, "patch_fini()");
+
+	ret = PATCH_OK;
 
 	clear_list(to_patch, drop_pending_op);
 	clear_list(to_unpatch, drop_pending_op);
@@ -614,6 +647,7 @@ patch_err patch_fini(void)
 	}
 
 	if (PATCH_OK != patch_commit(&results, &results_count)) {
+		err_push("Error while commiting");
 		ret = PATCH_EFINI;
 	}
 
@@ -628,8 +662,15 @@ patch_err patch_fini(void)
 
 	initialized = false;
 
+	fini_err();
 not_initialized:
 	RETURN_ERR(ret);
+}
+
+__public
+const char *patch_error_string(void)
+{
+	return flush_err(err_map_str(last_err));
 }
 
 __public
@@ -637,7 +678,7 @@ patch_err patch_configure(const patch_opt *opt)
 {
 	patch_err ret;
 
-	INIT_ERR(ret);
+	RESET_ERR(ret, "patch_configure(%d)", opt->what);
 
 	ret = PATCH_OK;
 
@@ -647,6 +688,7 @@ patch_err patch_configure(const patch_opt *opt)
 		break;
 	default:
 		ret = PATCH_ECONF;
+		err_push("Invalid configuration type");
 		break;
 	}
 

@@ -30,6 +30,19 @@ static void probe(struct patch_probe_context *ctx);
 static void dummy(void);
 extern void func(int x);
 
+#define die()						\
+	({						\
+		fputs(patch_error_string(), stderr);	\
+		exit(EXIT_FAILURE);			\
+	})
+
+#define ensure_patch(FN, ARGS...)		\
+	({					\
+		if (PATCH_OK != FN(ARGS)) {	\
+			die();			\
+		}				\
+	})
+
 static void install_probe(void)
 {
 	size_t gsize;
@@ -43,7 +56,7 @@ static void install_probe(void)
 	/*
 	 * Configure nothing.
 	 */
-	patch_init(NULL, 0);
+	ensure_patch(patch_init, NULL, 0);
 
 	patch_generic_trampoline_size(&gsize);
 
@@ -67,23 +80,23 @@ static void install_probe(void)
 
 		op.addr.insn_offset = i;
 
-		err = patch_queue(flags, &op);
-
-		/* Maybe we've failed to find "func"? */
-		if (PATCH_OK != err) {
-			fprintf(stderr, "Failed to queue command: %s+%zu\n",
-				op.addr.func_sym, op.addr.insn_offset);
-			exit(EXIT_FAILURE);
-		}
+		ensure_patch(patch_queue, flags, &op);
 
 		err = patch_commit(&results, &results_count);
 
-		patch_drop_results(results);
-
 		/* Did we successfully patch this instruction? */
 		if (PATCH_OK == err) {
+			patch_drop_results(results);
 			goto success;
 		}
+
+		for (size_t k=0; k<results_count; ++k) {
+			printf("Failed to patch at <func>+%zu: %s",
+			       i, results[k].details);
+			fflush(NULL);
+		}
+
+		patch_drop_results(results);
 	}
 
 	fprintf(stderr, "Failed to patch function\n");
@@ -125,7 +138,7 @@ int main(void)
 
 	func(x);
 
-	patch_fini();
+	ensure_patch(patch_fini);
 
 	func(x);
 

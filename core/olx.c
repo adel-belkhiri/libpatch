@@ -23,8 +23,19 @@ static void drop_local_olx(void *olx)
 
 patch_err init_olx(void)
 {
-	return (0 == pthread_key_create(&olx_key, drop_local_olx) ?
-		PATCH_OK : PATCH_ESYS);
+	patch_err ret;
+	int err;
+
+	err = pthread_key_create(&olx_key, drop_local_olx);
+
+	if (0 == err) {
+		ret = PATCH_OK;
+	} else {
+		err_push("init_olx(): %s", strerror(err));
+		ret = PATCH_ESYS;
+	}
+
+	return ret;
 }
 
 void fini_olx(void)

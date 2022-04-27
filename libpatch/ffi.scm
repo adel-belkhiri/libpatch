@@ -27,7 +27,8 @@
     (queue                   (int "patch_queue" uint64 '*))
     (cancel                  (int "patch_cancel" uint64))
     (commit                  (int "patch_commit" '* '*))
-    (drop-results            (int "patch_drop_results" '*)))
+    (drop-results            (int "patch_drop_results" '*))
+    (error-string            ('*  "patch_error_string")))
 
   (load-and-link-interface <patch-public-api>
                            "libpatch"
@@ -90,7 +91,7 @@
 (define-public <patch-struct/operation>
   (list unsigned-int <patch-struct/addr> <patch-type/probe> '* uint64))
 
-(define-public <patch-struct/result> (list uint64 int))
+(define-public <patch-struct/result> (list uint64 int '*))
 
 (define-public <patch-struct/opt>
   (list unsigned-int uint64))

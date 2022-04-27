@@ -8,6 +8,7 @@
   #:use-module ((libpatch ffi) #:prefix ffi:)
   #:use-module (libpatch module)
   #:export (configure
+            last-error-string
             init
             fini
             trampoline-size/generic
@@ -26,25 +27,25 @@
   (raise-exception
    (make-exception
     (make-exception-with-irritants trampoline)
-    (make-patch-exception "Bad trampoline"))))
+    (make-patch-exception (last-error-string)))))
 
 (define-public (&bad-cookie! cookie)
   (raise-exception
    (make-exception
     (make-exception-with-irritants cookie)
-    (make-patch-exception "Bad cookie"))))
+    (make-patch-exception (last-error-string)))))
 
 (define-public (&bad-op! . args)
   (raise-exception
    (make-exception
     (make-exception-with-irritants args)
-    (make-patch-exception "Error while queuing operation"))))
+    (make-patch-exception (last-error-string)))))
 
 (define-public (&bad-commit! results)
   (raise-exception
    (make-exception
     (make-exception-with-irritants results)
-    (make-patch-exception "Error while commiting patch"))))
+    (make-patch-exception (last-error-string)))))
 
 (define (wrap-ff ff)
   (lambda args
@@ -54,9 +55,7 @@
           (raise-exception
            (make-exception
             (make-exception-with-irritants err)
-            (make-patch-exception
-             (format #f "Error while calling: ~a"
-                     (or (procedure-name ff) "<unknown>")))))))))
+            (make-patch-exception (last-error-string))))))))
 
 (define init% (wrap-ff ffi:init))
 (define fini  (wrap-ff ffi:fini))
@@ -127,6 +126,11 @@
 (define (cancel cookie)
   (cancel% cookie))
 
+(define (parse-result result)
+  (match (parse-c-struct result ffi:<patch-struct/result>)
+    ((cookie err err-str)
+     (list cookie err (pointer->string err-str)))))
+
 (define (commit)
   (let ([presults (make-c-struct (list '*) (list %null-pointer))]
         [pcount (make-c-struct (list size_t) (list 0))])
@@ -142,7 +146,7 @@
                         [k 0])
                  (if (< k count)
                      (begin
-                       (vector-set! vec k (parse-c-struct ptr ffi:<patch-struct/result>))
+                       (vector-set! vec k (parse-result ptr))
                        (lp vec
                            (make-pointer (+ (sizeof ffi:<patch-struct/result>)
                                             (pointer-address ptr)))
@@ -155,3 +159,6 @@
   (configure%
    (make-c-struct ffi:<patch-struct/opt>
                   (ffi:make-opt what value))))
+
+(define (last-error-string)
+  (pointer->string (ffi:error-string)))

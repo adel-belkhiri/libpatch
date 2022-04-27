@@ -1,9 +1,7 @@
 ((nil
-  . ((eval . (defvar geiser-guile-init-file ".geiser"))))
- (c-mode
-  .
-  ((projectile-project-compilation-cmd . "./tools/compile")
-   (projectile-project-test-cmd . "./tools/run-all-tests")))
+  . ((eval . (defvar geiser-guile-init-file ".geiser"))
+     (projectile-project-compilation-cmd . "./tools/compile")
+     (projectile-project-test-cmd . "./tools/run-all-tests")))))
  (scheme-mode
   .
   ((indent-tabs-mode . nil)

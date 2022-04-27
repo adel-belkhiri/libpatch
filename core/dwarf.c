@@ -103,8 +103,10 @@ static int find_addr_info(Dwfl_Module *mod, void **nil,
 				     NULL, NULL, NULL);
 	if (found) {
 
+		/* WARNING: match->sym alias match->addr! */
 		match->faddr = match->addr - offset;
 		match->fsize = sym.st_size;
+		match->sym   = found;
 
 		return DWARF_CB_ABORT;
 	}
@@ -113,7 +115,7 @@ static int find_addr_info(Dwfl_Module *mod, void **nil,
 
 }
 
-patch_err dwarf_addr_info(uptr addr, uptr *faddr, size_t *size)
+patch_err dwarf_addr_info(uptr addr, uptr *faddr, size_t *size, const char **fsym)
 {
 	patch_err err;
 	struct match_info info = {
@@ -126,6 +128,7 @@ patch_err dwarf_addr_info(uptr addr, uptr *faddr, size_t *size)
 		err    = PATCH_OK;
 		*faddr = info.faddr;
 		*size  = info.fsize;
+		*fsym  = info.sym;
 	}
 
 	return err;

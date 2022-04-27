@@ -77,8 +77,9 @@ patch_err disasm_at(uptr addr, size_t *insn_offset,
 	size_t fsize;
 	size_t cnt;
 	cs_insn *tmp;
+	const char *fsym;
 
-	ret = dwarf_addr_info(addr, &faddr, &fsize);
+	ret = dwarf_addr_info(addr, &faddr, &fsize, &fsym);
 
 	if (PATCH_OK != ret) {
 		goto out;

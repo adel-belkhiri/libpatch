@@ -17,11 +17,24 @@ static Dwfl_Callbacks callbacks = {
 		.find_debuginfo = dwfl_standard_find_debuginfo
 };
 
+static void drop_callbacks(void)
+{
+	for (size_t i=0; i<buf_cnt(callbacks.debuginfo_path) - 1; ++i) {
+		free(callbacks.debuginfo_path[i]);
+	}
+
+	buf_del(callbacks.debuginfo_path);
+}
+
 patch_err init_dwarf(char **dpaths)
 {
 	patch_err err;
 
 	callbacks.debuginfo_path = dpaths;
+
+	for (size_t i=0; i<buf_cnt(dpaths) - 1; ++i) {
+		dpaths[i] = strdup(dpaths[i]);
+	}
 
 	err    = PATCH_EDWARF;
 	handle = dwfl_begin(&callbacks);
@@ -32,21 +45,31 @@ patch_err init_dwarf(char **dpaths)
 
 	dwfl_report_begin(handle);
 
-	if (0 == dwfl_linux_proc_report(handle, getpid())) {
-		err = PATCH_OK;
+	pid = getpid();
+
+	if (0 != dwfl_linux_proc_report(handle, pid)) {
+		goto fail_report;
 	}
 
 	/* FIXME:  What does this return? */
 	dwfl_report_end(handle, NULL, NULL);
 
+	err = PATCH_OK;
+
+	goto out;
+
+fail_report:
+	dwfl_end(handle);
 fail_begin:
+	drop_callbacks();
+out:
 	return err;
 }
 
 patch_err fini_dwarf(void)
 {
 	dwfl_end(handle);
-	buf_del(callbacks.debuginfo_path);
+	drop_callbacks();
 
 	handle = NULL;
 

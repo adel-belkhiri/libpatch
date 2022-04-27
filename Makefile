@@ -74,13 +74,8 @@ all: libpatch.so $(GOBJECTS)
 static-check:
 	$(QUIET_CCHECK) cppcheck --enable=all $(CPPCHECK_SUPPRESS) --quiet --force $(CPPFLAGS) -I $(GUIX_ENVIRONMENT)/include .
 
-check: check-scheme check-examples
-
-check-scheme: all tests/libtest.so
+check: all tests/libtest.so $(EXAMPLES)
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
-
-check-examples: $(EXAMPLES)
-	@for ex in $(EXAMPLES); do echo "Running example $$ex"; ./$$ex > $$ex.log; done
 
 check-stress: all $(GOBJECTS) tests/libtest.so
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(STRESS_GTESTS)
@@ -109,7 +104,7 @@ tests/%.o: tests/%.S
 	$(QUIET_GUILD) ./pre-inst-env ./tools/compile-scheme $< $@ | awk '$$0 !~ /wrote.+/'
 
 examples/%: examples/%.c libpatch.so
-	$(QUIET_CC) $(CC) -O0 -g -Wl,-rpath=. -L. -I include/ -o $@ $< -lpatch
+	$(QUIET_CC) $(CC) -O0 -g -Wl,-rpath=$(shell pwd) -L. -I include/ -o $@ $< -lpatch
 
 LCOV=lcov --rc lcov_branch_coverage=1
 
@@ -130,6 +125,7 @@ clean:
 	$(RM) -r coverage-html
 	$(RM) coverage-summary.txt
 	$(RM) -r doc/libpatch.html
+	find examples -type f -not -iname "*.c" -and -not -name ".gitignore" -delete
 	find . -iname "*.aux" -delete
 	find . -iname "*.cp" -delete
 	find . -iname "*.cps" -delete
@@ -185,4 +181,4 @@ html: doc/libpatch.html
 %.html: %.texi
 	$(QUIET_TEXI) texi2any --html $< --output $@
 
-.PHONY: all check check-examples check-scheme check-stress clean html info install install-cov pdf
+.PHONY: all check check-stress clean html info install install-cov pdf

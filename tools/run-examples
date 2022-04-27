@@ -1,0 +1,21 @@
+#!/usr/bin/env -S guile --no-auto-compile -e main -s
+-*-Scheme-*-
+!#
+
+(include "common.scm")
+
+(use-modules
+ (srfi srfi-1)
+ (srfi srfi-26))
+
+(define (run-example name)
+  (format (current-output-port)
+          "Running example ~a\n" name)
+  (success-value
+   (system
+    (format #f "~a > ~a 2>&1" name
+            (string-append name ".log")))))
+
+(define (main args)
+  (ld-preload-asan)
+  (exit (fold logior 0 (map (cut run-example <>) (cdr args)))))

@@ -10,6 +10,8 @@
   #:use-module (gnu packages guile)
   #:use-module (gnu packages package-management)
   #:use-module (gnu packages pkg-config)
+  #:use-module (gnu packages tex)
+  #:use-module (gnu packages texinfo)
   #:use-module (guix build utils)
   #:use-module (guix build-system gnu)
   #:use-module (guix git-download)
@@ -56,7 +58,10 @@
       coreutils
       gcc-toolchain-11
       guile-3.0
-      pkg-config))
+      pkg-config
+      texinfo
+      texi2html
+      texlive))
     (native-search-paths
      (list (search-path-specification
             (variable "GUILE_EXTENSIONS_PATH")

@@ -52,7 +52,7 @@ SIMPLE_GTESTS=$(wildcard tests/test-*.scm)
 STRESS_GTESTS=$(wildcard tests/stress/test-*.scm)
 
 # Example tests
-EXAMPLES=examples/test
+EXAMPLES=$(patsubst %.c,%,$(wildcard examples/*.c))
 
 CPPFLAGS=-I. -Iinclude -iprefix include/libpatch -Iarch/$(ARCH) -include include/.libpatch/def.h
 CFLAGS+=-Wall -Wextra $(GCC_WARNINGS) -fvisibility=hidden

@@ -171,13 +171,13 @@ info: doc/libpatch.info
 pdf:  doc/libpatch.pdf
 html: doc/libpatch.html
 
-%.pdf: %.texi
-	$(QUIET_TEXI) texi2pdf --build=clean $< --output $@
+%.pdf: %.texi $(wildcard doc/*.texi)
+	$(QUIET_TEXI) texi2pdf --build=clean --output $@ $<
 
-%.info: %.texi
-	$(QUIET_TEXI) texi2any --info $< --output $@
+%.info: %.texi $(wildcard doc/*.texi)
+	$(QUIET_TEXI) texi2any --info --output $@ $<
 
-%.html: %.texi
-	$(QUIET_TEXI) texi2any --html $< --output $@
+%.html: %.texi $(wildcard doc/*.texi)
+	texi2any --html --output $@ --css-ref=https://dthompson.us/css/dthompson.css --css-include=doc/manual.css $<
 
 .PHONY: all check check-stress clean html info install install-cov pdf

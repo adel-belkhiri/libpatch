@@ -59,6 +59,7 @@ typedef struct patch_opt {
 		float	    f32;
 		double	    f64;
 		void	   *ptr;
+		void       *hook;
 		const char *str;
 	};
 } patch_opt;

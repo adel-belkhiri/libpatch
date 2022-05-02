@@ -14,7 +14,7 @@
             "--test-name" name
             "--log-file" (string-append name ".log")
             "--trs-file" (string-append name ".trs")
-            "--brief=yes"
+            "--brief=no"
             (string-append
              "--color-tests="
              (if (getenv "NOCOLOR")

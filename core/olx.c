@@ -9,6 +9,7 @@
 #include <pthread.h>
 
 #include "core/internal.h"
+#include "mem/page-allocator.h"
 
 static pthread_key_t olx_key;
 
@@ -16,9 +17,19 @@ static struct allocator olx_allocator = {
 	.default_prot =	PROT_READ | PROT_WRITE
 };
 
-static void drop_local_olx(void *olx)
+static void drop_tls_olx(void *olx_raw)
 {
-	munmap(olx, system_page_size);
+	struct olx_tls_buffers *olx;
+
+	olx = olx_raw;
+
+	munmap(olx->write_buf, system_page_size);
+
+	if (olx->write_buf != olx->execute_buf) {
+		munmap(olx->execute_buf, system_page_size);
+	}
+
+	xfree(olx);
 }
 
 patch_err init_olx(void)
@@ -26,7 +37,7 @@ patch_err init_olx(void)
 	patch_err ret;
 	int err;
 
-	err = pthread_key_create(&olx_key, drop_local_olx);
+	err = pthread_key_create(&olx_key, drop_tls_olx);
 
 	if (0 == err) {
 		ret = PATCH_OK;
@@ -44,16 +55,23 @@ void fini_olx(void)
 	allocator_drop_all(&olx_allocator);
 }
 
-void *get_tls_olx(void)
+struct olx_tls_buffers *get_tls_olx(void)
 {
-	void *olx;
+	struct olx_tls_buffers *olx;
 
 	olx = pthread_getspecific(olx_key);
 
 	if (unlikely(!olx)) {
-		/* FIXME: W^X */
-		olx = mmap(NULL, system_page_size, PROT_READ | PROT_WRITE | PROT_EXEC,
-			   MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
+
+		/* TODO: Embed structure in page. */
+		olx = xmalloc(sizeof(*olx));
+
+		olx->write_buf = alloc_page(ALLOC_PAGE_WXORX, 1, 0,
+					    &olx->execute_buf);
+
+		assert(MAP_FAILED != olx->write_buf);
+		assert(MAP_FAILED != olx->execute_buf);
+
 		pthread_setspecific(olx_key, olx);
 	}
 

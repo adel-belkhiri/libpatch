@@ -9,11 +9,16 @@ struct olx_entry {
 	u64    *ref_cnt;
 };
 
+struct olx_tls_buffers {
+	void *write_buf;
+	void *execute_buf;
+};
+
 extern patch_err init_olx(void);
 extern void fini_olx(void);
 extern void init_olx_entry(struct olx_entry *entry, size_t size);
 extern void fini_olx_entry(struct olx_entry *entry);
 extern void copy_olx_entry(struct olx_entry *entry, struct olx_entry *copy);
-extern void *get_tls_olx(void);
+extern struct olx_tls_buffers *get_tls_olx(void);
 
 #endif

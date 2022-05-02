@@ -726,7 +726,7 @@ uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx)
 	struct patch_struct_mini *p;
 	uptr ret;
 	patch_probe probe;
-	void *local_olx;
+	struct olx_tls_buffers *local_olx;
 
 	ret       = 0;
 	probe     = NULL;
@@ -742,9 +742,9 @@ uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx)
 
 	probe          = p->probe;
 	ctx->user_data = p->user_data;
-	ret            = cast(uptr, local_olx);
+	ret            = cast(uptr, local_olx->execute_buf);
 
-	memcpy(local_olx, cast(void*, p->olx_entry.begin), p->olx_entry.size);
+	memcpy(local_olx->write_buf, cast(void*, p->olx_entry.begin), p->olx_entry.size);
 
 got_unpatched:
 	rcu_read_unlock_bp();

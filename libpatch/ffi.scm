@@ -26,8 +26,6 @@
     (init                    (int "patch_init" '* size_t))
     (fini                    (int "patch_fini"))
     (configure               (int "patch_configure" '*))
-    (trampoline-size/generic (int "patch_generic_trampoline_size" '*))
-    (add-trampoline/generic  (int "patch_add_generic_trampoline" uintptr_t))
     (queue                   (int "patch_queue" uint64 '*))
     (cancel                  (int "patch_cancel" uint64))
     (commit                  (int "patch_commit" '* '*))

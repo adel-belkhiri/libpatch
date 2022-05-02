@@ -126,8 +126,6 @@ extern struct patch_struct *find_patch(uptr at, struct cds_hlist_head *map);
 extern patch_err patch_init_arch(const patch_opt *opts, size_t opts_cnt);
 extern void patch_fini_arch(void);
 
-extern void add_generic_trampoline_arch(uptr at);
-
 extern void patch_begin_arch(void);
 extern void patch_arch(struct patch_struct *patch);
 extern void patch_end_arch(void);

@@ -146,40 +146,6 @@ extern const char *patch_error_string(void);
 extern patch_err patch_fini(void);
 
 /**
- * patch_generic_trampoline_size() - Get generic trampoline size.
- *
- * @size: Filled with the size of generic trampoline on this architecture.
- *
- * Return:
- *
- * %PATH_OK if @size was written to.
- *
- * %PATCH_ENOTSUP if generic trampoline is not supported on the current
- * architecture.
- */
-extern patch_err patch_generic_trampoline_size(size_t *size);
-
-/**
- * patch_add_generic_trampoline() - Add region of memory to the pool of generic
- * trampoline.
- *
- * @at: Begining of the region of memory.
- *
- * NOTE: The region of memory added must be of greater or equal to
- * patch_generic_trampoline_size().  Also, you must assume that the region of
- * memory where the trampoline is will be made writable and executable.	 This is
- * at your own security risk!
- *
- * Return:
- *
- * %PATCH_OK if operation succeeded.
- *
- * %PATCH_ENOTSUP if generic trampoline is not supported on the current
- * architecture.
- */
-extern patch_err patch_add_generic_trampoline(uintptr_t at);
-
-/**
  * patch_queue() - Queue operation.
  *
  * @flags:  Modify the behavior of the operation.  See PATCH_Q* constants.

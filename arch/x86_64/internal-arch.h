@@ -39,6 +39,4 @@ extern void drop_all_olx_buffers(void);
 
 #endif	/* ! __ASSEMBLER__ */
 
-#define GENERIC_TRAMPOLINE_SIZE_ARCH 14
-
 #endif

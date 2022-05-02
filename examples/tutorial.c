@@ -27,7 +27,6 @@
 #include <libpatch/patch.h>
 
 static void probe(struct patch_probe_context *ctx);
-static void dummy(void);
 extern void func(int x);
 
 #define die()						\
@@ -59,15 +58,6 @@ static void install_probe(void)
 	 */
 	ensure_patch(patch_init, NULL, 0);
 
-	/*
-	 * We hope that 'dummy()' is of the good size.
-	 * Normally, we would check the returned value of
-	 * 'patch_generic_trampoline_size()' to see if its
-	 * supported on the current architecture.  We would
-	 * then try to find 'gsize' space for it.
-	 */
-	patch_add_generic_trampoline((uintptr_t)&dummy);
-
 	ensure_patch(patch_queue, PATCH_FENTRY, &op);
 
 	patch_commit(&results, &results_count);
@@ -88,16 +78,6 @@ static void probe(struct patch_probe_context *ctx)
 	       (int)ctx->gregs[PATCH_X86_64_RDI]);
 
 	exit_value ^= EXIT_FAILURE;
-}
-
-static void dummy(void)
-{
-	for (int i=0; i<random(); ++i) {
-		printf("I am useless!\n");
-	}
-
-	/* This should never be called. */
-	exit(EXIT_FAILURE);
 }
 
 void func(int x)

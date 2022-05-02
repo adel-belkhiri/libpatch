@@ -59,8 +59,6 @@
      (> (atomic-box-ref hit-cnt)
         (atomic-box-ref patch-hit-cnt)))))
 
-(add-generic-trampoline!)
-
 (test-begin "Stress OLX")
 
 (test-assert (run-test))

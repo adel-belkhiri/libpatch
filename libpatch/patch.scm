@@ -15,8 +15,6 @@
             last-error-string
             init
             fini
-            trampoline-size/generic
-            add-trampoline/generic
             queue
             cancel
             commit
@@ -64,7 +62,6 @@
 (define init% (wrap-ff ffi:init))
 (define fini  (wrap-ff ffi:fini))
 (define configure% (wrap-ff ffi:configure))
-(define add-trampoline/generic% (wrap-ff ffi:add-trampoline/generic))
 (define queue% (wrap-ff ffi:queue))
 (define cancel% (wrap-ff ffi:cancel))
 
@@ -91,24 +88,6 @@
   (init% (make-c-struct/list ffi:<patch-struct/opt>
                              (alist->options alist))
          (length alist)))
-
-(define trampoline-size/generic
-  (let ((size #f))
-    (lambda ()
-      (unless size
-        (set! size
-              (let ((size (make-c-struct (list size_t) (list 0))))
-                (if (= ffi:PATCH_OK (ffi:trampoline-size/generic size))
-                    (car (parse-c-struct size (list size_t)))
-                    0))))
-      size)))
-
-(define (add-trampoline/generic at)
-  (add-trampoline/generic%
-   (cond
-    ([number? at] at)
-    ([pointer? at] (pointer-address at))
-    (else (&bad-trampoline! at)))))
 
 (define* (queue type probe addr
                 #:key

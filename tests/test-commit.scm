@@ -1,10 +1,5 @@
 (include "common.scm")
 
-(define trampoline
-  (let ((addr (libtest-addr "i_am_generic_trampoline")))
-    (add-trampoline/generic addr)
-    addr))
-
 ;;; Value that will be toggle by our probe.
 (define capture-probe (make-parameter #f))
 

@@ -49,15 +49,6 @@ static void install_probe(void)
 	 */
 	ensure_patch(patch_init, NULL, 0);
 
-	/*
-	 * We hope that 'dummy()' is of the good size.
-	 * Normally, we would check the returned value of
-	 * 'patch_generic_trampoline_size()' to see if its
-	 * supported on the current architecture.  We would
-	 * then try to find 'gsize' space for it.
-	 */
-	patch_add_generic_trampoline((uintptr_t)&dummy);
-
 	ensure_patch(patch_queue, PATCH_FENTRY, &op);
 
 	patch_commit(&results, &results_count);

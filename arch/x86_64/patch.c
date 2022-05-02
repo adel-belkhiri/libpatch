@@ -175,8 +175,10 @@ static void on_trap(int sig, siginfo_t *info, void *ucontext)
 	 * the interrupt and we end up here, the tracepoint has been removed.
 	 * The cororect thing to do here is to simply return.
 	 */
-	if (likely(find_patch(rip, NULL))) {
-		mctx->gregs[REG_RIP] = cast(greg_t, &generic_handler);
+	if (likely(find_patch(rip))) {
+		mctx->gregs[REG_RIP] = 0; // TODO: Find trampoline
+
+		// TODO: This does not work for leaf function
 		mctx->gregs[REG_RSP] -= 8;
 		memcpy(cast(void*, mctx->gregs[REG_RSP]), &next, sizeof(next));
 	}
@@ -347,8 +349,6 @@ static patch_err patch_fit_insn(const struct patch_tp *tp, struct patch_struct *
 	return PATCH_OK;
 }
 
-static uptr generic_trampoline = 0;
-
 static patch_err do_make_patch_arch(const struct patch_tp *tp,
 				    struct patch_struct *patch)
 {
@@ -392,8 +392,9 @@ patch_err make_patch_arch(struct patch_tp *tp, struct patch_struct *patch)
 
 	if (PATCH_OK == ret) {
 
-		if (can_reach(patch, cast(void*, generic_trampoline))) {
-			patch->trampoline_region       = generic_trampoline;
+		/* TODO: Find reachable trampoline. */
+		if (false) {
+			patch->trampoline_region       = 0;
 			patch->trampoline_entry_offset = 0;
 		} else {
 			err_push("No reachable trampoline");
@@ -486,11 +487,4 @@ void patch_fini_arch(void)
 {
 	fini_membarriers();
 	fini_sigtrap();
-}
-
-void add_generic_trampoline_arch(uptr at)
-{
-	store_abs_jump(at, cast(uptr, generic_handler));
-
-	generic_trampoline = at;
 }

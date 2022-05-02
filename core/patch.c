@@ -730,32 +730,6 @@ patch_err patch_configure(const patch_opt *opt)
 	RETURN_ERR(ret);
 }
 
-__public
-patch_err patch_generic_trampoline_size(size_t *size)
-{
-	if (GENERIC_TRAMPOLINE_SIZE_ARCH > 0) {
-		*size = GENERIC_TRAMPOLINE_SIZE_ARCH;
-		return PATCH_OK;
-	}
-
-	return PATCH_ENOTSUP;
-}
-
-__public
-patch_err patch_add_generic_trampoline(uptr at)
-{
-	if (GENERIC_TRAMPOLINE_SIZE_ARCH > 0) {
-
-		make_region_rwx(at, GENERIC_TRAMPOLINE_SIZE_ARCH);
-
-		add_generic_trampoline_arch(at);
-
-		return PATCH_OK;
-	}
-
-	return PATCH_ENOTSUP;
-}
-
 struct post_handler_info {
 	patch_probe post_probe;
 	uptr        k;

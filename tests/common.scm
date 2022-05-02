@@ -1,4 +1,4 @@
->(use-modules
+(use-modules
   (ice-9 exceptions)
   (libpatch module)
   (libpatch patch)
@@ -36,14 +36,6 @@
   (case arch
     ([arm64] #t)
     (else #f)))
-
-(define support-trampoline/generic?
-  (case arch
-    ((x86_64) #t)
-    (else #f)))
-
-(define trampoline-size/generic
-  (trampoline-size/generic))
 
 ;;; Emulate userspace program.
 (define libtest
@@ -89,11 +81,6 @@
           linum
           (pointer->string func))
   (exit EXIT_FAILURE))
-
-(define (add-generic-trampoline!)
-  (let ((addr (libtest-addr "i_am_generic_trampoline")))
-    (add-trampoline/generic addr)
-    addr))
 
 (init (list
        `(hashmap-size . 2)

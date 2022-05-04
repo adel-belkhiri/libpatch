@@ -1,0 +1,24 @@
+#!/usr/bin/env -S guile --no-auto-compile -e main -s
+-*-Scheme-*-
+!#
+
+(include "common.scm")
+
+(use-modules (ice-9 match))
+
+(define (main args)
+  (match args
+    ([_ name]
+     (exit
+      (success-value
+       (system*
+        "./pre-inst-env"
+        "gdb"
+        "--eval-command" "handle SIGPWR noprint pass"
+        "--eval-command" "handle SIGXCPU noprint pass"
+        "--eval-command" "handle SIGILL noprint pass"
+        (let ((path (get-libasan-path)))
+          (if path
+              (format #f "--init-eval-command=set environment LD_PRELOAD=~a" path)
+              ""))
+        name))))))

@@ -94,6 +94,9 @@
   (test-assert "Patch fit"
     (patch!))
 
+  (test-assert "Can't patch at endbr64"
+    (not (patch! #:target (list "patch_me" 0))))
+
   (for-each (lambda (target)
               (test-assert (string-append "Patch " target)
                 (patch! #:target (libtest-addr target))))

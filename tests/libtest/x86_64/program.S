@@ -15,13 +15,14 @@ fake_printf:
 	ret
 	.align 64
 patch_me:
+        endbr64
 	push   %rbp
 	mov    %rsp,%rbp
 	sub    $0x10,%rsp
 	mov    %edi,-0x4(%rbp)
 	mov    -0x4(%rbp),%eax
 	mov    %eax,%esi
-	.skip 0x2f, 0x90
+	.skip 0x2b, 0x90
 patch_me_fit:
 	mov    $0x402019,%edi	/* fit */
         cmp    $0x402019, %edi

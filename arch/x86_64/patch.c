@@ -372,10 +372,18 @@ static patch_err do_make_patch_arch(const struct patch_tp *tp,
 				    struct patch_struct *patch)
 {
 	patch_err ret;
+	cs_insn *insn;
+	u8 endbr64[] = { 0xf3, 0x0f, 0x1e, 0xfa };
 
-	if (tp->insns[tp->func_off].size >= CALL_INSN_SIZE) {
+	insn = &tp->insns[tp->func_off];
+
+	if ((insn->size == sizeof(endbr64) )&&
+	    (0 == memcmp(tp->insns[tp->func_off].bytes, endbr64, sizeof(endbr64)))) {
+		ret = PATCH_EFAIL;
+	} else if (tp->insns[tp->func_off].size >= CALL_INSN_SIZE) {
 		ret = patch_fit_insn(tp, patch);
 	} else {
+		err_pushf("do_make_patch_arch %s", tp->insns[tp->func_off].mnemonic);
 		ret = PATCH_EFAIL;
 	}
 

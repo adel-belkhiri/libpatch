@@ -270,6 +270,7 @@ patch_err patch_queue(u64 flags, patch_op *op)
 		func_insn_offset = op->addr.insn_offset;
 		ret = disasm_at2(op->addr.func_sym,
 				 func_insn_offset,
+				 &op->addr.patch_addr,
 				 &insns, &insns_cnt);
 	} else {
 		ret = disasm_at(op->addr.patch_addr,

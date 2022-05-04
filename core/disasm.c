@@ -150,7 +150,7 @@ out:
 	return ret;
 }
 
-patch_err disasm_at2(const char *func_sym, size_t insn_offset, cs_insn **insns, size_t *insns_cnt)
+patch_err disasm_at2(const char *func_sym, size_t insn_offset, uptr *paddr, cs_insn **insns, size_t *insns_cnt)
 {
 	patch_err ret;
 	uptr faddr;
@@ -173,9 +173,10 @@ patch_err disasm_at2(const char *func_sym, size_t insn_offset, cs_insn **insns, 
 	}
 
 	if (insn_offset < cnt) {
-		ret        = PATCH_OK;
-		*insns     = tmp;
-		*insns_cnt = cnt;
+		ret         = PATCH_OK;
+		*insns      = tmp;
+		*insns_cnt  = cnt;
+		*paddr      = tmp[insn_offset].address;
 	} else {
 		err_push("Instruction offset too large; max-offset=%zu", cnt);
 		ret = PATCH_EDISASM;

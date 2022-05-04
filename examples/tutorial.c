@@ -87,7 +87,7 @@ static void probe(struct patch_probe_context *ctx)
 	printf("probe:\tx=%d\n",
 	       (int)ctx->gregs[PATCH_X86_64_RDI]);
 
-	exit_value = EXIT_SUCCESS;
+	exit_value ^= EXIT_FAILURE;
 }
 
 static void dummy(void)

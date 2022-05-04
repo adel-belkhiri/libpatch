@@ -368,15 +368,35 @@ static patch_err patch_fit_insn(const struct patch_tp *tp, struct patch_struct *
 
 static uptr generic_trampoline = 0;
 
-patch_err make_patch_arch(const struct patch_tp *tp, struct patch_struct *patch)
+static patch_err do_make_patch_arch(const struct patch_tp *tp,
+				    struct patch_struct *patch)
 {
 	patch_err ret;
 
 	if (tp->insns[tp->func_off].size >= CALL_INSN_SIZE) {
 		ret = patch_fit_insn(tp, patch);
 	} else {
-		err_push("All patching algorithms failed");
 		ret = PATCH_EFAIL;
+	}
+
+	return ret;
+}
+
+patch_err make_patch_arch(struct patch_tp *tp, struct patch_struct *patch)
+{
+	patch_err ret;
+
+	if (tp->flags & PATCH_FENTRY) {
+		for (size_t i=0; i<tp->insns_cnt; ++i) {
+			tp->func_off = i;
+			tp->addr     = tp->insns[i].address;
+			ret = do_make_patch_arch(tp, patch);
+			if (PATCH_OK == ret) {
+				break;
+			}
+		}
+	} else {
+		ret = do_make_patch_arch(tp, patch);
 	}
 
 	if (PATCH_OK == ret) {
@@ -388,6 +408,8 @@ patch_err make_patch_arch(const struct patch_tp *tp, struct patch_struct *patch)
 			err_push("No reachable trampoline");
 			ret = PATCH_EFAIL;
 		}
+	} else {
+		err_push("All patching algorithms failed");
 	}
 
 	return ret;

@@ -37,9 +37,11 @@
 
 
 struct patch_tp {
+	u64             flags;     /*< Flags passed when queued.                 */
 	void           *user_data; /*< User data passed to context.              */
 	patch_probe     probe;	   /*< Probe to be call at tracepoint.           */
-	uintptr_t       addr;	   /*< Where to install the tracepoint.          */
+	uptr            addr;      /*< Adress of tracepoint.                     */
+	uptr            func_addr; /*< Address of function where tracepoint is.  */
 	size_t          func_off;  /*< Patch instruction offset in function.     */
 	size_t          insns_cnt; /*< Instruction count in function.            */
 	cs_insn        *insns;     /*< Instructions of function.                 */
@@ -109,7 +111,7 @@ extern void unpatch_begin_arch(void);
 extern void unpatch_arch(struct patch_struct *patch);
 extern void unpatch_end_arch(void);
 
-extern patch_err make_patch_arch(const struct patch_tp *tp, struct patch_struct *patch);
+extern patch_err make_patch_arch(struct patch_tp *tp, struct patch_struct *patch);
 extern int drop_patch_arch(struct patch_struct *patch);
 
 extern void libpatch_generic_trampoline(void);

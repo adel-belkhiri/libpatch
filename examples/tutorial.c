@@ -45,8 +45,9 @@ extern void func(int x);
 
 static void install_probe(void)
 {
-	size_t gsize;
-	uint64_t flags = 0;
+	patch_result *results;
+	size_t results_count;
+	patch_err err;
 	patch_op op = {
 		.type           = PATCH_OP_INSTALL,
 		.addr.func_sym = "func",
@@ -58,8 +59,6 @@ static void install_probe(void)
 	 */
 	ensure_patch(patch_init, NULL, 0);
 
-	patch_generic_trampoline_size(&gsize);
-
 	/*
 	 * We hope that 'dummy()' is of the good size.
 	 * Normally, we would check the returned value of
@@ -69,40 +68,16 @@ static void install_probe(void)
 	 */
 	patch_add_generic_trampoline((uintptr_t)&dummy);
 
-	/*
-	 * We will search in the first 100 instructions.
-	 */
-	for (size_t i=0; i<100; ++i) {
+	ensure_patch(patch_queue, PATCH_FENTRY, &op);
 
-		patch_result *results;
-		size_t results_count;
-		patch_err err;
+	patch_commit(&results, &results_count);
 
-		op.addr.insn_offset = i;
-
-		ensure_patch(patch_queue, flags, &op);
-
-		err = patch_commit(&results, &results_count);
-
-		/* Did we successfully patch this instruction? */
-		if (PATCH_OK == err) {
-			patch_drop_results(results);
-			goto success;
-		}
-
-		for (size_t k=0; k<results_count; ++k) {
-			printf("Failed to patch at <func>+%zu: %s",
-			       i, results[k].details);
-			fflush(NULL);
-		}
-
-		patch_drop_results(results);
+	if (results_count > 0) {
+		puts(results[0].details);
+		exit(EXIT_FAILURE);
 	}
 
-	fprintf(stderr, "Failed to patch function\n");
-	exit(EXIT_FAILURE);
-success:
-	return;
+	ensure_patch(patch_drop_results, results);
 }
 
 static int exit_value = EXIT_FAILURE;

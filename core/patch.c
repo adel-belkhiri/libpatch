@@ -246,6 +246,7 @@ patch_err patch_queue(u64 flags, patch_op *op)
 	struct pending_op *pop;
 	patch_err ret;
 	cs_insn *insns;
+	uptr addr, func_addr;
 	size_t insns_cnt;
 	size_t func_insn_offset;
 
@@ -265,17 +266,25 @@ patch_err patch_queue(u64 flags, patch_op *op)
 		goto bad_op_type;
 	}
 
+	if ((flags & PATCH_FENTRY) &&
+	    (NULL != op->addr.func_sym)) {
+		op->addr.insn_offset = 0;
+	}
+
 	/* Symbol + insn offset. */
 	if (op->addr.func_sym) {
 		func_insn_offset = op->addr.insn_offset;
 		ret = disasm_at2(op->addr.func_sym,
 				 func_insn_offset,
-				 &op->addr.patch_addr,
+				 &addr,
+				 &func_addr,
 				 &insns, &insns_cnt);
 	} else {
-		ret = disasm_at(op->addr.patch_addr,
-				&func_insn_offset,
-				&insns, &insns_cnt);
+		addr = op->addr.patch_addr;
+		ret  = disasm_at(op->addr.patch_addr,
+				 &func_addr,
+				 &func_insn_offset,
+				 &insns, &insns_cnt);
 	}
 
 	if (PATCH_OK != ret) {
@@ -285,9 +294,11 @@ patch_err patch_queue(u64 flags, patch_op *op)
 	pop = make_pending_op();
 
 	pop->type         = op->type;
+	pop->tp.flags     = flags;
 	pop->tp.probe     = op->probe;
 	pop->tp.user_data = op->user_data;
-	pop->tp.addr      = op->addr.patch_addr;
+	pop->tp.addr      = addr;
+	pop->tp.func_addr = func_addr;
 	pop->tp.func_off  = func_insn_offset;
 	pop->tp.insns_cnt = insns_cnt;
 	pop->tp.insns     = insns;

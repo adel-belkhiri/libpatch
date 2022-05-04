@@ -85,6 +85,11 @@ typedef struct patch_op {
 	uint64_t      cookie;	 /*< Unique cookie for referencing the operation.  See patch_cancel(). */
 } patch_op;
 
+/*
+ * Operation flags.
+ */
+#define PATCH_FENTRY (1 << 0x0)
+
 /**
  * patch_init() - Initialize libpatch before doing anything else.
  *

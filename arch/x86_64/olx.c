@@ -152,7 +152,18 @@ static void push_relative_generic(bv_t **pilist, const cs_insn *insn, enum x86_r
 	*pilist = push_bytevector(*pilist, &pop, sizeof(pop));
 }
 
-static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
+static void restore_redzone(bv_t **pilist)
+{
+	u8 lea[] = {
+		/* lea 0x128(%rsp), %rsp */
+		0x48, 0x8d, 0xa4, 0x24, 0x80, 0x00, 0x00, 0x00
+	};
+
+	*pilist = push_bytevector(*pilist, &lea, sizeof(lea));
+}
+
+static void phase1(u64 flags,
+		   cs_insn *insns, size_t insns_cnt, uptr k,
 		   bv_t **pdisps, bv_t **pilist, bv_t **pdlist)
 {
 	bv_t *disps, *ilist, *dlist;
@@ -160,6 +171,10 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 	disps = make_bytevector(16 * sizeof(size_t));
 	ilist = make_bytevector(16);
 	dlist = make_bytevector(16);
+
+	if (flags & X86_64_LEAF_FUNC) {
+		restore_redzone(&ilist);
+	}
 
 	for (size_t i=0; i<insns_cnt; ++i) {
 
@@ -368,13 +383,16 @@ static void merge(bv_t *ilist, bv_t *dlist, struct olx_entry *entry)
 	memcpy(buf + ilist->cnt, dlist->bytes, dlist->cnt);
 }
 
-void make_olx(cs_insn *insns, size_t insns_cnt, uptr k, struct olx_entry *entry)
+void make_olx(u64 flags,
+	      cs_insn *insns, size_t insns_cnt, uptr k,
+	      struct olx_entry *entry)
 {
 	bv_t *displacements;
 	bv_t *instruction_list;
 	bv_t *data_list;
 
-	phase1(insns, insns_cnt, k,
+	phase1(flags,
+	       insns, insns_cnt, k,
 	       &displacements,
 	       &instruction_list,
 	       &data_list);

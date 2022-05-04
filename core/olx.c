@@ -63,6 +63,8 @@ struct olx_tls_buffers *get_tls_olx(void)
 
 	if (unlikely(!olx)) {
 
+		rseq_register_current_thread();
+
 		/* TODO: Embed structure in page. */
 		olx = xmalloc(sizeof(*olx));
 

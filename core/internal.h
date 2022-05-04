@@ -7,17 +7,21 @@
 #ifndef LIBPATCH_CORE_INTERNAL_H
 #define LIBPATCH_CORE_INTERNAL_H
 
+/* Architecture dependant stuff. */
+#include "arch-const.h"
+
 #include "core/const.h"
 #include "core/err.h"
 #include "core/disasm.h"
 #include "core/dwarf.h"
 #include "core/olx.h"
+#include "core/rseq.h"
+#include "core/trampoline.h"
 #include "mem/alloc.h"
 #include "mem/allocator.h"
 #include "utils/list.h"
 
-/* Architecture dependant stuff. */
-#include "internal-arch.h"
+#include "arch-internal.h"
 
 #define INIT_ERR(var, ...)						\
 	({								\
@@ -80,6 +84,7 @@ struct patch_struct {
 	struct olx_entry olx_entry;
 
 	uptr trampoline;
+	uptr wr_trampoline;
 
 	struct patch_insn orig_insns[MAX_REGION_INSN];
 	size_t orig_insns_count;
@@ -96,13 +101,14 @@ static inline uptr patch_origin(const struct patch_struct *patch)
  * NOTE!  Do not re-order members of this struct!
  */
 struct trampoline_info {
+	u16           post_probe_pc_offset;
+	u16           olx_size;
 	uptr          tag;
-	uptr          olx_addr;
 	patch_probe   probe;
 	patch_probe   post_probe;
-        u32           olx_size;
-	uptr          handler;
-};
+	void         *user_data;
+	uptr          olx_addr;
+} __packed;
 
 static inline void copy_patch_insn(struct patch_insn *pinsn, cs_insn *cinsn)
 {
@@ -136,8 +142,5 @@ extern void unpatch_end_arch(void);
 
 extern patch_err make_patch_arch(struct patch_tp *tp, struct patch_struct *patch);
 extern int drop_patch_arch(struct patch_struct *patch);
-
-extern void generic_handler(void);
-extern void generic_post_handler(void);
 
 #endif

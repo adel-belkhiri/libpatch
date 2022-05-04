@@ -32,9 +32,9 @@ CC?=gcc
 CFLAGS?=-Werror -O2 -g
 
 SOURCES=$(wildcard core/*.c mem/*.c utils/*.c arch/$(ARCH)/*.c)
-ASM_SOURCES=$(wildcard arch/$(ARCH)/*s)
-OBJECTS=$(SOURCES:%.c=%.o) $(ASM_SOURCES:%.s=%.o)
-DEPS=capstone libdw liburcu-bp
+ASM_SOURCES=$(wildcard arch/$(ARCH)/*.S)
+OBJECTS=$(SOURCES:%.c=%.o) $(ASM_SOURCES:%.S=%.o)
+DEPS=capstone libdw librseq liburcu-bp
 
 # Test library
 TSOURCES=$(wildcard tests/libtest/*.S tests/libtest/$(ARCH)/*.S)
@@ -87,7 +87,7 @@ tests/libtest.so: $(TOBJECTS)
 
 -include $(OBJECTS:%.o=%.d)
 
-%.o: %.s
+%.o: %.S
 	$(QUIET_ASM) $(CC) -c -o $@ $<
 
 tests/%.o: tests/%.S

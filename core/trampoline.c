@@ -8,20 +8,65 @@
 
 #include "core/internal.h"
 #include "mem/page-allocator.h"
-#include "utils/vhash.h"
+
+#define TRAMPOLINE_SIZE  (cache_l1_size)
+#define TRAMPOLINE_ALIGN (cache_l1_size)
+
+struct pool_handlers {
+	void *wr;
+	void *ex;
+	size_t handler_cnt;
+};
 
 struct pool {
+	struct pool_handlers handlers;
 	struct pool *next;
 	const char  *name;
 	void        *write;
 	void        *exec;
 	u64          size;
+	u64          bitmap[];
 };
 
 struct pool *pools = NULL;
 
-static void add_pool(struct pool *pool)
+static inline size_t bitmap_cnt(const struct pool *pool)
 {
+	return pool->size / system_page_size;
+}
+
+static void add_pool(const char *name, size_t size,
+		     void *wr, void *ex)
+{
+	struct pool *pool;
+	u64 page_cnt;
+
+	assert((size % system_page_size) == 0);
+	assert((size % TRAMPOLINE_SIZE) == 0);
+
+	page_cnt = size / system_page_size;
+
+	pool = xmalloc(sizeof(struct pool) +
+		       page_cnt * sizeof(pool->bitmap[0]));
+
+	pool->name = name;
+	pool->size = size;
+
+	if (wr) {
+		pool->write = wr;
+		pool->exec  = ex;
+	} else {
+		pool->write = alloc_page(ALLOC_PAGE_WXORX, page_cnt,
+					 0, &pool->exec);
+	}
+
+	pool->handlers.wr = pool->write + size - system_page_size;
+	pool->handlers.ex = pool->exec  + size - system_page_size;
+	pool->handlers.handler_cnt = system_page_size / sizeof(uptr);
+
+	memset(pool->bitmap, 0xff, (page_cnt - 1) * sizeof(pool->bitmap[0]));
+	memset(&pool->bitmap[page_cnt - 1], '\0', sizeof(pool->bitmap[0]));
+
 	pool->next = pools;
 	pools      = pool;
 }
@@ -31,21 +76,21 @@ static patch_err add_after_null_pool(void)
 	FILE *maps, *min_addr;
 	patch_err err;
 	ssize_t nread;
-	size_t n;
 	void *begin, *end;
-	char *line;
 	u64 pool_size;
 	void *pool_write, *pool_exec;
 
 	maps = fopen("/proc/self/maps", "r");
 
 	if (NULL == maps) {
+		err = PATCH_ESYS;
 		goto out;
 	}
 
 	min_addr = fopen("/proc/sys/vm/mmap_min_addr", "r");
 
 	if (NULL == min_addr) {
+		err = PATCH_ESYS;
 		goto failed_min_addr;
 	}
 
@@ -53,17 +98,10 @@ static patch_err add_after_null_pool(void)
 		      "Invalid sizeof begin");
 	fscanf(min_addr, "%lu", cast(long unsigned*, &begin));
 
-	line = NULL;
-	n    = 0;
-
-	while ((nread = getline(&line, &n, maps)) != -1) {
-
-		sscanf(line, "%p-%*p", &end);
-
-		break;
+	if ((nread = fscanf(maps, "%p", &end)) == -1) {
+		err = PATCH_ESYS;
+		goto bad_maps;
 	}
-
-	free(line);
 
 	pool_size = end - begin;
 
@@ -76,22 +114,14 @@ static patch_err add_after_null_pool(void)
 
 	if (MAP_FAILED != pool_write) {
 
-		struct pool *pool;
-
-		pool = xmalloc(sizeof(*pool));
-
-		pool->name  = "null";
-		pool->write = pool_write;
-		pool->exec  = pool_exec;
-		pool->size  = pool_size;
-
-		add_pool(pool);
+		add_pool("null", pool_size, pool_write, pool_exec);
 
 		err = PATCH_OK;
 	} else {
 		err = PATCH_ESYS;
 	}
 
+bad_maps:
 	fclose(min_addr);
 failed_min_addr:
 	fclose(maps);
@@ -101,23 +131,21 @@ out:
 
 static patch_err add_lib_pool(void)
 {
-	struct pool *pool;
-
-	assert(pools);
-
-	pool = xmalloc(sizeof(*pool));
-
-	pool->name = "lib";
-	pool->size = pools->size;
-
-	pool->write = alloc_page(ALLOC_PAGE_WXORX,
-				 pool->size / system_page_size,
-				 0,
-				 &pool->exec);
-
-	add_pool(pool);
+	add_pool("lib", pools->size, NULL, NULL);
 
 	return PATCH_OK;
+}
+
+static void drop_pool(struct pool *pool)
+{
+	munmap(pool->write, pool->size);
+
+	/* Could be the same if W^X is disabled. */
+	if (pool->exec != pool->write) {
+		munmap(pool->exec, pool->size);
+	}
+
+	xfree(pool);
 }
 
 patch_err init_trampoline(void)
@@ -131,6 +159,11 @@ patch_err init_trampoline(void)
 	}
 
 	err = add_lib_pool();
+
+	if (PATCH_OK != err) {
+		drop_pool(pools);
+		pools = NULL;
+	}
 out:
 	return err;
 }
@@ -152,69 +185,132 @@ void fini_trampoline(void)
 	 * signal handler that will return to a trampoline.
 	 */
 	for (struct pool *pool=pools; pool;) {
-
-		struct pool *tmp;
-
-		munmap(pool->write, pool->size);
-
-		/* Could be the same if W^X is disabled. */
-		if (pool->exec != pool->write) {
-			munmap(pool->exec, pool->size);
-		}
-
-		tmp = pool->next;
-
-		xfree(pool);
-
-		pool = tmp;
+		struct pool *next = pool->next;
+		drop_pool(pool);
+		pool = next;
 	}
 
 	pools = NULL;
 }
 
-static bool can_reach(void *base, struct pool *pool)
+static bool match_byte(struct byte_pattern *pbyte, s8 byte)
 {
-	ptrdiff_t jmp_rel;
+	bool ok;
 
-	jmp_rel = pool->exec - base;
+	switch (pbyte->type) {
+	case PATTERN_FIX:
+		ok = (pbyte->byte == byte);
+		break;
+	case PATTERN_ANY:
+		ok = true;
+		break;
+	default:
+		panic("Incorrect byte pattern type");
+	}
 
-	return ((MAX_NEG_JMP_REL <= jmp_rel) &&
-		(jmp_rel <= MAX_POS_JMP_REL));
+	return ok;
 }
 
-static patch_err acquire_from_pool(struct pool *pool, void *base,
-				   struct jmp_pattern *pat,
-				   size_t size, uptr *wr, uptr *ex)
+static bool match(struct jmp_pattern *pat, s32 offset)
 {
-	ptrdiff_t d1, d2, d, off;
+	for (size_t i=0; i<ARCH_JMP_PATTERN_BYTE_CNT; ++i) {
 
-	d1 = pool->exec - base;
-	d2 = (pool->exec + pool->size - size) - base;
+		struct byte_pattern *pbyte;
+		s8 offset_byte;
+		pbyte        = &pat->bytes[i];
+		offset_byte = offset & 0xff;
 
-	d   = (d1 + d2) / 2;
-	off = (base + d) - pool->exec;
-
-	assert(off > 0);
-
-	assert(cast(u64, off) < pool->size);
-
-	*wr = cast(uptr, pool->write + off);
-	*ex = cast(uptr, pool->exec  + off);
-
-	return PATCH_OK;
-}
-
-patch_err acquire_trampoline(void *base, struct jmp_pattern *pat,
-			     size_t size, size_t align, uptr *wr, uptr *ex)
-{
-	for (struct pool *pool=pools; pool; pool=pool->next) {
-
-		if (!can_reach(base, pool)) {
-			continue;
+		if (!match_byte(pbyte, offset_byte)) {
+			return false;
 		}
 
-		return acquire_from_pool(pool, base, pat, size, wr, ex);
+		offset >>= 8;
+	}
+
+	return true;
+}
+
+patch_err acquire_pool_trampoline(struct pool *pool,
+				  void *base, struct jmp_pattern *pat,
+				  uptr *wr, uptr *ex)
+{
+	for (size_t i=0; i<bitmap_cnt(pool); ++i) {
+
+		u64 bits;
+		void *target;
+		ptrdiff_t offset;
+
+		bits = pool->bitmap[i];
+
+		for (int k=__builtin_ffsll(cast(long long, bits)); k != 0;
+		     bits >>= k, k=__builtin_ffsll(cast(long long, bits))) {
+
+			target = pool->exec + (i * 4096) + 64 * (k - 1);
+			offset = target - base;
+
+			/* Assert that offset fits in s32. */
+			if (offset < MAX_NEG_JMP_REL ||
+			    offset > MAX_POS_JMP_REL) {
+				continue;
+			}
+
+			if (match(pat, offset)) {
+				pool->bitmap[i] &= ~(1 << (k - 1));
+				*ex = cast(uptr, target);
+				*wr = cast(uptr, pool->write + (target - pool->exec));
+				return PATCH_OK;
+			}
+		}
 	}
 
 	return PATCH_EFAIL;
 }
+
+patch_err acquire_trampoline(void *base, struct jmp_pattern *pat,
+			     uptr *wr, uptr *ex)
+{
+	for (struct pool *pool=pools; pool; pool=pool->next) {
+		if (PATCH_OK == (acquire_pool_trampoline(pool, base, pat, wr ,ex))) {
+			return PATCH_OK;
+		}
+	}
+
+	return PATCH_EFAIL;
+}
+
+patch_err release_trampoline(void *at_ex)
+{
+	(void)at_ex;
+	return PATCH_OK;
+}
+
+#define ensure_tag(TAG)							\
+	if (TAG >= (system_page_size / sizeof(uptr))) return false	\
+
+bool set_trampoline_handler(uint tag, uptr addr)
+{
+	ensure_tag(tag);
+
+	for (struct pool *pool=pools; pool; pool=pool->next) {
+		cast(uptr*, pool->handlers.wr)[tag] = addr;
+	}
+
+	return true;
+}
+
+bool offset_to_trampoline_handler(void *from, uint tag, ptrdiff_t *off)
+{
+	ensure_tag(tag);
+
+	for (struct pool *pool=pools; pool; pool=pool->next) {
+
+		if (pool->exec <= from && from < pool->exec + pool->size) {
+			*off = cast(void*, &cast(uptr*, pool->handlers.ex)[tag]) - from;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+#undef ensure_tag

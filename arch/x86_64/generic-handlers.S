@@ -7,11 +7,14 @@
 	.global generic_handler
 	.type generic_handler, %function
 generic_handler:
-        /*
-         * %rdi was pushed on the stack by the trampoline.
-         */
-        pushf
-        sub $0x90, %rsp
+	/*
+	 * [ctx...]:  <- SP
+	 * 0x90(%rsp): flags <- SP
+	 * 0x98(%rsp): %rdi
+	 * 0xa0(%rsp): PC
+	 */
+	pushf
+	sub $0x90, %rsp
 
 	/* gregs */
 	movq %rax,   16(%rsp)
@@ -20,9 +23,9 @@ generic_handler:
 	movq %rdx,   40(%rsp)
 	movq %rsi,   48(%rsp)
 
-        /* Real %rdi is on the stack already. */
-        movq 0xa0(%rsp), %rsi
-        movq %rsi,   56(%rsp)
+	/* Real %rdi is on the stack already. */
+	movq 0x98(%rsp), %rsi
+	movq %rsi,   56(%rsp)
 
 	movq %rbp,   64(%rsp)
 	movq %r8,    72(%rsp)
@@ -52,12 +55,12 @@ generic_handler:
 	addq $0xa8, %rsi
 	movq %rsi, 8(%rsp)
 
-        /* user_data 136(%rsp) */
+	/* user_data 136(%rsp) */
 
-        /* Pass context as second parameter. */
+	/* Pass context as second parameter. */
 	movq %rsp, %rsi
 
-        /*
+	/*
 	 * Save original stack pointer.
 	 *
 	 * NOTE!  This double push %rdi is not a bug!  It's required to keep
@@ -72,15 +75,15 @@ generic_handler:
 	/* Restore original stack pointer. */
 	pop %rsp
 
-	/* Store continuation (OLX). */
-	test %rax, %rax
-	jz got_unpatched
-        /* 152 (ctx) + 8 (%rdi) */
+	/* Store continuation (OLX).
+	 *
+	 * 152 (ctx) + 8 (%rdi)
+	 */
 	movq %rax, 0xa0(%rsp)
-got_unpatched:
 
-        /* Restore gregs. */
-        movq 16(%rsp),	%rax
+
+	/* Restore gregs. */
+	movq 16(%rsp),	%rax
 	movq 24(%rsp),	%rbx
 	movq 32(%rsp),	%rcx
 	movq 40(%rsp),	%rdx
@@ -96,24 +99,25 @@ got_unpatched:
 	movq 120(%rsp), %r14
 	movq 128(%rsp), %r15
 
-        /* Restore stack and flags. */
-        add $0x90, %rsp
-        popf
+	/* Restore stack and flags. */
+	add $0x90, %rsp
+	popf
 
-        /* Restore original %rdi. */
-        pop %rdi
+	/* Restore original %rdi. */
+	pop %rdi
 
 	retq
 
 	.global generic_post_handler
 	.type generic_post_handler, %function
 generic_post_handler:
-        /*
-         * We're coming from the OLX buffer.  We need to simulate a call to change the return value.
-         */
-        push %rax
-        pushf
-        sub $0x90, %rsp
+	/*
+	 * We're coming from the OLX buffer.  We need to simulate a call to
+	 * change the return value.
+	 */
+	push %rax
+	pushf
+	sub $0x90, %rsp
 
 	/* status 0(%rsp) */
 
@@ -123,7 +127,7 @@ generic_post_handler:
 	movq %rcx,   32(%rsp)
 	movq %rdx,   40(%rsp)
 	movq %rsi,   48(%rsp)
-        movq %rdi,   56(%rsp)
+	movq %rdi,   56(%rsp)
 	movq %rbp,   64(%rsp)
 	movq %r8,    72(%rsp)
 	movq %r9,    80(%rsp)
@@ -137,7 +141,7 @@ generic_post_handler:
 	/* pc:
 	 *
 	 * There's no valid program counter on the stack for us to use.
-         * We can however use the one stored in the TLS structure.
+	 * We can however use the one stored in the TLS structure.
 	 */
 	/* movq 0xa0(%rsp), %rdi
 	   subq $5, %rsi
@@ -151,29 +155,29 @@ generic_post_handler:
 	addq $0xa0, %rdi
 	movq %rdi, 8(%rsp)
 
-        /* user_data 136(%rsp) */
+	/* user_data 136(%rsp) */
 
-        /* Pass context as first parameter. */
+	/* Pass context as first parameter. */
 	movq %rsp, %rdi
 
-        andq $0xfffffffffffffff0, %rsp
+	andq $0xfffffffffffffff0, %rsp
 	push %rdi
 	push %rdi
 
-        call dynamic_post_tp_entry
+	call dynamic_post_tp_entry
 
-        pop %rsp
+	pop %rsp
 
-        /* 152 (ctx) */
-        movq %rax, 0x98(%rsp)
+	/* 152 (ctx) */
+	movq %rax, 0x98(%rsp)
 
-        /* Restore gregs. */
-        movq 16(%rsp),	%rax
+	/* Restore gregs. */
+	movq 16(%rsp),	%rax
 	movq 24(%rsp),	%rbx
 	movq 32(%rsp),	%rcx
 	movq 40(%rsp),	%rdx
 	movq 48(%rsp),	%rsi
-	movq 56(%rsp),  %rdi
+	movq 56(%rsp),	%rdi
 	movq 64(%rsp),	%rbp
 	movq 72(%rsp),	%r8
 	movq 80(%rsp),	%r9
@@ -184,7 +188,7 @@ generic_post_handler:
 	movq 120(%rsp), %r14
 	movq 128(%rsp), %r15
 
-        add $0x90, %rsp
-        popf
+	add $0x90, %rsp
+	popf
 
 	retq

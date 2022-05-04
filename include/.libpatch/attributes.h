@@ -161,6 +161,7 @@
 #if __has_attribute(__packed__)
 #  define __packed __attribute__((__packed__))
 #else
+#  warning "Missing critical attribute: packed"
 #  define __packed
 #endif
 

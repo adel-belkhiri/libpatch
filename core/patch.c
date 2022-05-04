@@ -4,6 +4,7 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
+#include <errno.h>
 #include <sys/mman.h>
 
 #include <pthread.h>
@@ -616,7 +617,10 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 		buf_push(debug_paths, &null);
 	}
 
+
 	init_or_oops(init_const, const_oops);
+	init_or_oops(init_rseq, rseq_oops);
+	init_or_oops(init_trampoline, trampoline_oops);
 	init_or_oops(init_olx, olx_oops);
 	init_or_oops(init_dwarf, dwarf_oops, debug_paths);
 	init_or_oops(init_disasm, disasm_oops);
@@ -634,6 +638,10 @@ disasm_oops:
 dwarf_oops:
 	fini_olx();
 olx_oops:
+	fini_trampoline();
+trampoline_oops:
+	fini_rseq();
+rseq_oops:
 const_oops:
 	drop_patches_map(current_patches_map);
 	current_patches_map = NULL;
@@ -696,6 +704,8 @@ patch_err patch_fini(void)
 	(void)fini_dwarf();
 
 	fini_olx();
+	fini_trampoline();
+	fini_rseq();
 
 	fini_err();
 not_initialized:
@@ -728,81 +738,4 @@ patch_err patch_configure(const patch_opt *opt)
 	}
 
 	RETURN_ERR(ret);
-}
-
-struct post_handler_info {
-	patch_probe post_probe;
-	uptr        k;
-	uptr        caller;
-	void       *user_data;
-};
-
-uintptr_t dynamic_tp_entry(struct trampoline_info *tinfo, struct patch_probe_context *ctx)
-{
-	struct patch_struct *p;
-	uptr ret;
-	patch_probe probe;
-	struct olx_tls_buffers *local_olx;
-
-	ret       = 0;
-	probe     = NULL;
-	local_olx = get_tls_olx();
-
-	rcu_read_lock_bp(); {
-
-		struct post_handler_info info;
-
-		p = find_patch(ctx->pc, NULL);
-
-		if (!p) {
-			rcu_read_unlock_bp();
-			ret = ctx->pc; /* Restart instruction. */
-			goto out;
-		}
-
-		probe          = p->probe;
-		ctx->user_data = p->user_data;
-		ret            = cast(uptr, local_olx->execute_buf + sizeof(info));
-
-		/*
-		 * To avoid multiple thread local storages, we use a little bit
-		 * of the first space in the OLX buffer TLS for storing our
-		 * post probe, its continuation and the user data.
-		 */
-		if (p->post_probe) {
-
-			info.post_probe = p->post_probe;
-			info.k          = p->post_probe_k;
-			info.caller     = ctx->pc;
-			info.user_data  = p->user_data;
-
-			memcpy(local_olx->write_buf, &info, sizeof(info));
-		}
-
-		memcpy(local_olx->write_buf + sizeof(info),
-		       cast(void*, p->olx_entry.begin),
-		       p->olx_entry.size);
-
-	} rcu_read_unlock_bp();
-
-	probe(ctx);
-out:
-	return ret;
-}
-
-uptr dynamic_post_tp_entry(struct patch_probe_context *ctx)
-{
-	struct olx_tls_buffers *local_olx;
-	struct post_handler_info *info;
-
-	local_olx = get_tls_olx();
-
-	info = local_olx->write_buf;
-
-	ctx->pc        = info->caller;
-	ctx->user_data = info->user_data;
-
-	info->post_probe(ctx);
-
-	return info->k;
 }

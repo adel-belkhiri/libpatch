@@ -36,7 +36,9 @@
       (commit)
       #t)))
 
-(define* (patches! targets #:optional (trigger trigger-probe))
+(define* (patches! targets
+                   #:optional (trigger trigger-probe)
+                   #:key (post-handler %null-pointer))
   (parameterize ((capture-probe 0))
     (let ((handler
            (procedure->pointer
@@ -100,8 +102,20 @@
             valid-targets)
 
   (test-assert "patch-leaf"
-    (patch! #:target (libtest-addr "patch_me_leaf_jump")
-            #:trigger (lambda () (patch-me-leaf 0)))))
+    (letrec ((cnt 0)
+             (handler (procedure->pointer void
+                                          (lambda _ (set! cnt (1+ cnt)))
+                                          (list '*)))
+             (target (libtest-addr "patch_me_leaf_jump")))
+      (and
+       (good-commit? (lambda ()
+                       (queue% 'install
+                               #:target target
+                               #:handler handler
+                               #:post-probe handler)))
+       (patch-me-leaf 0)
+       (good-commit? (lambda () (queue% 'uninstall #:target target)))
+       (= cnt 2)))))
 
 (test-group "All architecture"
 

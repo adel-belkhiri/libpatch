@@ -1,27 +1,31 @@
 #ifndef LIBPATCH_CORE_TRAMPOLINE_H
 #define LIBPATCH_CORE_TRAMPOLINE_H
 
-#include "libpatch/patch.h"
-#include "trampoline-arch.h"
-
-enum pattern_slot_type {
+enum byte_pattern_type {
 	PATTERN_FIX,
 	PATTERN_ANY,
 };
 
-struct pattern_slot {
-	enum pattern_slot_type type;
-	u8                     byte;
+struct byte_pattern {
+	enum byte_pattern_type type;
+	union {
+		s8  byte;
+		s8  *bytes;
+	};
+	size_t bytes_cnt;
 };
 
 struct jmp_pattern {
-	struct pattern_slot slots[JMP_PATTERN_SLOT_CNT];
+	struct byte_pattern bytes[ARCH_JMP_PATTERN_BYTE_CNT];
 };
 
 extern patch_err init_trampoline(void);
 extern void fini_trampoline(void);
 
-extern patch_err acquire_trampoline(void *base, struct jmp_pattern *pat, size_t size, size_t align, uptr *wr, uptr *ex);
-extern patch_err release_trampoline(void *at_ex, size_t size);
+extern bool set_trampoline_handler(uint tag, uptr addr);
+extern bool offset_to_trampoline_handler(void *from, uint tag, ptrdiff_t *off);
+
+extern patch_err acquire_trampoline(void *base, struct jmp_pattern *pat, uptr *wr, uptr *ex);
+extern patch_err release_trampoline(void *at_ex);
 
 #endif

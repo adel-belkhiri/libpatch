@@ -57,7 +57,7 @@
              (call-with-output-file ".config.mk"
                (lambda (port)
                  (format port "prefix=~a\n" %output))))))))
-    (inputs (list capstone elfutils liburcu))
+    (inputs (list capstone elfutils librseq liburcu))
     (native-inputs
      (list
       coreutils

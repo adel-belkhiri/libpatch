@@ -103,14 +103,10 @@ pop_red_zone:
 	pop %rax
 	loop pop_red_zone
 patch_me_leaf_jump:
-	/*
-	 * We skip the first value on the red-zone because we're currenlty doing a call.
-	 * Change this when we support jump to trampoline without call.
-	 */
-	mov $1, %rax
+	mov $0, %rax
 	mov %rsp, %rsi
-	sub $16, %rsi
-	mov $15, %rcx
+	sub $0x8, %rsi
+	mov $0x10, %rcx
 loop_check:
 	cmp %rax, (%rsi)
 	jne fault

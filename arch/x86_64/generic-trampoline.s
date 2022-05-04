@@ -1,34 +1,34 @@
-        .text
+	.text
 	.global libpatch_generic_trampoline
 	.type libpatch_generic_trampoline, %function
 
 libpatch_generic_trampoline:
-       /*
-	* On x86-64, the red-zone (128 bytes above %rsp) can be used by by leaf
-	* functions without changing the content of the stack pointer.	This is a
-	* problem because we need to move %rsp before pushing anything on the stack.
-	* However, substracting an immediate value to %rsp modifies the flags register.
-	* Furthermore, the only way to save the flags register is to push it on the
-	* stack.  Thus, it's a chicken-and-egg problem.
-	*
-	* To mitigate that problem, there's two possible solutions.  The first solution
-	* is to do sixteen `push -0x8(%rsp)`.  This effectively substract 128 to %rsp
-	* while preserving the content of the red-zone.	 The second solution is the one
-	* used here and do clever `xchg` to achieve the same in a faster way.
-        *
-	* However, the current implementation of intermediate trampolines is corrupting
-	* the first 8 bytes of the red-zone.
-	*
-        * Using a testing program and perf(1), the second method as around 23 points
-	* less of overhead on a single thread program and peak at 33 points less of
-	* overhead for a 32 threads program on a 32 cores machine.
-	*
-	* To help understand the constants used, here's something to help:
-	*
-	*  128 bytes (redzone) => 0x80
-	*  152 bytes (context structure) => 0x98
-	*  280 bytes (sum of above) => 0x118
-	*/
+	/*
+	 * On x86-64, the red-zone (128 bytes above %rsp) can be used by by leaf
+	 * functions without changing the content of the stack pointer.	This is a
+	 * problem because we need to move %rsp before pushing anything on the stack.
+	 * However, substracting an immediate value to %rsp modifies the flags register.
+	 * Furthermore, the only way to save the flags register is to push it on the
+	 * stack.  Thus, it's a chicken-and-egg problem.
+	 *
+	 * To mitigate that problem, there's two possible solutions.  The first solution
+	 * is to do sixteen `push -0x8(%rsp)`.  This effectively substract 128 to %rsp
+	 * while preserving the content of the red-zone.	 The second solution is the one
+	 * used here and do clever `xchg` to achieve the same in a faster way.
+	 *
+	 * However, the current implementation of intermediate trampolines is corrupting
+	 * the first 8 bytes of the red-zone.
+	 *
+	 * Using a testing program and perf(1), the second method as around 23 points
+	 * less of overhead on a single thread program and peak at 33 points less of
+	 * overhead for a 32 threads program on a 32 cores machine.
+	 *
+	 * To help understand the constants used, here's something to help:
+	 *
+	 *  128 bytes (redzone) => 0x80
+	 *  152 bytes (context structure) => 0x98
+	 *  280 bytes (sum of above) => 0x118
+	 */
 	push -0x8(%rsp)
 	pop -0x88(%rsp)
 	pushf
@@ -38,6 +38,23 @@ libpatch_generic_trampoline:
 	xchg %rax, 0x98(%rsp)
 
 	/* status 0(%rsp) */
+
+	/* gregs */
+	movq %rax,   24(%rsp)
+	movq %rbx,   32(%rsp)
+	movq %rcx,   40(%rsp)
+	movq %rdx,   48(%rsp)
+	movq %rsi,   56(%rsp)
+	movq %rdi,   64(%rsp)
+	movq %rbp,   72(%rsp)
+	movq %r8,    80(%rsp)
+	movq %r9,    88(%rsp)
+	movq %r10,   96(%rsp)
+	movq %r11,   104(%rsp)
+	movq %r12,   112(%rsp)
+	movq %r13,   120(%rsp)
+	movq %r14,   128(%rsp)
+	movq %r15,   136(%rsp)
 
 	/* pc:
 	 *
@@ -57,32 +74,20 @@ libpatch_generic_trampoline:
 	addq $0x128, %rdi
 	movq %rdi, 16(%rsp)
 
-	/* gregs */
-	movq %rax,   24(%rsp)
-	movq %rbx,   32(%rsp)
-	movq %rcx,   40(%rsp)
-	movq %rdx,   48(%rsp)
-	movq %rsi,   56(%rsp)
-	movq %rdi,   64(%rsp)
-	movq %rbp,   72(%rsp)
-	movq %r8,    80(%rsp)
-	movq %r9,    88(%rsp)
-	movq %r10,   96(%rsp)
-	movq %r11,   104(%rsp)
-	movq %r12,   112(%rsp)
-	movq %r13,   120(%rsp)
-	movq %r14,   128(%rsp)
-	movq %r15,   136(%rsp)
 
 	/* user_data 144(%rsp) */
 
 	/* Pass context as first parameter. */
 	movq %rsp, %rdi
 
-	/* Align stack pointer to 16-byte according to System V ABI. */
+	/*
+	 * Save original stack pointer.
+	 *
+	 * NOTE!  This double push %rdi is not a bug!  It's required to keep
+	 * alignment with 16-byte a demanded by System VABI.
+	 */
 	andq $0xfffffffffffffff0, %rsp
-
-	/* Save original stack pointer. */
+	push %rdi
 	push %rdi
 
 	call dynamic_tp_entry
@@ -91,11 +96,11 @@ libpatch_generic_trampoline:
 	pop %rsp
 
 	/* Store continuation (OLX). */
-        test %rax, %rax
-        jnz got_olx
-        movq 8(%rsp), %rax
-        movq %rax, 0x120(%rsp)
-        jmp got_unpatched
+	test %rax, %rax
+	jnz got_olx
+	movq 8(%rsp), %rax
+	movq %rax, 0x120(%rsp)
+	jmp got_unpatched
 got_olx:
 	movq %rax, 0x120(%rsp)
 got_unpatched:

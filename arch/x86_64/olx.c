@@ -71,6 +71,9 @@ static void push_relative_push(bv_t **pilist, const cs_insn *insn)
 		/* movabs PC, %rax */
 		0x48, 0xb8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 
+		/* mov (%rax), %rax */
+		0x48, 0x8b, 0x00,
+
 		/* mov %rax, 0x8(%rsp) */
 		0x48, 0x89, 0x44, 0x24, 0x08,
 
@@ -82,7 +85,7 @@ static void push_relative_push(bv_t **pilist, const cs_insn *insn)
 
 	pc = insn->address + insn->size + insn->detail->x86.disp;
 
-	memcpy(emulate_push + 4, cast(void*, pc), sizeof(pc));
+	memcpy(emulate_push + 4, &pc, sizeof(pc));
 
 	*pilist = push_bytevector(*pilist, &emulate_push, sizeof(emulate_push));
 }

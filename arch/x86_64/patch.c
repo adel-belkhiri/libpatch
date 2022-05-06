@@ -394,6 +394,8 @@ patch_err make_patch_arch(struct patch_tp *tp, struct patch_struct *patch)
 {
 	patch_err ret;
 
+	ret = PATCH_EFAIL;
+
 	if (tp->flags & PATCH_FENTRY) {
 		for (size_t i=0; i<tp->insns_cnt; ++i) {
 			tp->func_off = i;

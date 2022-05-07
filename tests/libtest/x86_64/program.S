@@ -15,21 +15,17 @@ fake_printf:
 	ret
 	.align 64
 patch_me:
-        endbr64
+	endbr64
 	push   %rbp
-	mov    %rsp,%rbp
-	sub    $0x10,%rsp
-	mov    %edi,-0x4(%rbp)
-	mov    -0x4(%rbp),%eax
-	mov    %eax,%esi
+	mov    %rsp, %rbp
 	.skip 0x2b, 0x90
 patch_me_fit:
-	mov    $0x402019,%edi	/* fit */
-        cmp    $0x402019, %edi
-        je     okay
-        int3
+	mov    $0x402019, %rdi	/* fit */
+	cmp    $0x402019, %rdi
+	je     okay
+	int3
 okay:
-	mov    $0x0,%eax
+	mov    $0x0, %rax
 patch_me_relative_call:
 	call   fake_printf	/* fit */
 patch_me_relative_jump:
@@ -65,8 +61,9 @@ patch_me_relative_cmp:
 	int3
 	.skip 8, 0x00
 continue5:
-	leave
 patch_me_too_small:
+	mov %rbp, %rsp
+	pop %rbp
 	ret
 patch_me_out_of_bound:
 	.size patch_me, .-patch_me
@@ -80,37 +77,37 @@ next2:
 error:
 	int3
 
-        .global patch_me_leaf
-        .global patch_me_leaf_jump
-        .type patch_me_leaf, %function
+	.global patch_me_leaf
+	.global patch_me_leaf_jump
+	.type patch_me_leaf, %function
 patch_me_leaf:
-        mov $0, %rax
-        mov $16, %rcx
+	mov $0, %rax
+	mov $16, %rcx
 
 push_red_zone:
-        push %rax
-        inc %rax
-        loop push_red_zone
+	push %rax
+	inc %rax
+	loop push_red_zone
 
-        mov $16, %rcx
+	mov $16, %rcx
 pop_red_zone:
-        pop %rax
-        loop pop_red_zone
+	pop %rax
+	loop pop_red_zone
 patch_me_leaf_jump:
-        /*
+	/*
 	 * We skip the first value on the red-zone because we're currenlty doing a call.
 	 * Change this when we support jump to trampoline without call.
 	 */
-        mov $1, %rax
-        mov %rsp, %rbx
-        sub $16, %rbx
-        mov $15, %rcx
+	mov $1, %rax
+	mov %rsp, %rsi
+	sub $16, %rsi
+	mov $15, %rcx
 loop_check:
-        cmp %rax, (%rbx)
-        jne fault
-        inc %rax
-        sub $8, %rbx
-        loop loop_check
-        ret
-        .size patch_me_leaf, .-patch_me_leaf
-fault:  int3
+	cmp %rax, (%rsi)
+	jne fault
+	inc %rax
+	sub $8, %rsi
+	loop loop_check
+	ret
+	.size patch_me_leaf, .-patch_me_leaf
+fault:	int3

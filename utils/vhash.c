@@ -233,13 +233,19 @@ static inline void *vhash_keys(vhash_t *vhash, size_t in_bucket)
 	return (cast(void*, vhash) +
 		sizeof(vhash_t) +
 		sizeof(size_t) * vhash->bucket_cnt * 2 +
-		vhash_offset(vhash, in_bucket));
+		sizeof(size_t) * vhash_offset(vhash, in_bucket));
 }
 
 static inline void *vhash_elements(vhash_t *vhash, size_t in_bucket)
 {
-	return (vhash_keys(vhash, in_bucket) +
-		sizeof(size_t) * vhash_count(vhash, in_bucket));
+	return (cast(void*, vhash) +
+		/* Struct. */
+		sizeof(vhash_t) +
+		/* counts and offest. */
+		sizeof(size_t) * vhash->bucket_cnt * 2 +
+		/* Keys */
+		vhash->total_cnt * sizeof(size_t) +
+		vhash_offset(vhash, in_bucket) * vhash->elem_size);
 }
 
 vhash_t *hash_to_vhash(hash_t *from,
@@ -268,7 +274,7 @@ vhash_t *hash_to_vhash(hash_t *from,
 		}
 
 		if (counts_and_offsets[2 * i]) {
-			counts_and_offsets[2 * i + 1] = sum * elem_size;
+			counts_and_offsets[2 * i + 1] = sum;
 			sum += counts_and_offsets[2 * i];
 		}
 	}
@@ -285,6 +291,7 @@ vhash_t *hash_to_vhash(hash_t *from,
 
 	table->elem_size  = elem_size;
 	table->bucket_cnt = bucket_cnt;
+	table->total_cnt  = sum;
 
 	memcpy(table->counts_and_offsets, counts_and_offsets,
 	       sizeof(size_t) * bucket_cnt * 2);
@@ -293,38 +300,39 @@ vhash_t *hash_to_vhash(hash_t *from,
 	/* Second pass copy elements */
 	for (size_t i=0; i<bucket_cnt; ++i) {
 
-		struct hash_node *node;
 		void *elements;
 		size_t *keys;
 		size_t node_size;
 		size_t cnt;
-		void *it;
-		void *buf, *tmp;
+		void *buf, *cur, *el;
 
-		cnt       = vhash_count(table, i);
+		cnt = vhash_count(table, i);
+
+		if (0 == cnt) {
+			continue;
+		}
+
 		node_size = sizeof(struct hash_node) + orig_elem_size;
 
 		buf      = xcalloc(cnt, node_size);
 		keys     = vhash_keys(table, i);
 		elements = vhash_elements(table, i);
-		it       = elements;
-		tmp      = buf;
-		node     = from->buckets[i];
 
-		for (size_t j=0; j<cnt; ++j) {
-			memcpy(tmp, node, node_size);
-			tmp += node_size;
-			node = node->next;
+		cur = buf;
+		for (struct hash_node *node=from->buckets[i]; node; node=node->next) {
+			memcpy(cur, node, node_size);
+			cur += node_size;
 		}
 
 		qsort(buf, cnt, node_size, cmp_hash_node);
 
-		tmp = buf;
+		cur = buf;
+		el  = elements;
 		for (size_t j=0; j<cnt; ++j) {
-			keys[j] = cast(struct hash_node*, tmp)->key;
-			transform(cast(struct hash_node*, tmp)->blob, it);
-			it += elem_size;
-			tmp += node_size;
+			keys[j] = cast(struct hash_node*, cur)->key;
+			transform(cast(struct hash_node*, cur)->blob, el);
+			el  += elem_size;
+			cur += node_size;
 		}
 
 		xfree(buf);

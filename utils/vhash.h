@@ -3,7 +3,7 @@
 
 struct hash_node {
 	struct hash_node *next;
-        size_t key;
+	size_t key;
 	void *blob[];
 };
 
@@ -16,7 +16,8 @@ typedef struct hash {
 typedef struct vhash {
 	size_t elem_size;
 	size_t bucket_cnt;
-        size_t counts_and_offsets[];
+	size_t total_cnt;
+	size_t counts_and_offsets[];
 } vhash_t;
 
 extern hash_t *make_hash(size_t bucket_cnt, size_t elem_size);

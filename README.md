@@ -9,134 +9,125 @@ The following program does not check for all errors.  It also might not work
 on your system depending on your toolchain.
 
 ```c
-#include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include <libpatch/patch.h>
 
+static void probe(struct patch_probe_context *ctx);
+static void dummy(void);
+extern void func(int x);
+
+#define die()                                           \
+        ({                                              \
+                fputs(patch_error_string(), stderr);    \
+                exit(EXIT_FAILURE);                     \
+        })
+
+#define ensure_patch(FN, ARGS...)               \
+        ({                                      \
+                if (PATCH_OK != FN(ARGS)) {     \
+                        die();                  \
+                }                               \
+        })
+
+static void install_probe(void)
+{
+        patch_result *results;
+        size_t results_count;
+        patch_err err;
+        patch_op op = {
+                .type           = PATCH_OP_INSTALL,
+                .addr.func_sym = "func",
+                .probe          = probe,
+        };
+
+        /*
+         * Configure nothing.
+         */
+        ensure_patch(patch_init, NULL, 0);
+
+        /*
+         * We hope that 'dummy()' is of the good size.
+         * Normally, we would check the returned value of
+         * 'patch_generic_trampoline_size()' to see if its
+         * supported on the current architecture.  We would
+         * then try to find 'gsize' space for it.
+         */
+        patch_add_generic_trampoline((uintptr_t)&dummy);
+
+        ensure_patch(patch_queue, PATCH_FENTRY, &op);
+
+        patch_commit(&results, &results_count);
+
+        if (results_count > 0) {
+                puts(results[0].details);
+                exit(EXIT_FAILURE);
+        }
+
+        ensure_patch(patch_drop_results, results);
+}
+
+static int exit_value = EXIT_FAILURE;
+
 static void probe(struct patch_probe_context *ctx)
 {
-	printf("probe:\tx=%d\n",
-	       (int)ctx->gregs[PATCH_X86_64_RDI]);
+        printf("probe:\tx=%d\n",
+               (int)ctx->gregs[PATCH_X86_64_RDI]);
+
+        exit_value ^= EXIT_FAILURE;
 }
 
-static void dummy_for_generic_trampoline(void)
+static void dummy(void)
 {
-	for (int i=0; i<random(); ++i) {
-		printf("%d\n", i);
-	}
+        for (int i=0; i<random(); ++i) {
+                printf("I am useless!\n");
+        }
+
+        /* This should never be called. */
+        exit(EXIT_FAILURE);
 }
 
-void foo(int x)
+void func(int x)
 {
-	printf("foo:\tx=%d\n", x);
+        printf("func:\tx=%d\n", x);
 }
 
-int main(int argc, char *argv[])
+int main(void)
 {
-	size_t gsize;
-	uintptr_t gtrampoline;
-	uint64_t cookie;
-	patch_result_t *results;
-	size_t results_count;
-	size_t insn_offset;
-	int x;
+        int x;
 
-	if (argc < 2) {
-		printf("Usage: %s INSN-OFFSET\n", argv[0]);
-		return EXIT_FAILURE;
-	}
+        x = random();
 
-	insn_offset = atol(argv[1]);
+        install_probe();
 
-	assert(PATCH_OK ==
-	       patch_init(NULL, 0));
+        printf("main:\tx=%d\n", x);
 
-	assert(PATCH_OK ==
-	       patch_generic_trampoline_size(&gsize));
+        func(x);
 
-	/*
-	 * Hopefully gsize is smaller than our dummy function.
-	 *
-	 * Usually, an user of libpatch would find space at the end of text
-	 * segments of the binary for inserting generic trampolines.  But this
-	 * is a quick hack to do the same.
-	 */
-	gtrampoline = (uintptr_t)&dummy_for_generic_trampoline;
-	assert(PATCH_OK ==
-	       patch_add_generic_trampoline(gtrampoline));
+        ensure_patch(patch_fini);
 
-	assert(PATCH_OK ==
-	       patch_queue(0, "foo", insn_offset, PATCH_OP_INSTALL, probe, NULL, &cookie));
+        func(x);
 
-	if (PATCH_OK !=
-	    patch_commit(&results, &results_count)) {
-		for (size_t i=0; i<results_count; ++i) {
-			if (results[i].cookie == cookie) {
-				printf("Error while installing patch %d\n",
-				       results[i].reason);
-			}
-		}
-
-		/*
-		 * Always drop results after using it.  Even on failure and if results_count == 0.
-		 */
-		patch_drop_results(results);
-
-		return EXIT_FAILURE;
-	}
-
-	patch_drop_results(results);
-
-	x = random();
-
-	printf("main:\tx=%d\n", x);
-
-	foo(x);
-
-	patch_fini();
-
-	return EXIT_SUCCESS;
+        return exit_value;
 }
 ```
 
 For compiling:
 
 ```sh
-gcc -Wextra -Wall -rdynamic -Wl,-rpath=. -L . -I include/ test.c -lpatch
+gcc -g test.c -lpatch
 ```
 
-Then try to find an instruction in `foo()` that is at least 5 bytes.
-
-For example on my system:
-
-```sh
-$ objdump -d a.out | grep -A 12 '<foo>:'
-0000000000401230 <foo>:
-401230:       55                      push   %rbp
-401231:       48 89 e5                mov    %rsp,%rbp
-401234:       48 83 ec 10             sub    $0x10,%rsp
-401238:       89 7d fc                mov    %edi,-0x4(%rbp)
-40123b:       8b 45 fc                mov    -0x4(%rbp),%eax
-40123e:       89 c6                   mov    %eax,%esi
-401240:       bf 19 20 40 00          mov    $0x402019,%edi
-401245:       b8 00 00 00 00          mov    $0x0,%eax
-40124a:       e8 11 fe ff ff          call   401060 <printf@plt>
-40124f:       90                      nop
-401250:       c9                      leave
-401251:       c3                      ret
-```
-
-so I would invoke:
+then
 
 ```sh
 $ ./a.out 6
 main:   x=1804289383
 probe:  x=1804289383
-foo:    x=1804289383
+func:   x=1804289383
+func:   x=1804289383
 ```
 
 ## Dependencies
@@ -154,11 +145,13 @@ to have a shell setup for development.
 
 - capstone
 - liburcu
+- libdwarf (elfutils)
 
 ### Compilation
 
 - GCC v11
-- Guile 3.0.8 (testing)
+- Guile 3.0.8 (for testing and Scheme's bindings)
+- Make
 - pkg-config
 
 ### Developments
@@ -171,9 +164,9 @@ to have a shell setup for development.
 ### Build system
 
 Keep it simple by using a single Makefile.  Architecture dependent sources
-should be set under `arch/ARCH= and =include/libpatch/ARCH`.
+should be set under `arch/ARCH` and `include/libpatch/ARCH`.
 
-Here's the list of command you can use with the Makefile:
+Here's the list of commands you can use with the Makefile:
 
 ```sh
 # Compile
@@ -188,9 +181,14 @@ make coverage-summary.txt
 
 # Clean whole project
 make clean
+
+# Documentation
+make pdf
+make html
+make info
 ```
 
-You can customize the build using `.local.mk`, `.config.mk` is reserved for
+You can customize the build using `.local.mk`. `.config.mk` is reserved for
 distributions.
 
 ### Emacs

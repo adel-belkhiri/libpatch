@@ -93,7 +93,7 @@
     addr))
 
 (init (list
-       `(hashmap-size . 0)
+       `(hashmap-size . 2)
        `(panic-hook . ,(list void on-panic (list '* int '*)))
        `(sigill . #t)
        `(debuginfo . ".")))

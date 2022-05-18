@@ -65,7 +65,7 @@ LIBS=-pthread $(shell pkg-config --libs-only-l $(DEPS))
 ifeq ($(CC), cc)
 CC=gcc
 else ifeq ($(CC), clang)
-CFLAGS += -Wno-unknown-warning-option
+CFLAGS += -Wno-unknown-warning-option -Wno-cast-align
 endif
 
 all: libpatch.so $(GOBJECTS) $(DOCUMENTATION)

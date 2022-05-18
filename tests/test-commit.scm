@@ -79,6 +79,7 @@
                 "patch_me_relative_jump"
                 "patch_me_relative_jump_cond"
                 "patch_me_relative_mov"
+                "patch_me_redundant_mov"
                 "patch_me_relative_push"
                 "patch_me_relative_cmp"))
     (else '())))

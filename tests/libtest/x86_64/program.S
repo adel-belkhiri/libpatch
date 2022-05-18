@@ -5,6 +5,7 @@
 	.global patch_me_relative_jump
 	.global patch_me_relative_jump_cond
 	.global patch_me_relative_mov
+	.global patch_me_redundant_mov
 	.global patch_me_relative_push
 	.global patch_me_relative_cmp
 	.global patch_me_too_small
@@ -45,22 +46,30 @@ patch_me_relative_mov:
 	int3
 	.skip 8, 0x00
 continue3:
+	mov $0xafafaf, %rcx
+patch_me_redundant_mov:
+	.skip 12, 0x66
+	mov %rcx, %rax
+	cmp %rcx, %rax
+	jz continue4
+	int3
+continue4:
 	movq $0xafafafaf, %rax
 patch_me_relative_push:
 	push 0x7(%rip)
 	pop %rax
 	test %rax, %rax
-	jz continue4
-	int3
-	.skip 8, 0x00
-continue4:
-	movq $0x00000000, %rax
-patch_me_relative_cmp:
-	cmp 0x3(%rip), %rax
-	je continue5
+	jz continue5
 	int3
 	.skip 8, 0x00
 continue5:
+	movq $0x00000000, %rax
+patch_me_relative_cmp:
+	cmp 0x3(%rip), %rax
+	je continue6
+	int3
+	.skip 8, 0x00
+continue6:
 patch_me_too_small:
 	mov %rbp, %rsp
 	pop %rbp

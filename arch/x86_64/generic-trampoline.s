@@ -112,14 +112,20 @@ got_unpatched:
 
 	/* gregs */
 	movq 24(%rsp),	%rax
+        movq 32(%rsp),  %rbx
 	movq 40(%rsp),	%rcx
 	movq 48(%rsp),	%rdx
 	movq 56(%rsp),	%rsi
 	movq 64(%rsp),	%rdi
+        movq 72(%rsp),  %rbp
 	movq 80(%rsp),	%r8
 	movq 88(%rsp),	%r9
 	movq 96(%rsp),	%r10
 	movq 104(%rsp), %r11
+        movq 112(%rsp), %r12
+        movq 120(%rsp), %r13
+        movq 128(%rsp), %r14
+        movq 136(%rsp), %r15
 
 	/* Restore red-zone and flags */
 	xchg %rax, 0x98(%rsp)

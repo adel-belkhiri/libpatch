@@ -28,7 +28,7 @@
 (define-public libpatch
   (package
     (name "libpatch")
-    (version "1.0.1")
+    (version "1.1.0")
     (source
      (local-file ".." "libpatch"
                  #:recursive? #t

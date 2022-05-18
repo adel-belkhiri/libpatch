@@ -123,7 +123,7 @@ gcc -g test.c -lpatch
 then
 
 ```sh
-$ ./a.out 6
+$ ./a.out
 main:   x=1804289383
 probe:  x=1804289383
 func:   x=1804289383

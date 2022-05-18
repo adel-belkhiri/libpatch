@@ -9,9 +9,6 @@
 
 #ifndef __ASSEMBLER__
 
-#  define ARCH_THREADS_SYNC (1 << 0)
-#  define ARCH_CORES_SYNC   (1 << 1)
-
 enum patch_arch_algo {
 	ARCH_ALGO_FIT = 1,
 };

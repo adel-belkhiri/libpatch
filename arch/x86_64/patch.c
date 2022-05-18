@@ -230,17 +230,13 @@ static void fini_sigtrap(void)
 	sigaction(trap_sig, &act, NULL);
 }
 
-static ulong state = 0;
-
 void patch_begin_arch(void)
 {
-	state = 0;
+	/* NOP */
 }
 
 void patch_arch(struct patch_struct *patch)
 {
-	state |= patch->arch.flags;
-
 	switch (patch->arch.algo) {
 	case ARCH_ALGO_FIT:
 		store_trap(patch);
@@ -248,15 +244,14 @@ void patch_arch(struct patch_struct *patch)
 	}
 
 	cds_list_add(&patch->node, &patches_list);
+
+	/* Make sure that everyone see the locks on the regions. */
+	sync_cores();
 }
 
 void patch_end_arch(void)
 {
 	struct patch_struct *patch, *n;
-
-	if (state & ARCH_CORES_SYNC) {
-		sync_cores();
-	}
 
 	cds_list_for_each_entry(patch, &patches_list, node){
 
@@ -267,9 +262,8 @@ void patch_end_arch(void)
 		}
 	}
 
-	if (state & ARCH_CORES_SYNC) {
-		sync_cores();
-	}
+	/* Make sure everyone see the change in the regions before unlocking. */
+	sync_cores();
 
 	cds_list_for_each_entry_safe(patch, n, &patches_list, node){
 
@@ -285,13 +279,11 @@ void patch_end_arch(void)
 
 void unpatch_begin_arch(void)
 {
-	state = 0;
+	/* NOP */
 }
 
 void unpatch_arch(struct patch_struct *patch)
 {
-	state |= patch->arch.flags;
-
 	switch (patch->arch.algo) {
 	case ARCH_ALGO_FIT:
 		store_trap(patch);
@@ -299,15 +291,14 @@ void unpatch_arch(struct patch_struct *patch)
 	}
 
 	cds_list_add(&patch->node, &patches_list);
+
+	/* Make sure everyone see the lock on the regions. */
+	sync_cores();
 }
 
 void unpatch_end_arch(void)
 {
 	struct patch_struct *patch, *n;
-
-	if (state & ARCH_CORES_SYNC) {
-		sync_cores();
-	}
 
 	cds_list_for_each_entry(patch, &patches_list, node) {
 
@@ -318,9 +309,8 @@ void unpatch_end_arch(void)
 		}
 	}
 
-	if (state & ARCH_CORES_SYNC) {
-		sync_cores();
-	}
+	/* Make sure everyone see the change in the regions before unlocking. */
+	sync_cores();
 
 	cds_list_for_each_entry_safe(patch, n, &patches_list, node) {
 
@@ -333,13 +323,13 @@ void unpatch_end_arch(void)
 		cds_list_del(&patch->node);
 	}
 
+	/* Signal to everyone that we're about to reclaim memory. */
 	sync_rseq();
 }
 
 static patch_err patch_fit_insn(const struct patch_tp *tp, struct patch_struct *patch)
 {
 	struct patch_insn *insn;
-	uptr start, end;
 
 	insn = &patch->orig_insns[0];
 
@@ -353,15 +343,6 @@ static patch_err patch_fit_insn(const struct patch_tp *tp, struct patch_struct *
 	make_olx(&tp->insns[tp->func_off],
 		 patch->orig_insns_count,
 		 &patch->olx_entry);
-
-	start = patch->orig_insns[0].address;
-	end   = start + patch->orig_insns[0].size;
-
-	if (align_to_cache_line(start) != align_to_cache_line(end)){
-		patch->arch.flags = ARCH_CORES_SYNC;
-	} else {
-		patch->arch.flags = 0;
-	}
 
 	return PATCH_OK;
 }

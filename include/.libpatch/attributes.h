@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: LGPL-2.1-only
+ *
+ * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+ */
+
 #if !defined(__has_attribute) || !defined(__has_builtin)
 #  ifdef __GNUC__
 #    include ".libpatch/compat-gcc.h"

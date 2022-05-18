@@ -1,5 +1,10 @@
+/*
+ * SPDX-License-Identifier: LGPL-2.1-only
+ *
+ * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+ */
+
 #define _GNU_SOURCE
-#define _LGPL_SOURCE
 #include ".libpatch/keywords.h"
 #include ".libpatch/attributes.h"
 #include ".libpatch/types.h"

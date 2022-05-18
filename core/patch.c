@@ -1,5 +1,5 @@
 /*
- * SPDX-License-Identifier: GPL-2.0
+ * SPDX-License-Identifier: LGPL-2.1-only
  *
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
@@ -84,7 +84,7 @@ static patch_err make_patch(struct patch_tp *tp)
 
 	INIT_ERR(ret, "make_patch");
 
-	INIT_LIST_HEAD(&patch.node);
+	CDS_INIT_LIST_HEAD(&patch.node);
 
 	patch.probe            = tp->probe;
 	patch.user_data        = tp->user_data;

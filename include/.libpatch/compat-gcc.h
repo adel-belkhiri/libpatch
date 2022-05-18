@@ -1,7 +1,9 @@
 /*
- * Taken from: Linux System Programming - Robert Love.  With some
- * little extra.
+ * SPDX-License-Identifier: LGPL-2.1-only
+ *
+ * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
+
 #if __GNUC__ >= 10
 #  define __alloc_size(...)  __attribute__((__alloc_size__(__VA_ARGS__)))
 #  define __alloc            __attribute__((__malloc__))

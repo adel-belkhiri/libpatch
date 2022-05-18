@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: MIT
+ *
+ * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+ */
+
 #ifndef LIBPATCH_X86_64_PATCH_H
 #define LIBPATCH_X86_64_PATCH_H
 

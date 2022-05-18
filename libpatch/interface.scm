@@ -1,6 +1,6 @@
-;;; SPDX-License-Identifier: GPL-2.0
-;;;
-;;; Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+;; SPDX-License-Identifier: GPL-3.0-or-later
+;;
+;; Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
 
 ;;; Commentary:
 ;;;

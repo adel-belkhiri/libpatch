@@ -1,5 +1,5 @@
 /*
- * SPDX-License-Identifier: GPL-2.0
+ * SPDX-License-Identifier: LGPL-2.1-only
  *
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
@@ -33,7 +33,7 @@ int tgkill(pid_t tgid, pid_t tid, int sig)
 	return syscall(SYS_tgkill, tgid, tid, sig);
 }
 
-LIST_HEAD(patches_list);
+CDS_LIST_HEAD(patches_list);
 
 static void store_byte(uptr at, u8 byte)
 {
@@ -247,7 +247,7 @@ void patch_arch(struct patch_struct *patch)
 		break;
 	}
 
-	list_add(&patch->node, &patches_list);
+	cds_list_add(&patch->node, &patches_list);
 }
 
 void patch_end_arch(void)
@@ -258,7 +258,7 @@ void patch_end_arch(void)
 		sync_cores();
 	}
 
-	list_for_each_entry(patch, &patches_list, node){
+	cds_list_for_each_entry(patch, &patches_list, node){
 
 		switch (patch->arch.algo) {
 		case ARCH_ALGO_FIT:
@@ -271,7 +271,7 @@ void patch_end_arch(void)
 		sync_cores();
 	}
 
-	list_for_each_entry_safe(patch, n, &patches_list, node){
+	cds_list_for_each_entry_safe(patch, n, &patches_list, node){
 
 		switch (patch->arch.algo) {
 		case ARCH_ALGO_FIT:
@@ -279,7 +279,7 @@ void patch_end_arch(void)
 			break;
 		}
 
-		list_del(&patch->node);
+		cds_list_del(&patch->node);
 	}
 }
 
@@ -298,7 +298,7 @@ void unpatch_arch(struct patch_struct *patch)
 		break;
 	}
 
-	list_add(&patch->node, &patches_list);
+	cds_list_add(&patch->node, &patches_list);
 }
 
 void unpatch_end_arch(void)
@@ -309,7 +309,7 @@ void unpatch_end_arch(void)
 		sync_cores();
 	}
 
-	list_for_each_entry(patch, &patches_list, node) {
+	cds_list_for_each_entry(patch, &patches_list, node) {
 
 		switch (patch->arch.algo) {
 		case ARCH_ALGO_FIT:
@@ -322,7 +322,7 @@ void unpatch_end_arch(void)
 		sync_cores();
 	}
 
-	list_for_each_entry_safe(patch, n, &patches_list, node) {
+	cds_list_for_each_entry_safe(patch, n, &patches_list, node) {
 
 		switch (patch->arch.algo) {
 		case ARCH_ALGO_FIT:
@@ -330,7 +330,7 @@ void unpatch_end_arch(void)
 			break;
 		}
 
-		list_del(&patch->node);
+		cds_list_del(&patch->node);
 	}
 
 	sync_rseq();

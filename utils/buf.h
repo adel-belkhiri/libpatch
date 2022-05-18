@@ -1,10 +1,7 @@
-#ifndef LIBPATCH_UTILS_BUF_H
-#define LIBPATCH_UTILS_BUF_H
-
 /*
- * SPDX-License-Identifier: GPL-2.0
+ * SPDX-License-Identifier: LGPL-2.1-only
  *
- * Copyright (c) 2020 Olivier Dion <olivier.dion@polymtl.ca>
+ * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  *
  * utils/buf.h - Stretch buffer
  *
@@ -25,6 +22,10 @@
  * Finally, it's possible to iterate over a buffer with buf_for_each() and
  * buf_for_each_reverse().
  */
+
+
+#ifndef LIBPATCH_UTILS_BUF_H
+#define LIBPATCH_UTILS_BUF_H
 
 #include <string.h>
 

@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: LGPL-2.1-only
+ *
+ * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+ */
+
 #ifndef LIBPATCH_CORE_INTERNAL_H
 #define LIBPATCH_CORE_INTERNAL_H
 
@@ -59,7 +65,7 @@ struct patch_insn {
 };
 
 struct patch_struct {
-	struct list_head node;
+	struct cds_list_head node;
 	struct patch_struct_arch arch;
 	patch_probe probe;
 	void *user_data;

@@ -1,3 +1,7 @@
+;; SPDX-License-Identifier: GPL-3.0-or-later
+;;
+;; Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+
 (define-module (libpatch ffi)
   #:use-module (ice-9 match)
   #:use-module (libpatch interface)

@@ -1,5 +1,5 @@
 /*
- * SPDX-License-Identifier: GPL-2.0
+ * SPDX-License-Identifier: LGPL-2.1-only
  *
  * Copyright (c) 2021 Olivier Dion <olivier.dion@polymtl.ca>
  *

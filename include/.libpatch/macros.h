@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: LGPL-2.1-only
+ *
+ * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+ */
+
 #define CAT_PRIMITIVE(X, Y) X ## Y
 #define CAT(X, Y) CAT_PRIMITIVE(X, Y)
 
@@ -21,8 +27,8 @@
 #define MLL_AND(B1, B2, ...) B1(B2(1, 0), 0)
 
 /*
- * The linker can goes haywaire with alignement of structure placed in ELF
- * section.  This is a huge problem for iterator on such section.  Forcing
+ * The linker can goes haywire with alignement of structures placed in ELF
+ * section.  This is a huge problem for iterators on such section.  Forcing
  * alignement of 8 bytes for structures on 64-bit architectures seems to solve
  * the issue.  For 32-bit architectures, the structures must be aligned to 4
  * bytes boundary instead.
@@ -50,13 +56,12 @@
 		((type *)(var - offsetof(type, member)));		\
 	})
 
-#define container_of(ptr, type, member) \
+#define container_of(ptr, type, member)					\
 	container_of_primitive(MAKE_ID(container_of), ptr, type, member)
 
 #define array_size(arr)           (sizeof(arr) / sizeof((arr)[0]))
 #define field_size(x, field)      (sizeof((typeof(x)*)0)->field)
 #define field_sizeof(type, field) (sizeof((type*)0)->field)
 #define paddingof(A, B)           ((alignof(A) - alignof(B)) % alignof(A))
-#define range(a, b) (a) ... (b)
 #define typecheck(X, Y)           __builtin_types_compatible_p(X, Y)
 #define cast(type, value)         ((type)(value))

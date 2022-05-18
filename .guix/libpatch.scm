@@ -1,3 +1,7 @@
+;; SPDX-License-Identifier: GPL-3.0-or-later
+;;
+;; Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+
 (define-module (libpatch)
   #:use-module (gnu packages)
   #:use-module (gnu packages base)
@@ -72,7 +76,7 @@ tracers, debuggers and other tools for insertion of probes in a program at
 runtime.  it has many strategies to minimize probe's overhead and maximize
 possible coverage.  the library support many popular hardware architecture.")
     (home-page "https://gitlab.com/oldiob/libpatch")
-    (license (list gpl2))))
+    (license (list lgpl2.1 expat gpl3+))))
 
 ;;; Note that this build is not deterministic because of ASAN.
 (define-public libpatch/cov

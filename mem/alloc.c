@@ -1,11 +1,10 @@
 /*
- * SPDX-License-Identifier: GPL-2.0
+ * SPDX-License-Identifier: LGPL-2.1-only
  *
  * Copyright (C) 2019 Olivier Dion <olivier.dion@polymtl.ca>
  *
  * mem/alloc.c - Malloc family wrapper.
  */
-
 
 #include <stdlib.h>
 

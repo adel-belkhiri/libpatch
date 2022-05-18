@@ -1,3 +1,8 @@
+	/*
+	 * SPDX-License-Identifier: LGPL-2.1-only
+	 *
+	 * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+	 */
 	.text
 	.global libpatch_generic_trampoline
 	.type libpatch_generic_trampoline, %function

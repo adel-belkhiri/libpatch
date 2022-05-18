@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: LGPL-2.1-only
+ *
+ * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+ */
+
 #define static_assert(COND...) _Static_assert(COND)
 
 #ifdef DEBUG
@@ -24,7 +30,7 @@ static inline bool assert_align(void *ptr, unsigned long align)
 }
 #define assert_align(PTR) assert_align(PTR, _Alignof(typeof(*PTR)))
 
-#define static_assert_type_align(type, alignement)	\
+#define static_assert_type_align(type, alignement)			\
 	static_assert(alignement == _Alignof(type), "Bad alignment of type")
 
 static inline bool assert_pow2(unsigned long N)

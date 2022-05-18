@@ -1,0 +1,58 @@
+Libpatch is provided under the terms of the GNU Lesser
+General Public License v2.1 only:
+
+	SPDX-License-Identifier: LGPL-2.1-only
+
+According with:
+
+	LICENSES/LGPL-2.1
+
+It is intended to allow the linkage of the library with both free and
+proprietary software.
+
+
+Public header files are provided under the terms of the MIT License:
+
+	SPDX-License-Identifier: MIT
+
+According with:
+
+	LICENSES/MIT
+
+This applies to:
+
+	include/libpatch/patch.h
+	include/libpatch/x86_64/patch.h
+
+Documentation files are provided under the terms of the GNU Free Documentation
+License v1.3:
+
+	SPDX-License-Identifier GFDL-1.3
+
+According with:
+
+	doc/fdl-1.3.texi
+
+This applies to all files at the exception of fdl-1.3.texi under:
+
+	doc/
+        
+The Guile's bindings are provided under the terms of the GNU Generic Public
+License v3.0 or later:
+
+        SPDX-License-Identifier: GPL-3.0-or-later
+
+According with:
+
+        LICENSES/GPL-3.0
+
+This applies to files matching the glob:
+
+	libpatch/*.scm
+
+In addition, other licenses may also apply, see SPDX-License-Identifier in
+individual files.
+
+Finally, assume that files without any SPDX-License-Identifier or that were not
+mentionned above are under the GNU Generic Public License V3.0 or later.  In
+doubt, contact me at olivier.dion@polymtl.ca.

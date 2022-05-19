@@ -15,8 +15,9 @@
 (define* (queue% type
                  #:key
                  (target default-target)
-                 (handler %null-pointer))
-  (apply queue (list type handler target)))
+                 (handler null-handler)
+                 (post-probe %null-pointer))
+  (apply queue (list type handler target #:post-probe post-probe)))
 
 (define (bad-commit? queue-command)
   (let ((cookie (queue-command)))
@@ -119,6 +120,20 @@
     (and
      (good-commit? (lambda () (queue% 'install)))
      (good-commit? (lambda () (queue% 'uninstall)))))
+
+  (test-assert "Patch with post-probe"
+    (letrec ((cnt 0)
+             (handler (procedure->pointer void
+                                          (lambda _ (set! cnt (1+ cnt)))
+                                          (list '*))))
+      (and
+       (good-commit? (lambda ()
+                       (queue% 'install
+                               #:handler handler
+                               #:post-probe handler)))
+       (trigger-probe)
+       (good-commit? (lambda () (queue% 'uninstall)))
+       (= cnt 2))))
 
   ;; We do this multiple time while shuffling the valid targets for better
   ;; coverage.

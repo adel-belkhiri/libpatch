@@ -87,6 +87,7 @@ static patch_err make_patch(struct patch_tp *tp)
 	CDS_INIT_LIST_HEAD(&patch.node);
 
 	patch.probe            = tp->probe;
+	patch.post_probe       = tp->post_probe;
 	patch.user_data        = tp->user_data;
 	patch.orig_insns_count = 0;
 
@@ -255,10 +256,19 @@ patch_err patch_queue(u64 flags, patch_op *op)
 
 	switch (op->type) {
 	case PATCH_OP_INSTALL:
-		Q   = &to_patch;
+
+		if (NULL == op->probe) {
+			err_push("Probe is NULL");
+			ret = PATCH_EINVAL;
+			goto bad_probe;
+		}
+
+		Q = &to_patch;
+
 		break;
+
 	case PATCH_OP_UNINSTALL:
-		Q   = &to_unpatch;
+		Q = &to_unpatch;
 		break;
 	default:
 		err_push("Invalid operation type");
@@ -293,21 +303,23 @@ patch_err patch_queue(u64 flags, patch_op *op)
 
 	pop = make_pending_op();
 
-	pop->type         = op->type;
-	pop->tp.flags     = flags;
-	pop->tp.probe     = op->probe;
-	pop->tp.user_data = op->user_data;
-	pop->tp.addr      = addr;
-	pop->tp.func_addr = func_addr;
-	pop->tp.func_off  = func_insn_offset;
-	pop->tp.insns_cnt = insns_cnt;
-	pop->tp.insns     = insns;
-	pop->err          = false;
+	pop->type          = op->type;
+	pop->tp.flags      = flags;
+	pop->tp.probe      = op->probe;
+	pop->tp.post_probe = op->post_probe;
+	pop->tp.user_data  = op->user_data;
+	pop->tp.addr       = addr;
+	pop->tp.func_addr  = func_addr;
+	pop->tp.func_off   = func_insn_offset;
+	pop->tp.insns_cnt  = insns_cnt;
+	pop->tp.insns      = insns;
+	pop->err           = false;
 
 	pop->cookie = op->cookie = next_cookie++;
 	add_to_list(pop, Q);
 
 disasm_err:
+bad_probe:
 bad_op_type:
 	RETURN_ERR(ret);
 }
@@ -348,8 +360,10 @@ static void copy_mini_patch(void *helement, void *velement)
 	struct patch_struct_mini *pm = velement;
 	struct patch_struct *p       = helement;
 
-	pm->user_data = p->user_data;
-	pm->probe     = p->probe;
+	pm->user_data    = p->user_data;
+	pm->probe        = p->probe;
+	pm->post_probe   = p->post_probe;
+	pm->post_probe_k = p->post_probe_k;
 
 	copy_olx_entry(&p->olx_entry, &pm->olx_entry);
 }
@@ -733,6 +747,12 @@ patch_err patch_add_generic_trampoline(uptr at)
 	return PATCH_ENOTSUP;
 }
 
+struct post_handler_info {
+	patch_probe post_probe;
+	uptr        k;
+	void       *user_data;
+};
+
 uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx)
 {
 	struct patch_struct_mini *p;
@@ -744,26 +764,59 @@ uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx)
 	probe     = NULL;
 	local_olx = get_tls_olx();
 
-	rcu_read_lock_bp();
+	rcu_read_lock_bp(); {
 
-	p = vfind_patch(ctx->pc);
+		struct post_handler_info info;
 
-	if (!p) {
-		goto got_unpatched;
-	}
+		p = vfind_patch(ctx->pc);
 
-	probe          = p->probe;
-	ctx->user_data = p->user_data;
-	ret            = cast(uptr, local_olx->execute_buf);
+		if (!p) {
+			rcu_read_unlock_bp();
+			ret = ctx->pc; /* Restart instruction. */
+			goto out;
+		}
 
-	memcpy(local_olx->write_buf, cast(void*, p->olx_entry.begin), p->olx_entry.size);
+		probe          = p->probe;
+		ctx->user_data = p->user_data;
+		ret            = cast(uptr, local_olx->execute_buf + sizeof(info));
 
-got_unpatched:
-	rcu_read_unlock_bp();
+		/*
+		 * To avoid multiple thread local storages, we use a little bit
+		 * of the first space in the OLX buffer TLS for storing our
+		 * post probe, its continuation and the user data.
+		 */
+		if (p->post_probe) {
 
-	if (probe) {
-		probe(ctx);
-	}
+			info.post_probe = p->post_probe;
+			info.k          = p->post_probe_k;
+			info.user_data  = p->user_data;
 
+			memcpy(local_olx->write_buf, &info, sizeof(info));
+		}
+
+		memcpy(local_olx->write_buf + sizeof(info),
+		       cast(void*, p->olx_entry.begin),
+		       p->olx_entry.size);
+
+	} rcu_read_unlock_bp();
+
+	probe(ctx);
+out:
 	return ret;
+}
+
+uptr dynamic_post_tp_entry(struct patch_probe_context *ctx)
+{
+	struct olx_tls_buffers *local_olx;
+	struct post_handler_info *info;
+
+	local_olx = get_tls_olx();
+
+	info = local_olx->write_buf;
+
+	ctx->user_data = info->user_data;
+
+	info->post_probe(ctx);
+
+	return info->k;
 }

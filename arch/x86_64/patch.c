@@ -195,7 +195,7 @@ static void on_trap(int sig, siginfo_t *info, void *ucontext)
 	 * The correct thing to do here is to simply return.
 	 */
 	if (likely(find_patch(rip))) {
-		mctx->gregs[REG_RIP] = cast(greg_t, &libpatch_generic_trampoline);
+		mctx->gregs[REG_RIP] = cast(greg_t, &generic_handler);
 		mctx->gregs[REG_RSP] -= 8;
 		memcpy(cast(void*, mctx->gregs[REG_RSP]), &next, sizeof(next));
 	}
@@ -330,6 +330,7 @@ void unpatch_end_arch(void)
 static patch_err patch_fit_insn(const struct patch_tp *tp, struct patch_struct *patch)
 {
 	struct patch_insn *insn;
+	uptr olx_k;
 
 	insn = &patch->orig_insns[0];
 
@@ -340,8 +341,16 @@ static patch_err patch_fit_insn(const struct patch_tp *tp, struct patch_struct *
 	insn->olx_offset = 0;
 	patch->arch.algo = ARCH_ALGO_FIT;
 
+	if (patch->post_probe) {
+		olx_k               = cast(uptr, &generic_post_handler);
+		patch->post_probe_k = insn->address + insn->size;
+	} else {
+		olx_k = insn->address + insn->size;
+	}
+
 	make_olx(&tp->insns[tp->func_off],
 		 patch->orig_insns_count,
+		 olx_k,
 		 &patch->olx_entry);
 
 	return PATCH_OK;
@@ -470,7 +479,7 @@ void patch_fini_arch(void)
 
 void add_generic_trampoline_arch(uptr at)
 {
-	store_abs_jump(at, cast(uptr, libpatch_generic_trampoline));
+	store_abs_jump(at, cast(uptr, generic_handler));
 
 	generic_trampoline = at;
 }

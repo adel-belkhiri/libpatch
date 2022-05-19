@@ -152,7 +152,7 @@ static void push_relative_generic(bv_t **pilist, const cs_insn *insn, enum x86_r
 	*pilist = push_bytevector(*pilist, &pop, sizeof(pop));
 }
 
-static void phase1(cs_insn *insns, size_t insns_cnt,
+static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 		   bv_t **pdisps, bv_t **pilist, bv_t **pdlist)
 {
 	bv_t *disps, *ilist, *dlist;
@@ -321,14 +321,8 @@ static void phase1(cs_insn *insns, size_t insns_cnt,
 	 * TODO: We dont need this last jump if last instruction is an
 	 * inconditional branch.
 	 */
-	{
-		cs_insn *last_insn;
+	push_abs_jump(&disps, &ilist, &dlist, k);
 
-		last_insn = &insns[insns_cnt - 1];
-
-		push_abs_jump(&disps, &ilist, &dlist,
-			      last_insn->address + last_insn->size);
-	}
 
 	*pdisps = disps;
 	*pilist = ilist;
@@ -374,13 +368,13 @@ static void merge(bv_t *ilist, bv_t *dlist, struct olx_entry *entry)
 	memcpy(buf + ilist->cnt, dlist->bytes, dlist->cnt);
 }
 
-void make_olx(cs_insn *insns, size_t insns_cnt, struct olx_entry *entry)
+void make_olx(cs_insn *insns, size_t insns_cnt, uptr k, struct olx_entry *entry)
 {
 	bv_t *displacements;
 	bv_t *instruction_list;
 	bv_t *data_list;
 
-	phase1(insns, insns_cnt,
+	phase1(insns, insns_cnt, k,
 	       &displacements,
 	       &instruction_list,
 	       &data_list);

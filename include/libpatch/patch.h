@@ -84,11 +84,12 @@ typedef enum patch_op_type {
 } patch_op_type;
 
 typedef struct patch_op {
-	patch_op_type type;	 /*< What's the operation.					       */
-	patch_addr    addr;	 /*< Address of to apply the operation.				       */
-	patch_probe   probe;	 /*< User probe.  Only read if @type is %PATCH_OP_INSTALL.	       */
-	void	     *user_data; /*< User data for @probe.  Only read if @type is %PATCH_OP_INSTALL.   */
-	uint64_t      cookie;	 /*< Unique cookie for referencing the operation.  See patch_cancel(). */
+	patch_op_type type;	  /*< What's the operation.                                  */
+	patch_addr    addr;	  /*< Address where to apply the operation.                  */
+	patch_probe   probe;      /*< Probe executed before the execution of the OLX buffer. */
+	patch_probe   post_probe; /*< Probe executed after the execution of the OLX buffer.  */
+	void	     *user_data;  /*< User data for @probe and @post_probe.                  */
+	uint64_t      cookie;	  /*< Unique cookie for referencing the operation.           */
 } patch_op;
 
 /*

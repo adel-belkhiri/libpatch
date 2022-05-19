@@ -66,6 +66,9 @@
     ((x86_64) (libtest-addr "patch_me_fit"))
     (else #f)))
 
+(define null-handler
+  (procedure->pointer void (const #t) (list '*)))
+
 (define (shuffle lst)
   (let lp ((lst lst)
            (shuffled '())

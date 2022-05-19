@@ -11,7 +11,7 @@
 (define* (queue% type
                  #:key
                  (target default-target)
-                 (handler %null-pointer))
+                 (handler null-handler))
   (apply queue (list type handler target)))
 
 (test-begin "Operation scheduling")

@@ -34,7 +34,7 @@ struct patch_struct_arch {
 /* rax, rax, movabs, mov, pop, ABS_JMP */
 #  define ABS_CALL_SIZE (1 + 1 + 10 + 5 + 1 + ABS_JMP_SIZE)
 
-extern void make_olx(cs_insn *insns, size_t insns_cnt, struct olx_entry *entry);
+extern void make_olx(cs_insn *insns, size_t insns_cnt, uptr k, struct olx_entry *entry);
 extern void drop_all_olx_buffers(void);
 
 #endif	/* ! __ASSEMBLER__ */

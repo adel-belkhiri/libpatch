@@ -43,14 +43,15 @@
 
 
 struct patch_tp {
-	u64             flags;     /*< Flags passed when queued.                 */
-	void           *user_data; /*< User data passed to context.              */
-	patch_probe     probe;	   /*< Probe to be call at tracepoint.           */
-	uptr            addr;      /*< Adress of tracepoint.                     */
-	uptr            func_addr; /*< Address of function where tracepoint is.  */
-	size_t          func_off;  /*< Patch instruction offset in function.     */
-	size_t          insns_cnt; /*< Instruction count in function.            */
-	cs_insn        *insns;     /*< Instructions of function.                 */
+	u64             flags;      /*< Flags passed when queued.                 */
+	void           *user_data;  /*< User data passed to context.              */
+	patch_probe     probe;	    /*< Probe to be call at tracepoint.           */
+	patch_probe     post_probe; /*< Probe to call after olx.                  */
+	uptr            addr;       /*< Adress of tracepoint.                     */
+	uptr            func_addr;  /*< Address of function where tracepoint is.  */
+	size_t          func_off;   /*< Patch instruction offset in function.     */
+	size_t          insns_cnt;  /*< Instruction count in function.            */
+	cs_insn        *insns;      /*< Instructions of function.                 */
 };
 
 /*
@@ -68,6 +69,8 @@ struct patch_struct {
 	struct cds_list_head node;
 	struct patch_struct_arch arch;
 	patch_probe probe;
+	patch_probe post_probe;
+	uptr post_probe_k;
 	void *user_data;
 	struct olx_entry olx_entry;
 	uptr trampoline_region;
@@ -78,9 +81,11 @@ struct patch_struct {
 };
 
 struct patch_struct_mini {
-	patch_probe probe;
-	void *user_data;
+	patch_probe      probe;
+	void            *user_data;
 	struct olx_entry olx_entry;
+	patch_probe      post_probe;
+	uptr             post_probe_k; /*< Continuation of post probe. */
 };
 
 static inline void copy_patch_insn(struct patch_insn *pinsn, cs_insn *cinsn)
@@ -120,8 +125,8 @@ extern void unpatch_end_arch(void);
 extern patch_err make_patch_arch(struct patch_tp *tp, struct patch_struct *patch);
 extern int drop_patch_arch(struct patch_struct *patch);
 
-extern void libpatch_generic_trampoline(void);
-extern void libpatch_generic_trampoline_post(void);
+extern void generic_handler(void);
+extern void generic_post_handler(void);
 
 extern uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx);
 

@@ -6,11 +6,12 @@
 
 (define cnd (make-condition-variable))
 (define mtx (make-mutex))
-(define duration (* 60 3))
+(define duration (* 60 5))
 (define continue? (make-atomic-box #t))
 
 (define hit-cnt (make-atomic-box 0))
 (define patch-hit-cnt (make-atomic-box 0))
+(define patch-post-hit-cnt (make-atomic-box 0))
 
 (define (atomic-box-fetch-and-apply! box op value)
   (let ((old (atomic-box-ref box)))
@@ -29,11 +30,15 @@
                    void (lambda _
                           (atomic-box-fetch-and-apply! patch-hit-cnt + 1))
                    (list '*)))
+         (post-handler (procedure->pointer
+                   void (lambda _
+                          (atomic-box-fetch-and-apply! patch-post-hit-cnt + 1))
+                   (list '*)))
          (patcher
           (begin-thread
            (while (atomic-box-ref continue?)
              (begin
-               (queue 'install handler default-target)
+               (queue 'install handler default-target #:post-probe post-handler)
                (commit)
                (usleep (random 100000))
                (queue 'uninstall %null-pointer default-target)
@@ -48,8 +53,11 @@
       (sleep duration)
       (atomic-box-set! continue? #f)
       (for-each (cut join-thread <>) (cons patcher workers)))
-    (> (atomic-box-ref hit-cnt)
-       (atomic-box-ref patch-hit-cnt))))
+    (and
+     (= (atomic-box-ref patch-hit-cnt)
+        (atomic-box-ref patch-post-hit-cnt))
+     (> (atomic-box-ref hit-cnt)
+        (atomic-box-ref patch-hit-cnt)))))
 
 (add-generic-trampoline!)
 

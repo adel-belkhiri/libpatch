@@ -112,6 +112,7 @@
 
 (define* (queue type probe addr
                 #:key
+                (post-probe %null-pointer)
                 (user-data %null-pointer))
   (let* ((type (case type
                  ((install) ffi:PATCH_OP_INSTALL)
@@ -121,6 +122,7 @@
                             (list type
                                   (ffi:make-patch-addr addr)
                                   probe
+                                  post-probe
                                   user-data
                                   0))))
     (if (apply queue% (list 0 op))

@@ -244,16 +244,16 @@ void patch_arch(struct patch_struct *patch)
 	}
 
 	cds_list_add(&patch->node, &patches_list);
-
-	/* Make sure that everyone see the locks on the regions. */
-	sync_cores();
 }
 
 void patch_end_arch(void)
 {
 	struct patch_struct *patch, *n;
 
-	cds_list_for_each_entry(patch, &patches_list, node){
+	/* Make sure that everyone see the locks on the regions. */
+	sync_cores();
+
+	cds_list_for_each_entry(patch, &patches_list, node) {
 
 		switch (patch->arch.algo) {
 		case ARCH_ALGO_FIT:
@@ -265,7 +265,7 @@ void patch_end_arch(void)
 	/* Make sure everyone see the change in the regions before unlocking. */
 	sync_cores();
 
-	cds_list_for_each_entry_safe(patch, n, &patches_list, node){
+	cds_list_for_each_entry_safe(patch, n, &patches_list, node) {
 
 		switch (patch->arch.algo) {
 		case ARCH_ALGO_FIT:
@@ -291,14 +291,14 @@ void unpatch_arch(struct patch_struct *patch)
 	}
 
 	cds_list_add(&patch->node, &patches_list);
-
-	/* Make sure everyone see the lock on the regions. */
-	sync_cores();
 }
 
 void unpatch_end_arch(void)
 {
 	struct patch_struct *patch, *n;
+
+	/* Make sure everyone see the lock on the regions. */
+	sync_cores();
 
 	cds_list_for_each_entry(patch, &patches_list, node) {
 

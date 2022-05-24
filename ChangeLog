@@ -1,0 +1,9 @@
+2022-06-20 Version 1.2.0
+	* Add coverage workflow
+	* Replace vhash table for cds_hlist
+	* Fix batching of cores synchronization
+	* Add specific trampolines
+
+2022-05-20 Version 1.1.0
+	* Use libdwarf for symbol resolving
+	* Add post-probe

@@ -32,19 +32,19 @@
                                                          (package-version toolchain))))
   (package
     (name name)
-    (version "1.1.1")
+    (version "1.2.0")
     (source
      (local-file ".." "libpatch"
                  #:recursive? #t
                  #:select?  (lambda (filename . _)
-                                (not
-                                 (or
-                                  (string-contains filename ".git")
-                                  (string-suffix? ".so" filename)
-                                  (string-suffix? ".o" filename)
-                                  (string-suffix? ".d" filename)
-                                  (string-suffix? ".go" filename)
-                                  (string= (basename filename) ".local.mk"))))))
+                              (not
+                               (or
+                                (string-contains filename ".git")
+                                (string-suffix? ".so" filename)
+                                (string-suffix? ".o" filename)
+                                (string-suffix? ".d" filename)
+                                (string-suffix? ".go" filename)
+                                (string= (basename filename) ".local.mk"))))))
     (build-system gnu-build-system)
     (arguments
      `(#:phases

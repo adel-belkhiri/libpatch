@@ -759,10 +759,11 @@ patch_err patch_add_generic_trampoline(uptr at)
 struct post_handler_info {
 	patch_probe post_probe;
 	uptr        k;
+	uptr        caller;
 	void       *user_data;
 };
 
-uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx)
+uintptr_t dynamic_tp_entry(struct trampoline_info *tinfo, struct patch_probe_context *ctx)
 {
 	struct patch_struct *p;
 	uptr ret;
@@ -798,6 +799,7 @@ uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx)
 
 			info.post_probe = p->post_probe;
 			info.k          = p->post_probe_k;
+			info.caller     = ctx->pc;
 			info.user_data  = p->user_data;
 
 			memcpy(local_olx->write_buf, &info, sizeof(info));
@@ -823,6 +825,7 @@ uptr dynamic_post_tp_entry(struct patch_probe_context *ctx)
 
 	info = local_olx->write_buf;
 
+	ctx->pc        = info->caller;
 	ctx->user_data = info->user_data;
 
 	info->post_probe(ctx);

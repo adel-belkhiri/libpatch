@@ -52,28 +52,28 @@ static void *alloc_page_wxorx(uint flags, size_t page_cnt, uptr at, void **execu
 	}
 
 	if (flags & ALLOC_PAGE_FIXED) {
-		wr_only = fmap_fixed(cast(void*, at), length,
-				     PROT_WRITE, MAP_SHARED, fd);
+		ex_only = fmap_fixed(cast(void*, at), length,
+				     PROT_READ | PROT_EXEC, MAP_SHARED, fd);
 	} else {
-		wr_only = fmap(length, PROT_WRITE, MAP_SHARED, fd);
+		ex_only = fmap(length, PROT_READ | PROT_EXEC, MAP_SHARED, fd);
 	}
-
-	if (MAP_FAILED == wr_only) {
-		goto bad_wr_map;
-	}
-
-	ex_only = fmap(length, PROT_READ | PROT_EXEC, MAP_SHARED, fd);
 
 	if (MAP_FAILED == ex_only) {
-		munmap(wr_only, length);
-		wr_only = MAP_FAILED;
 		goto bad_ex_map;
+	}
+
+	wr_only = fmap(length, PROT_WRITE, MAP_SHARED, fd);
+
+	if (MAP_FAILED == wr_only) {
+		munmap(ex_only, length);
+		ex_only = MAP_FAILED;
+		goto bad_wr_map;
 	}
 
 	*execute_only = ex_only;
 
-bad_ex_map:
 bad_wr_map:
+bad_ex_map:
 bad_truncate:
 	close(fd);
 out:

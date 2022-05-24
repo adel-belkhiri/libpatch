@@ -36,11 +36,11 @@ typedef struct patch_result {
 } patch_result;
 
 struct patch_probe_context {
-	patch_reg status;			   /*< Flags register.		  */
 	patch_reg pc;				   /*< Program counter.		  */
 	patch_reg sp;				   /*< Stack pointer.		  */
-	patch_reg gregs[PATCH_ARCH_GREGS_COUNT]; /*< General purpose registers. */
+	patch_reg gregs[PATCH_ARCH_GREGS_COUNT];   /*< General purpose registers. */
 	void *user_data;			   /*< Custom user data.	  */
+	patch_reg status;			   /*< Flags register.		  */
 };
 
 typedef void (*patch_probe)(struct patch_probe_context *ctx);

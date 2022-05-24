@@ -44,34 +44,21 @@ static void store_jmp(struct patch_struct *patch)
 	store_byte(patch->orig_insns[0].address, 0xe8);
 }
 
-static void store_abs_jump(uptr buf, uptr to)
-{
-	u8 jmp[] = { 0xff, 0x25, 0x00, 0x00, 0x00, 0x00 };
-
-	memcpy(cast(void*, buf), &jmp, sizeof(jmp));
-
-	buf += sizeof(jmp);
-
-	memcpy(cast(void*, buf), &to, sizeof(to));
-}
-
 static bool can_reach(struct patch_struct *patch, void *target)
 {
-	uptr origin = patch->orig_insns[0].address;
-	void *next  = cast(void*, origin + CALL_INSN_SIZE);
+       uptr origin = patch->orig_insns[0].address;
+       void *next  = cast(void*, origin + CALL_INSN_SIZE);
 
-	ptrdiff_t jmp_tgt = target - next;
+       ptrdiff_t jmp_tgt = target - next;
 
-	return !(jmp_tgt < -65536 || jmp_tgt > 65535);
+       return !(jmp_tgt < -4294967296 || jmp_tgt > 4294967295);
 }
 
 static void replace_body(struct patch_struct *patch)
 {
 	uptr origin = patch->orig_insns[0].address;
 	void *next  = cast(void*, origin + CALL_INSN_SIZE);
-	void* tgt   = cast(void*,
-			   patch->trampoline_region +
-			   patch->trampoline_entry_offset);
+	void* tgt   = cast(void*, patch->trampoline);
 
 	s32 jmp_tgt = tgt - next;
 
@@ -412,6 +399,24 @@ patch_err make_patch_arch(struct patch_tp *tp, struct patch_struct *patch)
 			err_push("No reachable trampoline");
 			ret = PATCH_EFAIL;
 		}
+
+		/*
+		 * Acquire trampoline that must be aligned on cache boundary to
+		 * avoid false sharing.
+		 */
+		ret = acquire_trampoline(cast(void*, tp->addr),
+					 &pattern,
+					 total_size,
+					 cache_l1_size,
+					 &wr,
+					 &patch->trampoline);
+
+		/* TODO: Remove assertion */
+		assert(PATCH_OK == ret);
+
+		memcpy(cast(void*, wr), trampoline_text, sizeof(trampoline_text));
+		memcpy(cast(void*, wr) + sizeof(trampoline_text), &info, sizeof(info));
+
 	} else {
 		err_push("All patching algorithms failed");
 	}

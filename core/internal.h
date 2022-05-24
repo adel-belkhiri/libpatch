@@ -78,7 +78,8 @@ struct patch_struct {
 	void *user_data;
 
 	struct olx_entry olx_entry;
-	uptr trampoline_region;
+
+	uptr trampoline;
 
 	struct patch_insn orig_insns[MAX_REGION_INSN];
 	size_t orig_insns_count;
@@ -90,6 +91,18 @@ static inline uptr patch_origin(const struct patch_struct *patch)
 {
 	return patch->orig_insns[0].address;
 }
+
+/*
+ * NOTE!  Do not re-order members of this struct!
+ */
+struct trampoline_info {
+	uptr          tag;
+	uptr          olx_addr;
+	patch_probe   probe;
+	patch_probe   post_probe;
+        u32           olx_size;
+	uptr          handler;
+};
 
 static inline void copy_patch_insn(struct patch_insn *pinsn, cs_insn *cinsn)
 {
@@ -128,7 +141,5 @@ extern int drop_patch_arch(struct patch_struct *patch);
 
 extern void generic_handler(void);
 extern void generic_post_handler(void);
-
-extern uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx);
 
 #endif

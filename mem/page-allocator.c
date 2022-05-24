@@ -18,7 +18,7 @@ static void *vmap(size_t length, int prot, int flags)
 static void *vmap_fixed(void *at, size_t length, int prot, int flags)
 {
 	return mmap(at, length, prot,
-		    flags & (MAP_FIXED_NOREPLACE | MAP_ANONYMOUS),
+		    flags | MAP_FIXED_NOREPLACE | MAP_ANONYMOUS,
 		    -1 ,0);
 }
 
@@ -29,7 +29,7 @@ static void *fmap(size_t length, int prot, int flags, int fd)
 
 static void *fmap_fixed(void *at, size_t length, int prot, int flags, int fd)
 {
-	return mmap(at, length, prot, flags & MAP_FIXED_NOREPLACE, fd, 0);
+	return mmap(at, length, prot, flags | MAP_FIXED_NOREPLACE, fd, 0);
 }
 
 static void *alloc_page_wxorx(uint flags, size_t page_cnt, uptr at, void **execute_only)
@@ -40,7 +40,7 @@ static void *alloc_page_wxorx(uint flags, size_t page_cnt, uptr at, void **execu
 	size_t length;
 
 	length  = page_cnt * system_page_size;
-	fd      = memfd_create("libpatch", MFD_CLOEXEC);
+	fd      = memfd_create("libpatch", 0);
 	wr_only = MAP_FAILED;
 
 	if (unlikely(fd < 0)) {
@@ -62,7 +62,7 @@ static void *alloc_page_wxorx(uint flags, size_t page_cnt, uptr at, void **execu
 		goto bad_wr_map;
 	}
 
-	ex_only = fmap(length, PROT_READ | PROT_EXEC, MAP_PRIVATE, fd);
+	ex_only = fmap(length, PROT_READ | PROT_EXEC, MAP_SHARED, fd);
 
 	if (MAP_FAILED == ex_only) {
 		munmap(wr_only, length);

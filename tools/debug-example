@@ -7,18 +7,24 @@
 (use-modules (ice-9 match))
 
 (define (main args)
+
   (match args
     ([_ name]
      (exit
       (success-value
-       (system*
-        "./pre-inst-env"
-        "gdb"
-        "--eval-command" "handle SIGPWR noprint pass"
-        "--eval-command" "handle SIGXCPU noprint pass"
-        "--eval-command" "handle SIGILL noprint pass"
-        (let ((path (get-libasan-path)))
-          (if path
-              (format #f "--init-eval-command=set environment LD_PRELOAD=~a" path)
-              ""))
-        name))))))
+       (apply system*
+              (let* ((path (get-libasan-path))
+                     (rest
+                      (if path
+                          (list
+                           (format #f "--init-eval-command=set environment LD_PRELOAD=~a" path)
+                           name)
+                          (list name))))
+                (append
+                 (list
+                  "./pre-inst-env"
+                  "gdb"
+                  "--eval-command" "handle SIGPWR noprint pass"
+                  "--eval-command" "handle SIGXCPU noprint pass"
+                  "--eval-command" "handle SIGILL noprint pass")
+                 rest))))))))

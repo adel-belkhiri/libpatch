@@ -61,32 +61,35 @@ struct patch_tp {
 struct patch_insn {
 	u64 address;
 	u16 size;
+	u16 olx_offset;
 	u8  bytes[MAX_INSN_SIZE];
-	u8  olx_offset;		/* This limit the size of the OLX buffer. */
 };
 
 struct patch_struct {
-	struct cds_list_head node;
+
+	u64 *ref_cnt;
+
+	struct cds_hlist_node hnode;
 	struct patch_struct_arch arch;
+
 	patch_probe probe;
 	patch_probe post_probe;
 	uptr post_probe_k;
 	void *user_data;
+
 	struct olx_entry olx_entry;
 	uptr trampoline_region;
-	size_t orig_insns_count;
-	u16 trampoline_region_size;
-	u16 trampoline_entry_offset;
+
 	struct patch_insn orig_insns[MAX_REGION_INSN];
+	size_t orig_insns_count;
+
+	u16 trampoline_entry_offset;
 };
 
-struct patch_struct_mini {
-	patch_probe      probe;
-	void            *user_data;
-	struct olx_entry olx_entry;
-	patch_probe      post_probe;
-	uptr             post_probe_k; /*< Continuation of post probe. */
-};
+static inline uptr patch_origin(const struct patch_struct *patch)
+{
+	return patch->orig_insns[0].address;
+}
 
 static inline void copy_patch_insn(struct patch_insn *pinsn, cs_insn *cinsn)
 {
@@ -98,21 +101,19 @@ static inline void copy_patch_insn(struct patch_insn *pinsn, cs_insn *cinsn)
 	memcpy(pinsn->bytes, cinsn->bytes, cinsn->size);
 }
 
-static inline void drop_patch_insn(struct patch_struct *patch)
-{
-	/* NOP */
-	(void)patch;
-}
-
 #define for_each_orig_patch_insn(it, patch)				\
 	for (size_t it=0; it<(patch)->orig_insns_count; ++it)
 
+/*
+ * Readers should hold a RCU lock.
+ */
+extern struct patch_struct *find_patch(uptr at, struct cds_hlist_head *map);
+
+/* Architecture specific. */
 extern patch_err patch_init_arch(const patch_opt *opts, size_t opts_cnt);
 extern void patch_fini_arch(void);
 
 extern void add_generic_trampoline_arch(uptr at);
-
-extern struct patch_struct_mini *find_patch(uptr at);
 
 extern void patch_begin_arch(void);
 extern void patch_arch(struct patch_struct *patch);
@@ -129,6 +130,5 @@ extern void generic_handler(void);
 extern void generic_post_handler(void);
 
 extern uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx);
-
 
 #endif

@@ -17,6 +17,7 @@
 
 #include "core/internal.h"
 #include "mem/alloc.h"
+#include "utils/buf.h"
 #include "utils/page.h"
 
 /* int3 by default */
@@ -27,13 +28,6 @@ int membarrier(int cmd, unsigned int flags, int cpu_id)
 {
 	return syscall(SYS_membarrier, cmd, flags, cpu_id);
 }
-
-int tgkill(pid_t tgid, pid_t tid, int sig)
-{
-	return syscall(SYS_tgkill, tgid, tid, sig);
-}
-
-CDS_LIST_HEAD(patches_list);
 
 static void store_byte(uptr at, u8 byte)
 {
@@ -192,9 +186,9 @@ static void on_trap(int sig, siginfo_t *info, void *ucontext)
 	/*
 	 * If we don't find a patch, it means that by the time we've triggered
 	 * the interrupt and we end up here, the tracepoint has been removed.
-	 * The correct thing to do here is to simply return.
+	 * The cororect thing to do here is to simply return.
 	 */
-	if (likely(find_patch(rip))) {
+	if (likely(find_patch(rip, NULL))) {
 		mctx->gregs[REG_RIP] = cast(greg_t, &generic_handler);
 		mctx->gregs[REG_RSP] -= 8;
 		memcpy(cast(void*, mctx->gregs[REG_RSP]), &next, sizeof(next));
@@ -230,9 +224,11 @@ static void fini_sigtrap(void)
 	sigaction(trap_sig, &act, NULL);
 }
 
+static struct patch_struct **patches_list;
+
 void patch_begin_arch(void)
 {
-	/* NOP */
+	buf_new(patches_list);
 }
 
 void patch_arch(struct patch_struct *patch)
@@ -243,17 +239,19 @@ void patch_arch(struct patch_struct *patch)
 		break;
 	}
 
-	cds_list_add(&patch->node, &patches_list);
+	buf_push(patches_list, &patch);
 }
 
 void patch_end_arch(void)
 {
-	struct patch_struct *patch, *n;
+	struct patch_struct **it, *patch;
 
 	/* Make sure that everyone see the locks on the regions. */
 	sync_cores();
 
-	cds_list_for_each_entry(patch, &patches_list, node) {
+	buf_for_each(it, patches_list) {
+
+		patch = *it;
 
 		switch (patch->arch.algo) {
 		case ARCH_ALGO_FIT:
@@ -265,21 +263,23 @@ void patch_end_arch(void)
 	/* Make sure everyone see the change in the regions before unlocking. */
 	sync_cores();
 
-	cds_list_for_each_entry_safe(patch, n, &patches_list, node) {
+	buf_for_each(it, patches_list) {
+
+		patch = *it;
 
 		switch (patch->arch.algo) {
 		case ARCH_ALGO_FIT:
 			store_jmp(patch);
 			break;
 		}
-
-		cds_list_del(&patch->node);
 	}
+
+	buf_del(patches_list);
 }
 
 void unpatch_begin_arch(void)
 {
-	/* NOP */
+	buf_new(patches_list);
 }
 
 void unpatch_arch(struct patch_struct *patch)
@@ -290,17 +290,19 @@ void unpatch_arch(struct patch_struct *patch)
 		break;
 	}
 
-	cds_list_add(&patch->node, &patches_list);
+	buf_push(patches_list, &patch);
 }
 
 void unpatch_end_arch(void)
 {
-	struct patch_struct *patch, *n;
+	struct patch_struct **it, *patch;
 
 	/* Make sure everyone see the lock on the regions. */
 	sync_cores();
 
-	cds_list_for_each_entry(patch, &patches_list, node) {
+	buf_for_each(it, patches_list) {
+
+		patch = *it;
 
 		switch (patch->arch.algo) {
 		case ARCH_ALGO_FIT:
@@ -312,19 +314,21 @@ void unpatch_end_arch(void)
 	/* Make sure everyone see the change in the regions before unlocking. */
 	sync_cores();
 
-	cds_list_for_each_entry_safe(patch, n, &patches_list, node) {
+	buf_for_each(it, patches_list) {
+
+		patch = *it;
 
 		switch (patch->arch.algo) {
 		case ARCH_ALGO_FIT:
 			restore_head(patch);
 			break;
 		}
-
-		cds_list_del(&patch->node);
 	}
 
 	/* Signal to everyone that we're about to reclaim memory. */
 	sync_rseq();
+
+	buf_del(patches_list);
 }
 
 static patch_err patch_fit_insn(const struct patch_tp *tp, struct patch_struct *patch)
@@ -417,7 +421,9 @@ patch_err make_patch_arch(struct patch_tp *tp, struct patch_struct *patch)
 
 int drop_patch_arch( struct patch_struct *patch)
 {
-	fini_olx_entry(&patch->olx_entry);
+	if (patch->olx_entry.size > 0) {
+		fini_olx_entry(&patch->olx_entry);
+	}
 
 	return 0;
 }

@@ -14,158 +14,199 @@
 #include "mem/alloc.h"
 #include "utils/buf.h"
 #include "utils/list.h"
-#include "utils/vhash.h"
 #include "utils/page.h"
 
-static hash_t  *patches_map      = NULL;
-static vhash_t *fast_patches_map = NULL;
-
-static struct patch_struct *search_patch(uptr at)
+static struct patch_struct *alloc_patch(void)
 {
-	return find_hash(patches_map, at);
+	struct patch_struct *patch;
+
+	patch = xmalloc(sizeof(*patch));
+
+	patch->ref_cnt = xmalloc(sizeof(*patch->ref_cnt));
+
+	*(patch->ref_cnt) = 1;
+
+	patch->hnode.next = NULL;
+	patch->hnode.prev = NULL;
+
+	return patch;
 }
 
-static inline struct patch_struct_mini *
-bsearch_patch(size_t key, size_t *keys,
-	      size_t count, struct patch_struct_mini *patches)
+static void drop_patch(struct patch_struct *patch)
 {
-	size_t lo, hi;
+	u64 ref_cnt;
 
-	lo = 0;
-	hi = count;
+	ref_cnt = *(patch->ref_cnt);
 
-	while (lo < hi) {
+	if (1 == ref_cnt) {
+		drop_patch_arch(patch);
+		xfree(patch->ref_cnt);
+	} else {
+		*(patch->ref_cnt) = ref_cnt - 1;
+	}
 
-		size_t mid = (lo + hi) / 2;
-		size_t k = keys[mid];
+	if (!cds_hlist_empty(&patch->hnode)) {
+		cds_hlist_del(&patch->hnode);
+	}
 
-		if (k < key) {
-			lo = mid + 1;
-		} else if (k > key) {
-			hi = mid;
-		} else {
-			return &patches[mid];
+	xfree(patch);
+}
+
+static struct patch_struct *copy_patch(const struct patch_struct *orig)
+{
+	struct patch_struct *copy = xmalloc(sizeof(struct patch_struct));
+
+	*(orig->ref_cnt) += 1;
+
+	memcpy(copy, orig, sizeof(struct patch_struct));
+
+	copy->hnode.next = NULL;
+	copy->hnode.prev = NULL;
+
+	return copy;
+}
+
+static struct cds_hlist_head *current_patches_map = NULL;
+static size_t bucket_cnt = 0;
+
+struct patch_struct *find_patch(uptr at, struct cds_hlist_head *map)
+{
+	size_t index;
+	struct cds_hlist_head *head;
+	struct patch_struct *ret;
+
+	assert_pow2(bucket_cnt);
+
+	index = at & (bucket_cnt - 1);
+
+	if (map) {
+		head = &map[index];
+	} else {
+		head = &current_patches_map[index];
+	}
+
+	cds_hlist_for_each_entry_2(ret, head, hnode) {
+		if (patch_origin(ret) == at) {
+			return ret;
 		}
 	}
 
 	return NULL;
 }
 
-static struct patch_struct_mini *vfind_patch(uptr at)
+static struct cds_hlist_head *make_patches_map(void)
 {
-	size_t *keys;
-	size_t count;
-	struct patch_struct_mini *patches;
-	vhash_t *vhash;
-
-	vhash = rcu_dereference(fast_patches_map);
-
-	find_vhash_row(vhash, at, &keys, cast(void**, &patches), &count);
-
-	return bsearch_patch(at, keys, count, patches);
+	return xcalloc(bucket_cnt, sizeof(struct cds_hlist_head));
 }
 
-struct patch_struct_mini *find_patch(uptr at)
+static struct cds_hlist_head *copy_patches_map(struct cds_hlist_head *orig)
 {
-	return vfind_patch(at);
+	struct patch_struct *opatch, *cpatch;
+	struct cds_hlist_head *copy, *ohead, *chead;
+
+	copy = make_patches_map();
+
+	for (size_t i=0; i<bucket_cnt; ++i) {
+		ohead = &orig[i];
+		chead = &copy[i];
+
+		cds_hlist_for_each_entry_2(opatch, ohead, hnode) {
+			cpatch = copy_patch(opatch);
+			cds_hlist_add_head(&cpatch->hnode, chead);
+		}
+	}
+
+	return copy;
 }
 
-static void drop_patch_immediate(struct patch_struct *patch)
+static void drop_patches_map(struct cds_hlist_head *map)
 {
-	drop_patch_arch(patch);
-	drop_patch_insn(patch);
+	struct cds_hlist_head *head;
+	struct patch_struct *patch, *tmp;
+
+	for (size_t i=0; i<bucket_cnt; ++i) {
+		head = &map[i];
+		cds_hlist_for_each_entry_safe_2(patch, tmp, head, hnode) {
+			drop_patch(patch);
+		}
+	}
+
+	xfree(map);
 }
 
-static patch_err make_patch(struct patch_tp *tp)
+static patch_err make_patch(struct patch_tp *tp, struct patch_struct **ppatch, struct cds_hlist_head *map)
 {
 	size_t region_total_size;
 	patch_err ret;
-	struct patch_struct patch = { 0 };
+	struct patch_struct *patch;
 
-	INIT_ERR(ret, "make_patch");
+	INIT_ERR(ret, "add_tracepoint");
 
-	CDS_INIT_LIST_HEAD(&patch.node);
+	patch = alloc_patch();
 
-	patch.probe            = tp->probe;
-	patch.post_probe       = tp->post_probe;
-	patch.user_data        = tp->user_data;
-	patch.orig_insns_count = 0;
+	patch->probe            = tp->probe;
+	patch->post_probe       = tp->post_probe;
+	patch->user_data        = tp->user_data;
+	patch->orig_insns_count = 0;
 
-	ret = make_patch_arch(tp, &patch);
+	ret = make_patch_arch(tp, patch);
 
 	if (PATCH_OK != ret) {
-		drop_patch_immediate(&patch);
+		drop_patch(patch);
 		goto arch_fail;
 	}
 
-	if (patch.orig_insns_count == 0) {
+	if (patch->orig_insns_count == 0) {
 		err_push("No instruction can be patched");
 		goto cant_patch;
 	}
 
-	for (size_t i=0; i<patch.orig_insns_count; ++i) {
+	for (size_t i=0; i<patch->orig_insns_count; ++i) {
 
-		uptr addr;
+		uptr at = patch_origin(patch);
 
-		addr = patch.orig_insns[i].address;
-
-		if (search_patch(addr)) {
+		if (find_patch(at, map)) {
 			ret = PATCH_EEXIST;
-			err_push("Already a patch at %p", addr);
-			drop_patch_immediate(&patch);
+			err_push("Already a patch at %p", at);
+			drop_patch(patch);
 			goto patch_overlap;
 		}
 	}
 
 	region_total_size = 0;
 
-	for (size_t i=0; i<patch.orig_insns_count; ++i) {
-		region_total_size += patch.orig_insns[0].size;
+	for (size_t i=0; i<patch->orig_insns_count; ++i) {
+		region_total_size += patch->orig_insns[i].size;
 	}
 
 	/* FIXME: Does not work on W^X system. */
-	if (make_region_rwx(patch.orig_insns[0].address, region_total_size)) {
+	if (make_region_rwx(patch_origin(patch), region_total_size)) {
 		ret = PATCH_ESYS;
 		err_push("make_regionx_rwx(%p, %zu)",
-			 patch.orig_insns[0].address,
+			 patch_origin(patch),
 			 region_total_size);
-		drop_patch_immediate(&patch);
+		drop_patch(patch);
 		goto bad_mem_protection;
 	}
 
-	for_each_orig_patch_insn(i, &patch) {
-		put_unique_hash(patches_map,
-				cast(size_t, patch.orig_insns[i].address),
-				&patch);
+	{
+		size_t index;
+		struct cds_hlist_head *head;
+
+		index = patch_origin(patch) & (bucket_cnt - 1);
+		head  = &map[index];
+
+		cds_hlist_add_head(&patch->hnode, head);
 	}
+
+
+	*ppatch = patch;
 
 patch_overlap:
 bad_mem_protection:
 cant_patch:
 arch_fail:
 	RETURN_ERR(ret);
-}
-
-__notnull
-static int drop_patch(struct patch_tp *tp)
-{
-	struct patch_struct *p = search_patch(tp->addr);
-	u64 to_remove[MAX_REGION_INSN];
-	size_t to_remove_cnt;
-
-	to_remove_cnt = p->orig_insns_count;
-
-	drop_patch_immediate(p);
-
-	for (size_t i=0; i<to_remove_cnt; ++i) {
-		to_remove[i] = p->orig_insns[i].address;
-	}
-
-	for (size_t i=0; i<to_remove_cnt; ++i) {
-		del_hash(patches_map, to_remove[i]);
-	}
-
-	return 0;
 }
 
 #define for_each(var, lst) for (typeof(lst) var = lst; var; var = var->next)
@@ -355,58 +396,31 @@ nope:
 	RETURN_ERR(ret);
 }
 
-static void copy_mini_patch(void *helement, void *velement)
+static void synchronize_maps(struct cds_hlist_head *new_map)
 {
-	struct patch_struct_mini *pm = velement;
-	struct patch_struct *p       = helement;
+	struct cds_hlist_head *old_map;
 
-	pm->user_data    = p->user_data;
-	pm->probe        = p->probe;
-	pm->post_probe   = p->post_probe;
-	pm->post_probe_k = p->post_probe_k;
+	old_map = current_patches_map;
 
-	copy_olx_entry(&p->olx_entry, &pm->olx_entry);
-}
+	rcu_assign_pointer(current_patches_map, new_map);
 
-static void drop_olx_entries(void *nil, size_t count, size_t *keys, void **elements)
-{
-	(void)nil;
-	(void)keys;
-	struct patch_struct_mini *pm;
-
-	pm = cast(void*, elements);
-
-	for (size_t i=0; i<count; ++i) {
-		fini_olx_entry(&pm[i].olx_entry);
+	if (!old_map) {
+		return;
 	}
-}
 
-static void synchronize_tables(void)
-{
-	vhash_t *vtable, *old_vtable;
+	synchronize_rcu_bp();
 
-	vtable = hash_to_vhash(patches_map, sizeof(struct patch_struct_mini),
-			       copy_mini_patch);
-
-	old_vtable = fast_patches_map;
-
-	rcu_assign_pointer(fast_patches_map, vtable);
-
-	if (old_vtable) {
-		synchronize_rcu_bp();
-		vhash_for_each(old_vtable, NULL, drop_olx_entries);
-		drop_vhash(old_vtable);
-	}
+	drop_patches_map(old_map);
 }
 
 __public
 patch_err patch_commit(patch_result **presults, size_t *pcount)
 {
-#define push_result(COOKIE, ERR)					\
+#define push_result_primitive(ID, COOKIE, ERR)				\
 	do {								\
-		patch_err err = (ERR);					\
+		patch_err ID = (ERR);					\
 									\
-		if (PATCH_OK != err) {					\
+		if (PATCH_OK != ID) {					\
 			patch_result *result;				\
 			if (count == size) {				\
 				size *= 2;				\
@@ -416,18 +430,22 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 			}						\
 			result = &results[count++];			\
 			result->cookie  = (COOKIE);			\
-			result->error   = err;				\
+			result->error   = ID;				\
 			result->details =				\
-				strdup(flush_err(err_map_str(err)));	\
+				strdup(flush_err(err_map_str(ID)));	\
 									\
 			err_reset();					\
 		}							\
 	} while(0)
 
+#define push_result(COOKIE, ERR)				\
+	push_result_primitive(MAKE_ID(result_err), COOKIE, ERR)
+
 	patch_err ret;
 	patch_result *results;
 	size_t size;
 	size_t count;
+	struct cds_hlist_head *map;
 
 	err_reset();
 
@@ -439,6 +457,8 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 		ret = PATCH_OK;
 		goto no_op;
 	}
+
+	map = copy_patches_map(current_patches_map);
 
 	/*
 	 * 1) Remove the tracepoints in the binary.  After this, it's guaranteed
@@ -454,16 +474,13 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	unpatch_begin_arch();
 	for_each(U, to_unpatch) {
 
-		struct patch_struct *patch;
+		U->patch = find_patch(U->tp.addr, map);
 
-		patch = search_patch(U->tp.addr);
-
-		if (!patch){
+		if (!U->patch){
 			err_push("No patch at %p", U->tp.addr);
 			push_result(U->cookie, PATCH_ENEXIST);
-			U->err = true;
 		} else {
-			unpatch_arch(patch);
+			unpatch_arch(U->patch);
 		}
 	}
 	unpatch_end_arch();
@@ -478,8 +495,8 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	 * that these entries will not be used by any tracepoint.
 	 */
 	for_each(U, to_unpatch) {
-		if (!U->err) {
-			drop_patch(&U->tp);
+		if (U->patch) {
+			drop_patch(U->patch);
 		}
 	}
 
@@ -491,13 +508,13 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	 */
 	for_each(P, to_patch) {
 		push_result(P->cookie,
-			    make_patch(&P->tp));
+			    make_patch(&P->tp, &P->patch, map));
 	}
 
 	/*
-	 * 4) Synchronize the read-only table.
+	 * 4) Swap the maps.
 	 */
-	synchronize_tables();
+	synchronize_maps(map);
 
 	/*
 	 * 5) Install the new tracepoints in the binary.  Patching is seperated
@@ -510,15 +527,9 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	 */
 	patch_begin_arch();
 	for_each(P, to_patch) {
-
-		struct patch_struct *patch;
-
-		patch = search_patch(P->tp.addr);
-
-		if (patch) {
-			patch_arch(patch);
+		if (P->patch) {
+			patch_arch(P->patch);
 		}
-
 	}
 	patch_end_arch();
 
@@ -539,6 +550,7 @@ no_op:
 	RETURN_ERR(ret);
 
 #undef push_result
+#undef push_result_primitive
 }
 
 __public
@@ -557,13 +569,10 @@ patch_err patch_drop_results(patch_result *results)
 	RETURN_ERR(ret);
 }
 
-static bool initialized = false;
-
 __public
 patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 {
 	patch_err ret;
-	size_t hash_size;
 	char **debug_paths;
 
 	/* Early init of error. */
@@ -571,7 +580,7 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 
 	RESET_ERR(ret, "patch_init(opts_cnt=%zu)", opts_cnt);
 
-	hash_size = 4096;
+	bucket_cnt = 4096;
 	buf_new(debug_paths);
 
 	for (size_t i=0; i<opts_cnt; ++i) {
@@ -582,7 +591,7 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 
 		switch (opts[i].what) {
 		case PATCH_OPT_HASHMAP_POW2_SIZE:
-			hash_size = (1 << opts[i].size);
+			bucket_cnt = (1 << opts[i].size);
 			break;
 		case PATCH_OPT_DEBUG_PATH_STR:
 			buf_push(debug_paths, cast(char**, &opts[i].str));
@@ -592,7 +601,7 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 		}
 	}
 
-	patches_map = make_hash(hash_size, sizeof(struct patch_struct));
+	current_patches_map = make_patches_map();
 
 #define init_or_oops(func, oops, ...)		\
 	({					\
@@ -607,16 +616,14 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 		buf_push(debug_paths, &null);
 	}
 
-	init_or_oops(init_const, out);
-	init_or_oops(init_olx, out);
+	init_or_oops(init_const, const_oops);
+	init_or_oops(init_olx, olx_oops);
 	init_or_oops(init_dwarf, dwarf_oops, debug_paths);
 	init_or_oops(init_disasm, disasm_oops);
 	init_or_oops(patch_init_arch, arch_oops, opts, opts_cnt);
 
 #undef init_or_oops
-
-	initialized = true;
-	ret         = PATCH_OK;
+	ret = PATCH_OK;
 
 	goto out;
 
@@ -626,27 +633,12 @@ disasm_oops:
 	fini_dwarf();
 dwarf_oops:
 	fini_olx();
+olx_oops:
+const_oops:
+	drop_patches_map(current_patches_map);
+	current_patches_map = NULL;
 out:
 	RETURN_ERR(ret);
-}
-
-static void remove_patches(void *closure, size_t count, size_t *keys, void **elements)
-{
-	(void)closure;
-	(void)elements;
-
-	for (size_t i=0; i<count; ++i) {
-
-		struct pending_op *pop;
-
-		pop = make_pending_op();
-
-		pop->type    = PATCH_OP_UNINSTALL;
-		pop->tp.addr = keys[i];
-		pop->err     = false;
-
-		add_to_list(pop, &to_unpatch);
-	}
 }
 
 __public
@@ -656,7 +648,7 @@ patch_err patch_fini(void)
 	patch_result *results;
 	size_t results_count;
 
-	if (!initialized) {
+	if (!current_patches_map) {
 		ret = PATCH_EINIT;
 		goto not_initialized;
 	}
@@ -668,14 +660,33 @@ patch_err patch_fini(void)
 	clear_list(to_patch, drop_pending_op);
 	clear_list(to_unpatch, drop_pending_op);
 
-	if (fast_patches_map) {
-		vhash_for_each(fast_patches_map, NULL, remove_patches);
+
+	for (size_t i=0; i<bucket_cnt; ++i) {
+
+		struct patch_struct *patch;
+		struct cds_hlist_head *head;
+
+		head = &current_patches_map[i];
+
+		cds_hlist_for_each_entry_2(patch, head, hnode) {
+
+			patch_op op = {
+				.type            = PATCH_OP_UNINSTALL,
+				.addr.func_sym   = NULL,
+				.addr.patch_addr = patch_origin(patch),
+			};
+
+			patch_queue(0, &op);
+		}
 	}
 
 	if (PATCH_OK != patch_commit(&results, &results_count)) {
 		err_push("Error while commiting");
 		ret = PATCH_EFINI;
 	}
+
+	drop_patches_map(current_patches_map);
+	current_patches_map = NULL;
 
 	patch_drop_results(results);
 
@@ -685,8 +696,6 @@ patch_err patch_fini(void)
 	(void)fini_dwarf();
 
 	fini_olx();
-
-	initialized = false;
 
 	fini_err();
 not_initialized:
@@ -755,7 +764,7 @@ struct post_handler_info {
 
 uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx)
 {
-	struct patch_struct_mini *p;
+	struct patch_struct *p;
 	uptr ret;
 	patch_probe probe;
 	struct olx_tls_buffers *local_olx;
@@ -768,7 +777,7 @@ uintptr_t dynamic_tp_entry(struct patch_probe_context *ctx)
 
 		struct post_handler_info info;
 
-		p = vfind_patch(ctx->pc);
+		p = find_patch(ctx->pc, NULL);
 
 		if (!p) {
 			rcu_read_unlock_bp();

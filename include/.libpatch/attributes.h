@@ -122,6 +122,12 @@
 #  define __format(f, n)
 #endif
 
+#if __has_attribute(__no_profile_instrument_function__)
+#  define __no_profile __attribute__((__no_profile_instrument_function__))
+#else
+#  define __no_profile
+#endif
+
 #if __has_attribute(__noreturn__)
 #  define __noreturn __attribute__((__noreturn__))
 #else

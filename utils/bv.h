@@ -20,6 +20,7 @@ struct resolve {
 	u8 align;
 };
 
+__no_profile
 static inline bv_t *make_bytevector(size_t N)
 {
 	bv_t *bv     = xmalloc(sizeof(*bv) + N);
@@ -29,17 +30,20 @@ static inline bv_t *make_bytevector(size_t N)
 	return bv;
 }
 
+__no_profile
 static inline bv_t *grow_bytevector(bv_t *bv, size_t N)
 {
 	bv->capacity += N;
 	return xrealloc(bv, sizeof(*bv) + bv->capacity);
 }
 
+__no_profile
 static inline void reset_bytevector(bv_t *bv)
 {
 	bv->cnt = 0;
 }
 
+__no_profile
 static inline bv_t *push_bytevector(bv_t *bv, void *bytes, size_t cnt)
 {
 	if (bv->capacity - bv->cnt < cnt) {

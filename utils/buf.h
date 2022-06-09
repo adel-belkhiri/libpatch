@@ -54,6 +54,7 @@ struct buf {
 #define buf_typeof(_buf)    typeof(*(_buf))
 #define buf_container(_buf) container_of(((void*)_buf) - buf_padding(_buf), struct buf, blob)
 
+__no_profile
 static inline void *buf_new(unsigned esize, unsigned padding)
 {
 	struct buf *container = xcalloc(sizeof(struct buf) + padding + BUF_DEFAULT_SIZE * esize, 1);
@@ -65,6 +66,7 @@ static inline void *buf_new(unsigned esize, unsigned padding)
 
 #define buf_del(buf) BUF_FREE(buf_container(buf))
 
+__no_profile
 static inline void *buf_push(struct buf *container, void *elem, size_t esize, size_t padding)
 {
 	if (container->count == container->len) {
@@ -83,7 +85,7 @@ static inline void *buf_push(struct buf *container, void *elem, size_t esize, si
 						 elem, buf_sizeof(buf), buf_padding(buf)); \
 	})
 
-
+__no_profile
 static inline void *buf_pushv(struct buf *container, void *elem, size_t cnt, size_t esize, size_t padding)
 {
 	if (container->count + cnt  >= container->len) {
@@ -117,6 +119,7 @@ static inline void *buf_pushv(struct buf *container, void *elem, size_t cnt, siz
 						  elem, cnt, buf_sizeof(buf), buf_padding(buf)); \
 	})
 
+__no_profile
 static inline void *buf_peek(struct buf *container, size_t esize, size_t padding)
 {
 	if (0 == container->count) {
@@ -127,6 +130,7 @@ static inline void *buf_peek(struct buf *container, size_t esize, size_t padding
 }
 #define buf_peek(buf) ((buf_typeof(buf)*)buf_peek(buf_container(buf), buf_sizeof(buf), buf_padding(buf)))
 
+__no_profile
 static inline void *buf_pop(struct buf *container, size_t esize, size_t padding)
 {
 	if (0 == container->count) {
@@ -136,12 +140,14 @@ static inline void *buf_pop(struct buf *container, size_t esize, size_t padding)
 }
 #define buf_pop(buf) ((buf_typeof(buf)*)buf_pop(buf_container(buf), buf_sizeof(buf), buf_padding(buf)))
 
+__no_profile
 static inline void buf_clear(struct buf *container)
 {
 	container->count = 0;
 }
 #define buf_clear(buf) buf_clear(buf_container(buf))
 
+__no_profile
 static inline void *buf_fit(struct buf *container, size_t esize, size_t padding)
 {
 	container->len = container->count;
@@ -154,6 +160,7 @@ static inline void *buf_fit(struct buf *container, size_t esize, size_t padding)
 #define buf_fit(buf) buf = buf_fit(buf_container(buf), buf_sizeof(buf), buf_padding(buf))
 
 __pure
+__no_profile
 static inline size_t buf_cnt(struct buf *container)
 {
 	return container->count;

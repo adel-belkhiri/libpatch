@@ -105,6 +105,20 @@ static patch_err add_after_null_pool(void)
 
 	pool_size = end - begin;
 
+	/* FIXME:
+	 *
+	 * I'm fixing a limit on the size of the pool because on some
+	 * distribution, binaries are compiled with `-fPIE -pie`.  Thus the
+	 * executable will be loaded very high in memory and we will end up with
+	 * a very large pool size.
+	 *
+	 * 0x400000 - 0x10000 is the "classic" case on binaries without PIE.
+	 */
+	if (pool_size > 0x3f0000) {
+		pool_size = 0x3f0000;
+		begin     = end - pool_size;
+	}
+
 	assert(0 == (pool_size & (system_page_size - 1)));
 
 	pool_write = alloc_page(ALLOC_PAGE_FIXED | ALLOC_PAGE_WXORX,

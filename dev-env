@@ -1,2 +1,2 @@
 #!/bin/sh
-guix shell --pure clang@14 gdb lcov -D -f .guix/libpatch.scm -- $@
+guix shell --pure gdb lcov -D -f .guix/libpatch.scm -- $@

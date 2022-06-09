@@ -79,27 +79,6 @@ possible coverage.  the library support many popular hardware architecture.")
     (home-page "https://gitlab.com/oldiob/libpatch")
     (license (list lgpl2.1 expat gpl3+))))
 
-(define-public libpatch/clang
-  (package
-    (inherit libpatch)
-    (name "libpatch-clang")
-    (arguments
-     (substitute-keyword-arguments (package-arguments libpatch)
-       ((#:phases phases)
-        `(modify-phases ,phases
-           (replace 'configure
-             (lambda* _
-               (call-with-output-file ".config.mk"
-                 (lambda (port)
-                   (format port "
-prefix=~a
-CC=clang
-" %output)))))))))
-    (native-inputs
-     (modify-inputs (package-native-inputs libpatch)
-       (delete "gcc-toolchain")
-       (prepend clang-toolchain-13)))))
-
 ;;; Note that this build is not deterministic because of ASAN.
 (define-public libpatch/cov
   (package

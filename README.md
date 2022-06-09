@@ -16,101 +16,81 @@ on your system depending on your toolchain.
 #include <libpatch/patch.h>
 
 static void probe(struct patch_probe_context *ctx);
-static void dummy(void);
 extern void func(int x);
 
-#define die()                                           \
-        ({                                              \
-                fputs(patch_error_string(), stderr);    \
-                exit(EXIT_FAILURE);                     \
-        })
+#define die()						\
+	({						\
+		fputs(patch_error_string(), stderr);	\
+		exit(EXIT_FAILURE);			\
+	})
 
-#define ensure_patch(FN, ARGS...)               \
-        ({                                      \
-                if (PATCH_OK != FN(ARGS)) {     \
-                        die();                  \
-                }                               \
-        })
+#define ensure_patch(FN, ARGS...)		\
+	({					\
+		if (PATCH_OK != FN(ARGS)) {	\
+			die();			\
+		}				\
+	})
 
 static void install_probe(void)
 {
-        patch_result *results;
-        size_t results_count;
-        patch_err err;
-        patch_op op = {
-                .type           = PATCH_OP_INSTALL,
-                .addr.func_sym = "func",
-                .probe          = probe,
-        };
+	patch_result *results;
+	size_t results_count;
+	patch_err err;
+	patch_op op = {
+		.type           = PATCH_OP_INSTALL,
+		.addr.func_sym = "func",
+		.probe          = probe,
+	};
 
-        /*
-         * Configure nothing.
-         */
-        ensure_patch(patch_init, NULL, 0);
+	/*
+	 * Configure nothing.
+	 */
+	ensure_patch(patch_init, NULL, 0);
 
-        /*
-         * We hope that 'dummy()' is of the good size.
-         * Normally, we would check the returned value of
-         * 'patch_generic_trampoline_size()' to see if its
-         * supported on the current architecture.  We would
-         * then try to find 'gsize' space for it.
-         */
-        patch_add_generic_trampoline((uintptr_t)&dummy);
+	ensure_patch(patch_queue, PATCH_FENTRY, &op);
 
-        ensure_patch(patch_queue, PATCH_FENTRY, &op);
+	patch_commit(&results, &results_count);
 
-        patch_commit(&results, &results_count);
+	if (results_count > 0) {
+		puts(results[0].details);
+		exit(EXIT_FAILURE);
+	}
 
-        if (results_count > 0) {
-                puts(results[0].details);
-                exit(EXIT_FAILURE);
-        }
-
-        ensure_patch(patch_drop_results, results);
+	ensure_patch(patch_drop_results, results);
 }
 
 static int exit_value = EXIT_FAILURE;
 
 static void probe(struct patch_probe_context *ctx)
 {
-        printf("probe:\tx=%d\n",
-               (int)ctx->gregs[PATCH_X86_64_RDI]);
+	printf("probe:\tx=%d\n",
+	       (int)ctx->gregs[PATCH_X86_64_RDI]);
 
-        exit_value ^= EXIT_FAILURE;
-}
-
-static void dummy(void)
-{
-        for (int i=0; i<random(); ++i) {
-                printf("I am useless!\n");
-        }
-
-        /* This should never be called. */
-        exit(EXIT_FAILURE);
+	exit_value ^= EXIT_FAILURE;
 }
 
 void func(int x)
 {
-        printf("func:\tx=%d\n", x);
+	printf("func:\tx=%d\n", x);
 }
 
 int main(void)
 {
-        int x;
+	int x;
 
-        x = random();
+	x = random();
 
-        install_probe();
+	install_probe();
 
-        printf("main:\tx=%d\n", x);
+	printf("main:\tx=%d\n", x);
 
-        func(x);
+	func(x);
 
-        ensure_patch(patch_fini);
+	ensure_patch(patch_fini);
 
-        func(x);
+	func(x);
 
-        return exit_value;
+	return exit_value;
 }
 ```
 

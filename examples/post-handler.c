@@ -13,7 +13,6 @@
 #include <libpatch/patch.h>
 
 static void probe(struct patch_probe_context *ctx);
-static void dummy(void);
 extern void func(int x);
 
 #define die()						\
@@ -71,16 +70,6 @@ static void probe(struct patch_probe_context *ctx)
 	e = ctx->user_data;
 
 	(*e)++;
-}
-
-static void dummy(void)
-{
-	for (int i=0; i<random(); ++i) {
-		printf("I am useless!\n");
-	}
-
-	/* This should never be called. */
-	exit(EXIT_FAILURE);
 }
 
 void func(int x)

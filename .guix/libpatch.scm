@@ -7,6 +7,7 @@
   #:use-module (gnu packages base)
   #:use-module (gnu packages code)
   #:use-module (gnu packages commencement)
+  #:use-module (gnu packages compression)
   #:use-module (gnu packages datastructures)
   #:use-module (gnu packages elf)
   #:use-module (gnu packages engineering)
@@ -21,14 +22,14 @@
   #:use-module (guix build-system gnu)
   #:use-module (guix git-download)
   #:use-module (guix gexp)
-  #:use-module (guix licenses)
+  #:use-module ((guix licenses) #:prefix licenses:)
   #:use-module (guix packages)
   #:use-module (guix utils))
 
 (define-public libpatch
   (package
     (name "libpatch")
-    (version "1.1.0")
+    (version "1.1.1")
     (source
      (local-file ".." "libpatch"
                  #:recursive? #t
@@ -66,7 +67,8 @@
       pkg-config
       texinfo
       texi2html
-      texlive))
+      texlive
+      zlib))
     (native-search-paths
      (list (search-path-specification
             (variable "GUILE_EXTENSIONS_PATH")
@@ -77,7 +79,7 @@ tracers, debuggers and other tools for insertion of probes in a program at
 runtime.  it has many strategies to minimize probe's overhead and maximize
 possible coverage.  the library support many popular hardware architecture.")
     (home-page "https://gitlab.com/oldiob/libpatch")
-    (license (list lgpl2.1 expat gpl3+))))
+    (license (list licenses:lgpl2.1 licenses:expat licenses:gpl3+))))
 
 ;;; Note that this build is not deterministic because of ASAN.
 (define-public libpatch/cov

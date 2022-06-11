@@ -26,7 +26,7 @@
   #:use-module (guix packages)
   #:use-module (guix utils))
 
-(define-public libpatch
+(define* (make-libpatch-package toolchain)
   (package
     (name "libpatch")
     (version "1.1.1")
@@ -62,7 +62,7 @@
     (native-inputs
      (list
       coreutils
-      gcc-toolchain-11
+      toolchain
       guile-3.0
       pkg-config
       texinfo
@@ -80,6 +80,12 @@ runtime.  it has many strategies to minimize probe's overhead and maximize
 possible coverage.  the library support many popular hardware architecture.")
     (home-page "https://gitlab.com/oldiob/libpatch")
     (license (list licenses:lgpl2.1 licenses:expat licenses:gpl3+))))
+
+(define-public libpatch
+  (make-libpatch-package gcc-toolchain-12))
+
+(define-public libpatch-gcc-11
+  (make-libpatch-package gcc-toolchain-11))
 
 ;;; Note that this build is not deterministic because of ASAN.
 (define-public libpatch/cov
@@ -109,6 +115,8 @@ CFLAGS=$(DEBUG) $(COVERAGE)" %output))))))))))
     (native-inputs
      (modify-inputs (package-native-inputs libpatch)
        (prepend lcov tar)))))
+
+
 
 ;; This greatly speed up tools using guix shell.
 libpatch

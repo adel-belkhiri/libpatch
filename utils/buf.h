@@ -86,6 +86,43 @@ static inline void *buf_push(struct buf *container, void *elem, size_t esize, si
 	})
 
 __no_profile
+static inline void *buf_alloc(struct buf *container, void **pelem, size_t esize, size_t padding)
+{
+	void *elem;
+
+	if (container->count == container->len) {
+		size_t len = container->len << 1;
+		container = BUF_REALLOC(container, sizeof(struct buf) + padding + len * esize);
+		container->len = len;
+	}
+
+	elem = container->blob + padding + container->count * esize;
+
+	memset(elem, '\0', esize);
+
+	++container->count;
+
+	*pelem = elem;
+
+	return container->blob + padding;
+}
+
+#define buf_alloc_primitive(ID, BUF)					\
+	({								\
+		typeof (BUF) ID;					\
+									\
+		BUF = (buf_typeof(BUF)*)buf_alloc(buf_container(BUF),	\
+						  (void**)&ID,		\
+						  buf_sizeof(BUF),	\
+						  buf_padding(BUF));	\
+		ID;							\
+	})
+
+#define buf_alloc(BUF)						\
+	buf_alloc_primitive(MAKE_ID(buf_alloc), BUF)
+
+
+__no_profile
 static inline void *buf_pushv(struct buf *container, void *elem, size_t cnt, size_t esize, size_t padding)
 {
 	if (container->count + cnt  >= container->len) {

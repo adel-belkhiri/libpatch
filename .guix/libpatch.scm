@@ -85,10 +85,7 @@ possible coverage.  the library support many popular hardware architecture.")
     (license (list licenses:lgpl2.1 licenses:expat licenses:gpl3+))))
 
 (define-public libpatch
-  (make-libpatch-package gcc-toolchain-12 "libpatch"))
-
-(define-public libpatch-gcc-11
-  (make-libpatch-package gcc-toolchain-11))
+  (make-libpatch-package gcc-toolchain-11 "libpatch"))
 
 ;;; Note that this build is not deterministic because of ASAN.
 (define-public libpatch/cov

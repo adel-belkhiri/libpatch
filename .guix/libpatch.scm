@@ -26,9 +26,12 @@
   #:use-module (guix packages)
   #:use-module (guix utils))
 
-(define* (make-libpatch-package toolchain)
+(define* (make-libpatch-package toolchain
+                                #:optional (name (format #f "libpatch-~a-~a"
+                                                         (package-name toolchain)
+                                                         (package-version toolchain))))
   (package
-    (name "libpatch")
+    (name name)
     (version "1.1.1")
     (source
      (local-file ".." "libpatch"
@@ -82,7 +85,7 @@ possible coverage.  the library support many popular hardware architecture.")
     (license (list licenses:lgpl2.1 licenses:expat licenses:gpl3+))))
 
 (define-public libpatch
-  (make-libpatch-package gcc-toolchain-12))
+  (make-libpatch-package gcc-toolchain-12 "libpatch"))
 
 (define-public libpatch-gcc-11
   (make-libpatch-package gcc-toolchain-11))

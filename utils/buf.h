@@ -64,7 +64,12 @@ static inline void *buf_new(unsigned esize, unsigned padding)
 }
 #define buf_new(buf) buf = buf_new(buf_sizeof(buf), buf_padding(buf))
 
-#define buf_del(buf) BUF_FREE(buf_container(buf))
+#define buf_del(BUF)				\
+	({					\
+		BUF_FREE(buf_container(BUF));	\
+		BUF = NULL;			\
+	})
+
 
 __no_profile
 static inline void *buf_push(struct buf *container, void *elem, size_t esize, size_t padding)

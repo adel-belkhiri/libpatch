@@ -45,7 +45,6 @@ void fini_err(void)
 	}
 
 	buf_del(nodes);
-	nodes = NULL;
 
 	xfree(bv);
 	bv = NULL;

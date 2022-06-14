@@ -174,8 +174,8 @@ patch_err fini_dwarf(void)
 	buf_for_each(table, symbols_tables) {
 		drop_module_symbols_table(table);
 	}
+
 	buf_del(symbols_tables);
-	symbols_tables = NULL;
 
 	dwfl_end(handle);
 	drop_callbacks();

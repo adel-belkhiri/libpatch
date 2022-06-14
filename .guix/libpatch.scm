@@ -62,6 +62,7 @@
                (lambda (port)
                  (format port "prefix=~a\n" %output))))))))
     (inputs (list capstone elfutils librseq liburcu))
+    (outputs '("out" "debug"))
     (native-inputs
      (list
       coreutils

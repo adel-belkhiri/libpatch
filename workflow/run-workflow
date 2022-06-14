@@ -1,0 +1,37 @@
+#!/usr/bin/env -S guile --no-auto-compile -e entrypoint -s
+-*-Scheme-*-
+!#
+
+(use-modules
+ (ice-9 match))
+
+(define (run-workflow name)
+
+  (define channels (canonicalize-path "./.channels.scm"))
+  (define workflow (format #f "./~a.w" name))
+
+  (chdir name)
+
+  (system*
+   "guix"
+   "time-machine"
+   (format #f "--channels=~a" channels)
+   "--"
+   "workflow"
+   "run"
+   workflow))
+
+(define (usage)
+  (format #t "Usage: ~a WORKFLOW\n" (car (program-arguments))))
+
+(define (entrypoint args)
+  (if (getenv "GUIX_EXTENSIONS_PATH")
+      (apply run-workflow (cdr args))
+      (let ((home (or (getenv "HOME"))))
+        (setenv "GUIX_EXTENSIONS_PATH"
+                (string-join
+                 (list
+                  (format #f "~a/.guix-home/profile/share/guix/extensions" home)
+                  (format #f "~a/.guix-profile/share/guix/extensions" home))
+                 ":" 'infix))
+        (apply system* args))))

@@ -153,6 +153,13 @@
                            (libtest-addr target))
                          (shuffle valid-targets))))))
 
+  (test-assert "Double uninstall"
+    (and
+     (good-commit? (lambda () (queue% 'install)))
+     (bad-commit? (lambda ()
+                    (queue% 'uninstall)
+                    (queue% 'uninstall)))))
+
   (test-assert "Can't patch where a patch is"
     (and
      (good-commit? (lambda () (queue% 'install)))

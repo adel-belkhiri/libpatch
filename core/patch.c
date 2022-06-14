@@ -454,6 +454,7 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 			err_push("No patch at %p", op->tp.addr);
 			push_result(op->cookie, PATCH_ENEXIST);
 		} else {
+			cds_hlist_del(&op->patch->hnode);
 			unpatch_arch(op->patch);
 		}
 	}

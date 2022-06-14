@@ -335,7 +335,9 @@ static patch_err do_make_patch_arch(const struct patch_tp *tp,
 	} else if (tp->insns[tp->func_off].size >= CALL_INSN_SIZE) {
 		ret = patch_fit_insn(tp, patch);
 	} else {
-		err_pushf("do_make_patch_arch %s", tp->insns[tp->func_off].mnemonic);
+		err_push("do_make_patch_arch [%s %s]",
+			 tp->insns[tp->func_off].mnemonic,
+			 tp->insns[tp->func_off].op_str);
 		ret = PATCH_EFAIL;
 	}
 

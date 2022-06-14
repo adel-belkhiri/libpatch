@@ -259,7 +259,7 @@ patch_err acquire_pool_trampoline(struct pool *pool,
 		for (int k=__builtin_ffsll(cast(long long, bits)); k != 0;
 		     bits >>= k, k=__builtin_ffsll(cast(long long, bits))) {
 
-			target = pool->exec + (i * 4096) + 64 * (k - 1);
+			target = pool->exec + (i * system_page_size) + 64 * (k - 1);
 			offset = target - base;
 
 			/* Assert that offset fits in s32. */
@@ -283,23 +283,62 @@ patch_err acquire_pool_trampoline(struct pool *pool,
 patch_err acquire_trampoline(void *base, struct jmp_pattern *pat,
 			     uptr *wr, uptr *ex)
 {
+	patch_err err;
+
+	err = PATCH_EFAIL;
+
 	for (struct pool *pool=pools; pool; pool=pool->next) {
-		if (PATCH_OK == (acquire_pool_trampoline(pool, base, pat, wr ,ex))) {
-			return PATCH_OK;
+
+		err = acquire_pool_trampoline(pool, base, pat, wr ,ex);
+
+		if (PATCH_OK == err) {
+			break;
 		}
 	}
 
-	return PATCH_EFAIL;
+	return err;
+}
+
+static patch_err release_pool_trampoline(struct pool *pool, void *at_ex)
+{
+	ptrdiff_t dist;
+	size_t i;
+	int k;
+
+	dist = at_ex - pool->exec;
+
+	if (dist < 0 || cast(u64, dist) >= pool->size) {
+		return PATCH_EFAIL;
+	}
+
+	i = dist / system_page_size;
+	k = ((dist & (system_page_size - 1)) / 64) + 1;
+
+	pool->bitmap[i] |= (1 << (k - 1));
+
+	return PATCH_OK;
 }
 
 patch_err release_trampoline(void *at_ex)
 {
-	(void)at_ex;
-	return PATCH_OK;
+	patch_err err;
+
+	err = PATCH_EFAIL;
+
+	for (struct pool *pool=pools; pool; pool=pool->next) {
+
+		err = release_pool_trampoline(pool, at_ex);
+
+		if (PATCH_OK == err) {
+			break;
+		}
+	}
+
+	return err;
 }
 
 #define ensure_tag(TAG)							\
-	if (TAG >= (system_page_size / sizeof(uptr))) return false	\
+	if (TAG >= (system_page_size / sizeof(uptr))) return false
 
 bool set_trampoline_handler(uint tag, uptr addr)
 {

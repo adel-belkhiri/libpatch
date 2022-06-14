@@ -415,8 +415,10 @@ patch_err make_patch_arch(struct patch_tp *tp, struct patch_struct *patch)
 					 &patch->wr_trampoline,
 					 &patch->trampoline);
 
-		/* TODO: Remove assertion */
-		assert(PATCH_OK == ret);
+		if (ret != PATCH_OK) {
+			err_push("Can't acquire trampoline");
+			goto out;
+		}
 
 		ptrdiff_t off;
 		s32 jmp_offset;
@@ -483,13 +485,15 @@ patch_err make_patch_arch(struct patch_tp *tp, struct patch_struct *patch)
 	} else {
 		err_push("All patching algorithms failed");
 	}
-
+out:
 	return ret;
 }
 
 int drop_patch_arch( struct patch_struct *patch)
 {
-	release_trampoline(cast(void*, patch->trampoline));
+	if (patch->trampoline) {
+		release_trampoline(cast(void*, patch->trampoline));
+	}
 
 	if (patch->olx_entry.size > 0) {
 		fini_olx_entry(&patch->olx_entry);

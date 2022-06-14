@@ -277,7 +277,7 @@ patch_err acquire_pool_trampoline(struct pool *pool,
 		}
 	}
 
-	return PATCH_EFAIL;
+	return PATCH_ETRAMP;
 }
 
 patch_err acquire_trampoline(void *base, struct jmp_pattern *pat,
@@ -285,7 +285,7 @@ patch_err acquire_trampoline(void *base, struct jmp_pattern *pat,
 {
 	patch_err err;
 
-	err = PATCH_EFAIL;
+	err = PATCH_ETRAMP;
 
 	for (struct pool *pool=pools; pool; pool=pool->next) {
 
@@ -308,7 +308,7 @@ static patch_err release_pool_trampoline(struct pool *pool, void *at_ex)
 	dist = at_ex - pool->exec;
 
 	if (dist < 0 || cast(u64, dist) >= pool->size) {
-		return PATCH_EFAIL;
+		return PATCH_ETRAMP;
 	}
 
 	i = dist / system_page_size;
@@ -323,7 +323,7 @@ patch_err release_trampoline(void *at_ex)
 {
 	patch_err err;
 
-	err = PATCH_EFAIL;
+	err = PATCH_ETRAMP;
 
 	for (struct pool *pool=pools; pool; pool=pool->next) {
 

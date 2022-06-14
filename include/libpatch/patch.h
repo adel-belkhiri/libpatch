@@ -27,6 +27,7 @@ typedef enum patch_err {
 	PATCH_EDISASM,		/*< Disassembler error.	        */
 	PATCH_EDWARF,		/*< Dwarf error.                */
 	PATCH_EINIT,		/*< Library is not initialiezd. */
+	PATCH_ETRAMP,           /*< Trampoline [de]allocation.  */
 } patch_err;
 
 typedef struct patch_result {

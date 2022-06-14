@@ -210,62 +210,19 @@ arch_fail:
 	RETURN_ERR(ret);
 }
 
-#define for_each(var, lst) for (typeof(lst) var = lst; var; var = var->next)
-
-#define add_to_list(var, lst)			\
-	({					\
-		var->next = *lst;		\
-		*lst      = var;		\
-	})
-
-static inline void *del_from_list(void *val, size_t sizeof_val,
-				  size_t memb_offset, size_t next_offset,
-				  void **head)
-{
-	void **pp;
-	void *p;
-
-	pp = head;
-
-	while (NULL != (p = *pp)) {
-		if (0 == memcmp(val, p + memb_offset, sizeof_val)) {
-			memcpy(pp, p + next_offset, sizeof(void*));
-			return p;
-		}
-
-		pp = p + next_offset;
-	}
-
-	return NULL;
-}
-#define del_from_list(val, memb, lst)			\
-	del_from_list(&val,  sizeof(val),		\
-		      offsetof(typeof(*lst), memb),	\
-		      offsetof(typeof(*lst), next),	\
-		      cast(void**, &lst))
-
-#define clear_list(list, free)			\
-	({					\
-		typeof(list) lst = list;	\
-		while (lst) {			\
-			void *tmp = lst->next;	\
-			free(lst);		\
-			lst = tmp;		\
-		}				\
-		list = NULL;			\
-	})
-
 struct pending_op {
-	struct patch_tp tp;
-	struct pending_op *next;
-	struct patch_struct *patch;
 	u64 cookie;
+	struct cds_list_head node;
+	struct patch_struct *patch;
+	struct patch_tp tp;
 	enum patch_op_type type;
 	bool err;
 };
 
 static void drop_pending_op(struct pending_op *op)
 {
+	cds_list_del(&op->node);
+
 	if (op->tp.insns) {
 		cs_free(op->tp.insns, op->tp.insns_cnt);
 	}
@@ -275,17 +232,32 @@ static void drop_pending_op(struct pending_op *op)
 
 static struct pending_op *make_pending_op(void)
 {
-	return xmalloc(sizeof(struct pending_op));
+	struct pending_op *op = xmalloc(sizeof(struct pending_op));
+
+	CDS_INIT_LIST_HEAD(&op->node);
+
+	return op;
 }
 
-static struct pending_op *to_patch   = NULL;
-static struct pending_op *to_unpatch = NULL;
+static void drop_all_pendings(struct cds_list_head *Q)
+{
+	struct pending_op *op, *tmp;
+
+	cds_list_for_each_entry_safe(op, tmp, Q, node) {
+		drop_pending_op(op);
+	}
+
+	assert(cds_list_empty(Q));
+}
+
+static CDS_LIST_HEAD(to_patch);
+static CDS_LIST_HEAD(to_unpatch);
 
 __public
 patch_err patch_queue(u64 flags, patch_op *op)
 {
 	static u64 next_cookie = 0;
-	struct pending_op **Q;
+	struct cds_list_head *Q;
 	struct pending_op *pop;
 	patch_err ret;
 	cs_insn *insns;
@@ -358,8 +330,8 @@ patch_err patch_queue(u64 flags, patch_op *op)
 	pop->err           = false;
 
 	pop->cookie = op->cookie = next_cookie++;
-	add_to_list(pop, Q);
 
+	cds_list_add_tail(&pop->node, Q);
 disasm_err:
 bad_probe:
 bad_op_type:
@@ -374,16 +346,16 @@ patch_err patch_cancel(u64 cookie)
 
 	RESET_ERR(ret, "patch_cancel(%" PRIu64 ")", cookie);
 
-	old = del_from_list(cookie, cookie, to_patch);
-
-	if (old) {
-		goto found;
+	cds_list_for_each_entry(old, &to_patch, node) {
+		if (old->cookie == cookie) {
+			goto found;
+		}
 	}
 
-	old = del_from_list(cookie, cookie, to_unpatch);
-
-	if (old) {
-		goto found;
+	cds_list_for_each_entry(old, &to_unpatch, node) {
+		if (old->cookie == cookie) {
+			goto found;
+		}
 	}
 
 	err_push("Invalid cookie" );
@@ -447,6 +419,7 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	size_t size;
 	size_t count;
 	struct cds_hlist_head *map;
+	struct pending_op *op;
 
 	err_reset();
 
@@ -454,7 +427,7 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	size    = 1;
 	results = xmalloc(sizeof(patch_result) * size);
 
-	if (!to_patch && !to_unpatch) {
+	if (cds_list_empty(&to_patch) && cds_list_empty(&to_unpatch)) {
 		ret = PATCH_OK;
 		goto no_op;
 	}
@@ -473,15 +446,15 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	 * last step for details.
 	 */
 	unpatch_begin_arch();
-	for_each(U, to_unpatch) {
+	cds_list_for_each_entry(op, &to_unpatch, node) {
 
-		U->patch = find_patch(U->tp.addr, map);
+		op->patch = find_patch(op->tp.addr, map);
 
-		if (!U->patch){
-			err_push("No patch at %p", U->tp.addr);
-			push_result(U->cookie, PATCH_ENEXIST);
+		if (!op->patch){
+			err_push("No patch at %p", op->tp.addr);
+			push_result(op->cookie, PATCH_ENEXIST);
 		} else {
-			unpatch_arch(U->patch);
+			unpatch_arch(op->patch);
 		}
 	}
 	unpatch_end_arch();
@@ -495,9 +468,9 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	 * release from a tracepoints.  However from step 1), it's guaranteed
 	 * that these entries will not be used by any tracepoint.
 	 */
-	for_each(U, to_unpatch) {
-		if (U->patch) {
-			drop_patch(U->patch);
+	cds_list_for_each_entry(op, &to_unpatch, node) {
+		if (op->patch) {
+			drop_patch(op->patch);
 		}
 	}
 
@@ -507,9 +480,9 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	 * We do the allocation of new tracepoints after deallocation of old
 	 * tracepoints for better resource management.
 	 */
-	for_each(P, to_patch) {
-		push_result(P->cookie,
-			    make_patch(&P->tp, &P->patch, map));
+	cds_list_for_each_entry(op, &to_patch, node) {
+		push_result(op->cookie,
+			    make_patch(&op->tp, &op->patch, map));
 	}
 
 	/*
@@ -527,16 +500,16 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	 * time if we batch the patches together.
 	 */
 	patch_begin_arch();
-	for_each(P, to_patch) {
-		if (P->patch) {
-			patch_arch(P->patch);
+	cds_list_for_each_entry(op, &to_patch, node) {
+		if (op->patch) {
+			patch_arch(op->patch);
 		}
 	}
 	patch_end_arch();
 
 	/* Cleanup defered operations. */
-	clear_list(to_patch,   drop_pending_op);
-	clear_list(to_unpatch, drop_pending_op);
+	drop_all_pendings(&to_patch);
+	drop_all_pendings(&to_unpatch);
 
 	if (0 == count) {
 		ret = PATCH_OK;
@@ -665,8 +638,8 @@ patch_err patch_fini(void)
 
 	ret = PATCH_OK;
 
-	clear_list(to_patch, drop_pending_op);
-	clear_list(to_unpatch, drop_pending_op);
+	drop_all_pendings(&to_patch);
+	drop_all_pendings(&to_unpatch);
 
 
 	for (size_t i=0; i<bucket_cnt; ++i) {

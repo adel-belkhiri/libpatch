@@ -407,7 +407,6 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 			result->details =				\
 				strdup(flush_err(err_map_str(ID)));	\
 									\
-			err_reset();					\
 		}							\
 	} while(0)
 
@@ -457,6 +456,8 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 			cds_hlist_del(&op->patch->hnode);
 			unpatch_arch(op->patch);
 		}
+
+		err_reset();
 	}
 	unpatch_end_arch();
 
@@ -484,6 +485,7 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	cds_list_for_each_entry(op, &to_patch, node) {
 		push_result(op->cookie,
 			    make_patch(&op->tp, &op->patch, map));
+		err_reset();
 	}
 
 	/*

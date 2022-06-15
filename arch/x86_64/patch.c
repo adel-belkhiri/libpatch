@@ -39,14 +39,19 @@ static u8 trampoline_leaf_text[] = {
 	0xcc,
 };
 
-static void store_byte(uptr at, u8 byte)
+static inline void store_byte(uptr at, u8 byte)
 {
 	memcpy(cast(void*, at), &byte, sizeof(u8));
 }
 
-static void store_trap(struct patch_struct *patch)
+static inline void store_patch_head(struct patch_struct *patch, u8 byte)
 {
-	store_byte(patch->orig_insns[0].address, trap_byte);
+	store_byte(patch_head(patch), byte);
+}
+
+static inline void store_trap(struct patch_struct *patch)
+{
+	store_patch_head(patch, trap_byte);
 }
 
 static void store_jmp(struct patch_struct *patch)
@@ -59,12 +64,12 @@ static void store_jmp(struct patch_struct *patch)
 		opcode = 0xe8;
 	}
 
-	store_byte(patch->orig_insns[0].address, opcode);
+	store_patch_head(patch, opcode);
 }
 
 static bool can_reach(struct patch_struct *patch, void *target)
 {
-	uptr origin = patch->orig_insns[0].address;
+	uptr origin = patch_origin(patch);
 	void *next  = cast(void*, origin + CALL_INSN_SIZE);
 
 	ptrdiff_t jmp_tgt = target - next;
@@ -74,9 +79,11 @@ static bool can_reach(struct patch_struct *patch, void *target)
 
 static void replace_body(struct patch_struct *patch)
 {
-	uptr origin = patch->orig_insns[0].address;
+	uptr origin = patch_origin(patch);
+	uptr head   = patch_head(patch);
 	void *next  = cast(void*, origin + CALL_INSN_SIZE);
 	void* tgt   = cast(void*, patch->trampoline);
+	size_t size;
 
 	s32 jmp_tgt = tgt - next;
 
@@ -84,31 +91,46 @@ static void replace_body(struct patch_struct *patch)
 		panic("Can't reach patch trampoline");
 	}
 
-	memcpy(cast(void*, origin + 1),
-	       &jmp_tgt,
-	       sizeof(jmp_tgt));
+	/* Store offset. */
+	memcpy(cast(void*, head) + 1, &jmp_tgt, sizeof(jmp_tgt));
+
+	size = 0;
+	for (size_t i=0; i<patch->orig_insns_count; ++i) {
+		size += patch->orig_insns[i].size;
+	}
 
 	/* Fill the rest with int3 so we can correcty disassemble again. */
-	memset(cast(void*, origin + 1 + sizeof(jmp_tgt)),
-	       0xcc, patch->orig_insns[0].size - CALL_INSN_SIZE);
+	memset(cast(void*, head + CALL_INSN_SIZE), 0xcc, size - CALL_INSN_SIZE);
 }
 
 static void restore_body(struct patch_struct *patch)
 {
-	memcpy(cast(void*, patch->orig_insns[0].address + 1),
-	       &patch->orig_insns[0].bytes[1],
-	       patch->orig_insns[0].size - 1);
+	uptr head   = patch_head(patch);
+	uptr origin = patch_origin(patch);
 
+	/* Restore original body. */
 	for (size_t i=1; i<patch->orig_insns_count; ++i) {
-		memcpy(cast(void*, patch->orig_insns[i].address),
+
+		ptrdiff_t diff;
+
+		diff = patch->orig_insns[i].address - origin;
+
+		assert(diff > 0);
+
+		memcpy(cast(void*, head + diff),
 		       &patch->orig_insns[i].bytes,
 		       patch->orig_insns[i].size);
 	}
+
+	/* Remove offset. */
+	memcpy(cast(void*, head + 1),
+	       &patch->orig_insns[0].bytes[1],
+	       patch->orig_insns[0].size - 1);
 }
 
 static void restore_head(struct patch_struct *patch)
 {
-	memcpy(cast(void*, patch->orig_insns[0].address),
+	memcpy(cast(void*, patch_head(patch)),
 	       &patch->orig_insns[0].bytes[0], 1);
 }
 
@@ -128,8 +150,6 @@ static void sync_rseq(void)
 }
 
 #undef ensure_membarrier
-
-
 
 
 static struct patch_struct **patches_list;

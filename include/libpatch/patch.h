@@ -51,6 +51,7 @@ typedef enum patch_opt_choice {
 	PATCH_OPT_PANIC_HOOK,	     /*< Install panic hook.			          */
 	PATCH_OPT_SIGILL_BOOLEAN,    /*< Use SIGILL instead of SIGTRAP (e.g. under GDB).  */
 	PATCH_OPT_DEBUG_PATH_STR,    /*< Where to find .debug file (.gnu_debuglink).      */
+	PATCH_OPT_WXE_BOOLEAN,       /*< Enable mitigation of W^X protection.             */
 } patch_opt_choice;
 
 typedef struct patch_opt {

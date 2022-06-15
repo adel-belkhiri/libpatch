@@ -82,8 +82,8 @@
           (pointer->string func))
   (exit EXIT_FAILURE))
 
-(init (list
-       `(hashmap-size . 2)
-       `(panic-hook . ,(list void on-panic (list '* int '*)))
-       `(sigill . #t)
-       `(debuginfo . ".")))
+(init `((hashmap-size . 2)
+        (panic-hook . ,(list void on-panic (list '* int '*)))
+        (sigill . #t)
+        (debuginfo . ".")
+        (w^x . #t)))

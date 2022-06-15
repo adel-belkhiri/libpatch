@@ -137,7 +137,6 @@ static void drop_patches_map(struct cds_hlist_head *map)
 
 static patch_err make_patch(struct patch_tp *tp, struct patch_struct **ppatch, struct cds_hlist_head *map)
 {
-	size_t region_total_size;
 	patch_err ret;
 	struct patch_struct *patch;
 
@@ -162,6 +161,19 @@ static patch_err make_patch(struct patch_tp *tp, struct patch_struct **ppatch, s
 		goto cant_patch;
 	}
 
+	/* For W^X. */
+	patch->patch_addr.ex = cast(void*, patch->orig_insns[0].address);
+
+	/*
+	 * FIXME:
+	 *
+	 * It's possible that the program as dlopened a library.  We should
+	 * parse /proc/self/maps again.
+	 */
+	if (!wxe_fill_writable(&patch->patch_addr)) {
+		panic("Unknown mapping %p", patch->patch_addr.ex);
+	}
+
 	for (size_t i=0; i<patch->orig_insns_count; ++i) {
 
 		uptr at = patch_origin(patch);
@@ -174,22 +186,6 @@ static patch_err make_patch(struct patch_tp *tp, struct patch_struct **ppatch, s
 		}
 	}
 
-	region_total_size = 0;
-
-	for (size_t i=0; i<patch->orig_insns_count; ++i) {
-		region_total_size += patch->orig_insns[i].size;
-	}
-
-	/* FIXME: Does not work on W^X system. */
-	if (make_region_rwx(patch_origin(patch), region_total_size)) {
-		ret = PATCH_ESYS;
-		err_push("make_regionx_rwx(%p, %zu)",
-			 patch_origin(patch),
-			 region_total_size);
-		drop_patch(patch);
-		goto bad_mem_protection;
-	}
-
 	{
 		size_t index;
 		struct cds_hlist_head *head;
@@ -200,11 +196,9 @@ static patch_err make_patch(struct patch_tp *tp, struct patch_struct **ppatch, s
 		cds_hlist_add_head(&patch->hnode, head);
 	}
 
-
 	*ppatch = patch;
 
 patch_overlap:
-bad_mem_protection:
 cant_patch:
 arch_fail:
 	RETURN_ERR(ret);
@@ -551,12 +545,14 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 {
 	patch_err ret;
 	char **debug_paths;
+	bool enable_wxe;
 
 	/* Early init of error. */
 	init_err();
 
 	RESET_ERR(ret, "patch_init(opts_cnt=%zu)", opts_cnt);
 
+	enable_wxe = false;
 	bucket_cnt = 4096;
 	buf_new(debug_paths);
 
@@ -572,6 +568,9 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 			break;
 		case PATCH_OPT_DEBUG_PATH_STR:
 			buf_push(debug_paths, cast(char**, &opts[i].str));
+			break;
+		case PATCH_OPT_WXE_BOOLEAN:
+			enable_wxe = opts[i].boolean;
 			break;
 		default:
 			break;
@@ -599,6 +598,7 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 	init_or_oops(init_trampoline, trampoline_oops);
 	init_or_oops(init_olx, olx_oops);
 	init_or_oops(init_dwarf, dwarf_oops, debug_paths, bucket_cnt);
+	init_or_oops(init_wxe, wxe_oops, enable_wxe);
 	init_or_oops(init_disasm, disasm_oops);
 	init_or_oops(patch_init_arch, arch_oops, opts, opts_cnt);
 
@@ -610,6 +610,8 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 arch_oops:
 	fini_disasm();
 disasm_oops:
+	fini_wxe();
+wxe_oops:
 	fini_dwarf();
 dwarf_oops:
 	fini_olx();
@@ -682,6 +684,7 @@ patch_err patch_fini(void)
 	fini_olx();
 	fini_trampoline();
 	fini_rseq();
+	fini_wxe();
 
 	fini_err();
 not_initialized:

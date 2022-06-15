@@ -17,6 +17,7 @@
 #include "core/olx.h"
 #include "core/rseq.h"
 #include "core/trampoline.h"
+#include "core/wxe.h"
 #include "mem/alloc.h"
 #include "mem/allocator.h"
 #include "utils/list.h"
@@ -82,6 +83,7 @@ struct patch_struct {
 	void *user_data;
 
 	struct olx_entry olx_entry;
+	struct wxe_addr patch_addr;
 
 	uptr trampoline;
 	uptr wr_trampoline;
@@ -92,9 +94,14 @@ struct patch_struct {
 	u16 trampoline_entry_offset;
 };
 
+static inline uptr patch_head(const struct patch_struct *patch)
+{
+	return cast(uptr, patch->patch_addr.wr);
+}
+
 static inline uptr patch_origin(const struct patch_struct *patch)
 {
-	return patch->orig_insns[0].address;
+	return cast(uptr, patch->patch_addr.ex);
 }
 
 /*

@@ -32,6 +32,12 @@ static void *fmap_fixed(void *at, size_t length, int prot, int flags, int fd)
 	return mmap(at, length, prot, flags | MAP_FIXED_NOREPLACE, fd, 0);
 }
 
+static void *fmap_hijack(void *at, size_t length, int prot, int flags, int fd)
+{
+	write(fd, at, length);
+	return mmap(at, length, prot, flags | MAP_FIXED, fd, 0);
+}
+
 static void *alloc_page_wxorx(uint flags, size_t page_cnt, uptr at, void **execute_only)
 {
 	int fd;
@@ -52,8 +58,13 @@ static void *alloc_page_wxorx(uint flags, size_t page_cnt, uptr at, void **execu
 	}
 
 	if (flags & ALLOC_PAGE_FIXED) {
-		ex_only = fmap_fixed(cast(void*, at), length,
-				     PROT_READ | PROT_EXEC, MAP_SHARED, fd);
+		if (flags & ALLOC_PAGE_HIJACK) {
+			ex_only = fmap_hijack(cast(void*, at), length,
+					      PROT_READ | PROT_EXEC, MAP_SHARED, fd);
+		} else {
+			ex_only = fmap_fixed(cast(void*, at), length,
+					     PROT_READ | PROT_EXEC, MAP_SHARED, fd);
+		}
 	} else {
 		ex_only = fmap(length, PROT_READ | PROT_EXEC, MAP_SHARED, fd);
 	}
@@ -62,7 +73,7 @@ static void *alloc_page_wxorx(uint flags, size_t page_cnt, uptr at, void **execu
 		goto bad_ex_map;
 	}
 
-	wr_only = fmap(length, PROT_WRITE, MAP_SHARED, fd);
+	wr_only = fmap(length, PROT_READ | PROT_WRITE, MAP_SHARED, fd);
 
 	if (MAP_FAILED == wr_only) {
 		munmap(ex_only, length);

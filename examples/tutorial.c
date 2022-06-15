@@ -20,6 +20,7 @@
  * reproducible across various toolchains.
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,6 +43,8 @@ extern void func(int x);
 		}				\
 	})
 
+#define array_size(ARR) ((sizeof(ARR)) / (sizeof(ARR[0])))
+
 static void install_probe(void)
 {
 	patch_result *results;
@@ -52,11 +55,14 @@ static void install_probe(void)
 		.addr.func_sym = "func",
 		.probe          = probe,
 	};
+	const patch_opt opts[] = {
+		{
+			.what    = PATCH_OPT_WXE_BOOLEAN,
+			.boolean = true
+		},
+	};
 
-	/*
-	 * Configure nothing.
-	 */
-	ensure_patch(patch_init, NULL, 0);
+	ensure_patch(patch_init, opts, array_size(opts));
 
 	ensure_patch(patch_queue, PATCH_FENTRY, &op);
 

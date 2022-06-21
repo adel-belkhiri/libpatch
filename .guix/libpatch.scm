@@ -13,6 +13,7 @@
   #:use-module (gnu packages engineering)
   #:use-module (gnu packages gdb)
   #:use-module (gnu packages guile)
+  #:use-module (gnu packages guile-xyz)
   #:use-module (gnu packages llvm)
   #:use-module (gnu packages package-management)
   #:use-module (gnu packages pkg-config)
@@ -27,9 +28,10 @@
   #:use-module (guix utils))
 
 (define* (make-libpatch-package toolchain
-                                #:optional (name (format #f "libpatch-~a-~a"
-                                                         (package-name toolchain)
-                                                         (package-version toolchain))))
+                                #:optional
+                                (name (format #f "libpatch-~a-~a"
+                                              (package-name toolchain)
+                                              (package-version toolchain))))
   (package
     (name name)
     (version "1.2.0")
@@ -40,6 +42,7 @@
                               (not
                                (or
                                 (string-contains filename ".git")
+                                (string-contains filename "workflow")
                                 (string-suffix? ".so" filename)
                                 (string-suffix? ".o" filename)
                                 (string-suffix? ".d" filename)
@@ -53,6 +56,7 @@
            (lambda _
              (substitute* '("pre-inst-env"
                             "tools/run-tests"
+                            "tools/run-fuzz-tests"
                             "tools/test-driver"
                             "tools/compile-scheme")
                (("/usr/bin/env") (which "env")))))
@@ -93,13 +97,14 @@ possible coverage.  the library support many popular hardware architecture.")
   (package
     (inherit libpatch)
     (name "libpatch-cov")
+    (outputs '("out"))
     (arguments
      (append
       `(#:test-target "coverage-extended")
       (substitute-keyword-arguments (package-arguments libpatch)
         ((#:phases phases)
          `(modify-phases ,phases
-            (add-after 'install 'install-cov (lambda _ (invoke "make" "install-cov")))
+            (replace 'install (lambda _ (invoke "make" "install-cov")))
             (replace 'configure
               (lambda* _
                 (call-with-output-file ".config.mk"
@@ -115,9 +120,7 @@ CFLAGS=$(DEBUG) $(COVERAGE)" %output))))))))))
 
     (native-inputs
      (modify-inputs (package-native-inputs libpatch)
-       (prepend lcov tar)))))
-
-
+       (prepend lcov tar guile-quickcheck)))))
 
 ;; This greatly speed up tools using guix shell.
 libpatch

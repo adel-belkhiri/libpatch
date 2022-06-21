@@ -70,6 +70,9 @@ all: libpatch.so $(GOBJECTS) $(DOCUMENTATION)
 check: all tests/libtest.so $(EXAMPLES)
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
 
+check-fuzz: all tests/libtest.so $(EXAMPLES)
+	$(QUIET_TESTS) ./pre-inst-env ./tools/run-fuzz-tests $(SIMPLE_GTESTS)
+
 check-stress: all $(GOBJECTS) tests/libtest.so
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(STRESS_GTESTS)
 
@@ -101,12 +104,12 @@ examples/%: examples/%.c libpatch.so
 
 LCOV=lcov --rc lcov_branch_coverage=1
 
-coverage.info: check
+coverage.info:
 	$(QUIET_LCOV) $(LCOV) --no-external --capture --directory . --output $@ && \
 	              $(LCOV) --remove $@ "*/core/panic.c" "*/include/.libpatch/*" "*/mem/alloc.c" \
 	                      --output $@
 
-coverage-extended: check check-stress coverage-summary.txt
+coverage-extended: check-fuzz check-stress
 
 coverage-html: coverage.info
 	@genhtml --branch-coverage -o $@ $^
@@ -174,4 +177,4 @@ html: doc/libpatch.html
 %.html: %.texi $(wildcard doc/*.texi)
 	texi2any --html --output $@ --css-ref=https://dthompson.us/css/dthompson.css --css-include=doc/manual.css $<
 
-.PHONY: all check check-stress clean html info install install-cov pdf
+.PHONY: all check check-fuzz check-stress clean html info install install-cov pdf

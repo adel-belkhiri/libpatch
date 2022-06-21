@@ -281,7 +281,7 @@ define other-packages
     use-wf-package "pulseaudio"
                    . #:debug-file "libpulse.so*.debug"
     use-wf-package "python"
-                   . #:debug-file "libpython3*.so*.debug"
+                   . #:debug-file "libpython3.so*.debug"
                    . #:launch-command "python3"
     use-wf-package "radare2"
                    . #:debug-file "libr_core.so*.debug"

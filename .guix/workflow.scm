@@ -8,7 +8,6 @@
   #:use-module (gnu packages compression)
   #:use-module (gnu packages curl)
   #:use-module (gnu packages databases)
-  #:use-module (gnu packages emacs)
   #:use-module (gnu packages engineering)
   #:use-module (gnu packages glib)
   #:use-module (gnu packages gnuzilla)
@@ -61,7 +60,6 @@
   bpftrace
   curl
   dbus
-  emacs
   git
   gstreamer
   httpd

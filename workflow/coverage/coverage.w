@@ -246,8 +246,6 @@ define other-packages
     use-wf-package "dbus"
                    . #:debug-file "libdbus*.so*.debug"
                    . #:launch-command "dbus-send"
-    use-wf-package "emacs"
-                   . #:debug-file ".emacs-*.debug"
     use-wf-package "ffmpeg"
                    . #:debug-file "libavcodec.so*.debug"
     use-wf-package "git"

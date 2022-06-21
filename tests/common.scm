@@ -94,6 +94,6 @@
     '((hashmap-size . 2)
       (sigill . #t)
       (debuginfo . ".")
-      (w^x . #t)))))
+      (w^x . #f)))))
 
 (init config)

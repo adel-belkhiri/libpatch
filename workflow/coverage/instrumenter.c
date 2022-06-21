@@ -197,7 +197,7 @@ static void init(void)
 	}
 
 	fprintf(fresults, "%s\t%f\t%zu\t%zu\n",
-		getenv("GWL_PACKAGE"),
+		getenv("GWL_SYMBOL_OF"),
 		(total - failure) / (float)total,
 		total,
 		saved_functions_cnt);

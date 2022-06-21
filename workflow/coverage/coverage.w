@@ -32,12 +32,17 @@ process list-symbols (with package
   description "Given a PACKAGE, returns the list of symbols in file matching DEBUG-FILE."
   packages "coreutils" "elfutils:bin" "findutils" "gawk"
       string-append package ":debug"
-  outputs : file work-dir / "symbol-list.txt"
+  outputs
+    . list:
+    file work-dir / "symbol-list.txt"
+    . of:
+    file work-dir / "symbol-of.txt"
   # {
       debug_info=$(find -L $_GWL_PROFILE/lib/debug -name "{{debug-file}}")
       mkdir -p {{work-dir}}
+      echo $(basename --suffix=.debug $debug_info) > {{outputs:of}}
       eu-nm --format=posix $debug_info | \
-      awk '$2 ~ /[tT]/ { print $1 }' | sort | uniq > {{outputs}}
+      awk '$2 ~ /[tT]/ { print $1 }' | sort | uniq > {{outputs:list}}
   }
 
 process instrument-package (with package
@@ -57,6 +62,8 @@ process instrument-package (with package
     file "instrumenter"
     . symbols:
     file work-dir / "symbol-list.txt"
+    . of:
+    file work-dir / "symbol-of.txt"
   outputs
     . results:
     file work-dir / "results.txt"
@@ -66,13 +73,13 @@ process instrument-package (with package
     GWL_INPUT="{{inputs:symbols}}"
     GWL_RESULTS="{{outputs:results}}"
     GWL_ERROR="{{outputs:error}}"
-    GWL_PACKAGE=$(basename --suffix=-wf "{{work-dir}}")
+    GWL_SYMBOL_OF=$(cat {{inputs:of}})
     GWL_DEBUG_PATH="$_GWL_PROFILE/lib/debug"
 
     export GWL_INPUT
     export GWL_RESULTS
     export GWL_ERROR
-    export GWL_PACKAGE
+    export GWL_SYMBOL_OF
     export GWL_DEBUG_PATH
 
     LD_PRELOAD="{{inputs:instrumenter}}" {{launch-command}}
@@ -242,6 +249,7 @@ define other-packages
     use-wf-package "emacs"
                    . #:debug-file ".emacs-*.debug"
     use-wf-package "ffmpeg"
+                   . #:debug-file "libavcodec.so*.debug"
     use-wf-package "git"
     use-wf-package "gstreamer"
                    . #:debug-file "libgstreamer*.so*.debug"
@@ -268,13 +276,14 @@ define other-packages
       . #:launch-command "dhtnode"
       . #:extra-packages : list "opendht:tools"
     use-wf-package "perl"
+                   . #:debug-file "libperl.so*.debug"
     use-wf-package "poco"
                    . #:debug-file "libPocoNet.so*.debug"
                    . #:launch-command "cpspc"
     use-wf-package "pulseaudio"
                    . #:debug-file "libpulse.so*.debug"
     use-wf-package "python"
-                   . #:debug-file "python3.*.debug"
+                   . #:debug-file "libpython3*.so*.debug"
                    . #:launch-command "python3"
     use-wf-package "radare2"
                    . #:debug-file "libr_core.so*.debug"

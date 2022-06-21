@@ -1,5 +1,5 @@
 BEGIN {
-    printf("Package\tSuccess-rate\tInstructions\tFunctions\n")
+    printf("Binary\tSuccess-rate\tInstructions\tFunctions\n")
 }
 
 {

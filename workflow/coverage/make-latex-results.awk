@@ -1,7 +1,7 @@
 BEGIN {
     print "\\begin{tabular}{|c|c|c|c|}"
     print "\\hline"
-    printf("Package & Success-rate & Instructions & Functions \\\\\n")
+    printf("Binary & Success-rate & Instructions & Functions \\\\\n")
     print "\\hline"
 }
 

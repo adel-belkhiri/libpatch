@@ -1,13 +1,13 @@
 (use-modules
-  (ice-9 exceptions)
-  (libpatch module)
-  (libpatch patch)
-  ((libpatch ffi) #:prefix ffi:)
-  (system foreign)
-  (system foreign-library)
-  (srfi srfi-1)
-  (srfi srfi-26)
-  (srfi srfi-64))
+ (ice-9 exceptions)
+ (libpatch module)
+ (libpatch patch)
+ ((libpatch ffi) #:prefix ffi:)
+ (system foreign)
+ (system foreign-library)
+ (srfi srfi-1)
+ (srfi srfi-26)
+ (srfi srfi-64))
 
 (define-syntax-rule (repeat N expr expr* ...)
   (let lp ((n N) (lst '()))
@@ -82,8 +82,18 @@
           (pointer->string func))
   (exit EXIT_FAILURE))
 
-(init `((hashmap-size . 2)
-        (panic-hook . ,(list void on-panic (list '* int '*)))
-        (sigill . #t)
-        (debuginfo . ".")
-        (w^x . #t)))
+(define const-config
+  `((panic-hook . ,(list void on-panic (list '* int '*)))
+    (debuginfo . "")))
+
+(define config
+  (append
+   const-config
+   (or
+    (and=> (getenv "TEST_CONFIG") load)
+    '((hashmap-size . 2)
+      (sigill . #t)
+      (debuginfo . ".")
+      (w^x . #t)))))
+
+(init config)

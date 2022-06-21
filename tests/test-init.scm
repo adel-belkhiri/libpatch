@@ -8,7 +8,7 @@
 (test-eq "Finalization before initialization"
   ffi:PATCH_EINIT (ffi:fini))
 
-(test-assert (init '()))
+(test-assert "Empty init" (init '()))
 
 (test-assert "Finilization" (fini))
 

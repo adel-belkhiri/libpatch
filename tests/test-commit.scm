@@ -148,7 +148,7 @@
   ;; coverage.
   (test-group "Install multiple patches"
     (repeat 10
-      (test-assert
+      (test-assert "Multiple patches"
           (patches! (map (lambda (target)
                            (libtest-addr target))
                          (shuffle valid-targets))))))

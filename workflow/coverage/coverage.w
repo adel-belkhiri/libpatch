@@ -38,7 +38,7 @@ process list-symbols (with package
     . of:
     file work-dir / "symbol-of.txt"
   # {
-      debug_info=$(find -L $_GWL_PROFILE/lib/debug -name "{{debug-file}}")
+      debug_info=$(find -L $_GWL_PROFILE/lib/debug -name "{{debug-file}}" | head -1)
       mkdir -p {{work-dir}}
       echo $(basename --suffix=.debug $debug_info) > {{outputs:of}}
       eu-nm --format=posix $debug_info | \
@@ -48,15 +48,11 @@ process list-symbols (with package
 process instrument-package (with package
                             #:key (launch-command package)
                                   (work-dir (file package))
-                                  (extra-packages '())
                             #:allow-other-keys)
   synopsis "Instrument a package."
   description "Given a PACKAGE and a list of
   symbols compute the coverage results by runnning LAUNCH-COMMAND."
-  packages
-    append
-      list "coreutils" package : string-append package ":debug"
-      . extra-packages
+  packages "coreutils" package : string-append package ":debug"
   inputs
     . instrumenter:
     file "instrumenter"
@@ -268,11 +264,6 @@ define other-packages
     use-wf-package "opencv"
                    . #:debug-file "libopencv_core.so*.debug"
                    . #:launch-command "opencv_version"
-    list
-      . "opendht"
-      . #:debug-file "libopendht.so*.debug"
-      . #:launch-command "dhtnode"
-      . #:extra-packages : list "opendht:tools"
     use-wf-package "perl"
                    . #:debug-file "libperl.so*.debug"
     use-wf-package "poco"
@@ -281,7 +272,7 @@ define other-packages
     use-wf-package "pulseaudio"
                    . #:debug-file "libpulse.so*.debug"
     use-wf-package "python"
-                   . #:debug-file "libpython3.so*.debug"
+                   . #:debug-file "libpython3.*.so*.debug"
                    . #:launch-command "python3"
     use-wf-package "radare2"
                    . #:debug-file "libr_core.so*.debug"

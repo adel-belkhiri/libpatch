@@ -140,13 +140,9 @@ static void do_instrumentation(struct function *functions, size_t *functions_cnt
 
 	*failure += results_cnt;
 
-	/*
-	 * for (size_t i=0; i<results_cnt; ++i) {
-	 * 	if (PATCH_EFAIL == results[i].error) {
-	 * 		fputs(results[i].details, stderr);
-	 * 	}
-	 * }
-	 */
+	for (size_t i=0; i<results_cnt; ++i) {
+		fputs(results[i].details, stderr);
+	}
 
 	ensure_patch(patch_drop_results, results);
 

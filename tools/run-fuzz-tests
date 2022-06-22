@@ -6,6 +6,7 @@
 
 (use-modules
  (ice-9 control)
+ (ice-9 pretty-print)
  (ice-9 textual-ports)
  (quickcheck)
  (quickcheck arbitrary)
@@ -65,6 +66,8 @@
 
 (define (run-test-property names)
   (property ((options $options))
+            (display "Testing configuration:")
+            (pretty-print options)
             (let ((config (mkstemp "/tmp/libpatch-fuzz-config-XXXXXX")))
               (dynamic-wind
                 (lambda ()

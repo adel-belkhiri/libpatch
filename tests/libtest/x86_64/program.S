@@ -9,6 +9,7 @@
 	.global patch_me_relative_push
 	.global patch_me_relative_cmp
 	.global patch_me_too_small
+        .global patch_me_impossible
 	.global patch_me_out_of_bound
 	.type patch_me, %function
 	.type fake_printf, %function
@@ -73,6 +74,7 @@ continue6:
 patch_me_too_small:
 	mov %rbp, %rsp
 	pop %rbp
+patch_me_impossible:
 	ret
 patch_me_out_of_bound:
 	.size patch_me, .-patch_me

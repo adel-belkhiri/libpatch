@@ -30,7 +30,7 @@
   (guard (exn ((patch-exception? exn)
                (display (caddr (vector-ref (exception-irritants exn) 0)))
                #f)
-          (else (raise-exception exn)))
+              (else (raise-exception exn)))
     (begin
       (queue-command)
       (commit)
@@ -148,10 +148,19 @@
   ;; coverage.
   (test-group "Install multiple patches"
     (repeat 10
-      (test-assert "Multiple patches"
-          (patches! (map (lambda (target)
-                           (libtest-addr target))
-                         (shuffle valid-targets))))))
+            (test-assert "Multiple patches"
+              (patches! (map (lambda (target)
+                               (libtest-addr target))
+                             (shuffle valid-targets))))))
+
+  (test-assert "Uninstall of failed installed"
+    (and
+     (bad-commit? (lambda ()
+                    (queue% 'install
+                            #:target (libtest-addr "patch_me_impossible"))))
+     (bad-commit? (lambda ()
+                    (queue% 'uninstall
+                            #:target (libtest-addr "patch_me_impossible"))))))
 
   (test-assert "Double install"
     (and

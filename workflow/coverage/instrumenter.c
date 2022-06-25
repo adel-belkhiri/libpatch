@@ -20,6 +20,7 @@
 #define die(fmt, ARGS...)				\
 	({						\
 		fprintf(stderr, fmt "\n", ##ARGS);	\
+		fflush(NULL);				\
 		_Exit(EXIT_FAILURE);			\
 	})
 
@@ -107,6 +108,10 @@ static void do_instrumentation(struct function *functions, size_t *functions_cnt
 	patch_result *results;
 	size_t results_cnt;
 	size_t pending;
+	struct pending_function {
+		struct function *func;
+		uint64_t cookie;
+	};
 
 	pending = 0;
 
@@ -117,7 +122,7 @@ static void do_instrumentation(struct function *functions, size_t *functions_cnt
 		patch_op op = {
 			.type             = PATCH_OP_INSTALL,
 			.addr.func_sym    = fn->symbol,
-			.addr.insn_offset = fn->insns_count,
+			.addr.insn_offset = fn->insns_count++,
 			.probe            = dummy_probe,
 		};
 
@@ -146,21 +151,7 @@ static void do_instrumentation(struct function *functions, size_t *functions_cnt
 
 	ensure_patch(patch_drop_results, results);
 
-	for (size_t i=0; i<(*functions_cnt); ++i) {
-
-		struct function *fn = &functions[i];
-
-		patch_op op = {
-			.type             = PATCH_OP_UNINSTALL,
-			.addr.func_sym    = fn->symbol,
-			.addr.insn_offset = fn->insns_count++,
-		};
-
-		patch_queue(0, &op);
-	}
-
-	patch_commit(&results, &results_cnt);
-	ensure_patch(patch_drop_results, results);
+	patch_uninstall_all();
 }
 
 __attribute__((constructor))
@@ -178,8 +169,10 @@ static void init(void)
 	uint64_t total;
 	uint64_t failure;
 
-	fresults = fopen(getenv("GWL_RESULTS"), "w");
-	stderr = fopen(getenv("GWL_ERROR"), "w");
+	unsetenv("LD_PRELOAD");
+
+	fresults  = fopen(getenv("GWL_RESULTS"), "w");
+	stderr    = fopen(getenv("GWL_ERROR"), "w");
 	functions = get_functions(&functions_cnt);
 
 	ensure_patch(patch_init, options, array_size(options));
@@ -187,6 +180,22 @@ static void init(void)
 	failure             = 0;
 	total               = 0;
 	saved_functions_cnt = functions_cnt;
+
+	for (size_t i=0; i<functions_cnt; ++i) {
+
+		patch_op op = {
+			.type             = PATCH_OP_INSTALL,
+			.addr.func_sym    = functions[i].symbol,
+			.addr.insn_offset = 0,
+			.probe            = dummy_probe,
+		};
+
+		if (PATCH_OK != patch_queue(0, &op)) {
+			die("Can't resolve %s", functions[i].symbol);
+		}
+
+		patch_cancel(op.cookie);
+	}
 
 	while (functions_cnt) {
 		do_instrumentation(functions, &functions_cnt, &total, &failure);
@@ -201,6 +210,7 @@ static void init(void)
 	ensure_patch(patch_fini);
 
 	fclose(fresults);
+	fclose(stderr);
 
 	_Exit(EXIT_SUCCESS);
 }

@@ -4,6 +4,13 @@
 ;;
 ;; Commentary:
 ;;
+;; Some symbols have the same address and we don't want to instrument the same
+;; function twice!  Thus, we skip some symbols.  We also keep a single symbol
+;; for every address and a single address per symbol.
+;;
+;; Finally, some symbols are in the .init or .fini section.  These are currently
+;; not resolved by libpatch, so we only take symbols from the .text section.
+;;
 ;; Code:
 
 use-modules
@@ -29,9 +36,11 @@ process list-symbols (with package
                             (work-dir (file package))
                       #:allow-other-keys)
   synopsis "List all symbols of an executable."
-  description "Given a PACKAGE, returns the list of symbols in file matching DEBUG-FILE."
+  description "Given a PACKAGE, returns the list of symbols in file matching \
+  DEBUG-FILE."
   packages "coreutils" "elfutils:bin" "findutils" "gawk"
       string-append package ":debug"
+  inputs : file "list-symbol.awk"
   outputs
     . list:
     file work-dir / "symbol-list.txt"
@@ -39,10 +48,14 @@ process list-symbols (with package
     file work-dir / "symbol-of.txt"
   # {
       debug_info=$(find -L $_GWL_PROFILE/lib/debug -name "{{debug-file}}" | head -1)
+
       mkdir -p {{work-dir}}
+
       echo $(basename --suffix=.debug $debug_info) > {{outputs:of}}
-      eu-nm --format=posix $debug_info | \
-      awk '$2 ~ /[tT]/ { print $1 }' | sort | uniq > {{outputs:list}}
+
+      eu-nm --format=sysv $debug_info | \
+      awk --field-separator='|' --file=list-symbol.awk | \
+      sort | uniq > {{outputs:list}}
   }
 
 process instrument-package (with package
@@ -85,10 +98,14 @@ process unify-results (with pkgs)
   synopsis "Unify the results of all packages PKGS."
   packages "gawk" "util-linux"
   inputs
-    map
-      lambda (pkg)
-        file pkg / "results.txt"
-      . pkgs
+    append
+      list
+        file "make-text-results.awk"
+        file "make-latex-results.awk"
+      map
+        lambda (pkg)
+          file pkg / "results.txt"
+        . pkgs
   outputs
     . text:
     file "results.txt"
@@ -309,7 +326,9 @@ define processes
 
 workflow coverage
   synopsis "Coverage of libpatch on various packages"
-  description "Given a list of packages, compute the success rate, the number of instructions and the number of functions of each package's binary or library"
+  description "Given a list of packages, compute the success rate, \
+  the number of instructions and the number of functions of each \
+  package's binary or library"
   before
     lambda _
       display ";; Commentary:"

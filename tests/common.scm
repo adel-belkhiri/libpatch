@@ -84,7 +84,8 @@
 
 (define const-config
   `((panic-hook . ,(list void on-panic (list '* int '*)))
-    (debuginfo . "")))
+    (debuginfo . "")
+    (filter-module . "libtest.so")))
 
 (define config
   (append

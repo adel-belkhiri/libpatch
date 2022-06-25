@@ -9,7 +9,7 @@
 
 #include "libpatch/patch.h"
 
-extern patch_err init_dwarf(char **debuginfo_path, size_t bucket_cnt);
+extern patch_err init_dwarf(char **debuginfo_path, size_t bucket_cnt, const char *filter_module);
 extern patch_err fini_dwarf(void);
 extern patch_err dwarf_addr_info(uptr addr, uptr *faddr, size_t *fsize, const char **fsym);
 extern patch_err dwarf_sym_info(const char *sym, uptr *faddr, size_t *fsize);

@@ -546,14 +546,17 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 	patch_err ret;
 	char **debug_paths;
 	bool enable_wxe;
+	const char *filter_module;
 
 	/* Early init of error. */
 	init_err();
 
 	RESET_ERR(ret, "patch_init(opts_cnt=%zu)", opts_cnt);
 
-	enable_wxe = false;
-	bucket_cnt = 4096;
+	filter_module = NULL;
+	enable_wxe    = false;
+	bucket_cnt    = 4096;
+
 	buf_new(debug_paths);
 
 	for (size_t i=0; i<opts_cnt; ++i) {
@@ -571,6 +574,9 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 			break;
 		case PATCH_OPT_WXE_BOOLEAN:
 			enable_wxe = opts[i].boolean;
+			break;
+		case PATCH_OPT_FILTER_MODULE_STR:
+			filter_module = opts[i].str;
 			break;
 		default:
 			break;
@@ -597,7 +603,7 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 	init_or_oops(init_rseq, rseq_oops);
 	init_or_oops(init_trampoline, trampoline_oops);
 	init_or_oops(init_olx, olx_oops);
-	init_or_oops(init_dwarf, dwarf_oops, debug_paths, bucket_cnt);
+	init_or_oops(init_dwarf, dwarf_oops, debug_paths, bucket_cnt, filter_module);
 	init_or_oops(init_wxe, wxe_oops, enable_wxe);
 	init_or_oops(init_disasm, disasm_oops);
 	init_or_oops(patch_init_arch, arch_oops, opts, opts_cnt);

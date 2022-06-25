@@ -11,9 +11,9 @@
 #include "arch-const.h"
 
 #include "core/const.h"
-#include "core/err.h"
 #include "core/disasm.h"
 #include "core/dwarf.h"
+#include "core/err.h"
 #include "core/olx.h"
 #include "core/rseq.h"
 #include "core/trampoline.h"

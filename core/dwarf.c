@@ -5,6 +5,7 @@
  */
 
 #include <unistd.h>
+#include <regex.h>
 
 #include <elfutils/libdwfl.h>
 
@@ -28,8 +29,8 @@ struct mod_sym {
 
 static Dwfl *handle;
 static Dwfl_Callbacks callbacks = {
-		.find_elf       = dwfl_linux_proc_find_elf,
-		.find_debuginfo = dwfl_standard_find_debuginfo
+	.find_elf       = dwfl_linux_proc_find_elf,
+	.find_debuginfo = dwfl_standard_find_debuginfo
 };
 
 static struct mod_sym_table *symbols_tables;
@@ -45,8 +46,8 @@ static void drop_callbacks(void)
 }
 
 static int make_module_symbols_table(Dwfl_Module *mod, void **nil,
-			      const char *modname, Dwarf_Addr start,
-			      void *bucket_cnt_raw)
+				     const char *modname, Dwarf_Addr start,
+				     void *preg_raw)
 {
 	(void)nil;
 	(void)start;
@@ -55,18 +56,22 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **nil,
 	int symbols_cnt;
 	struct mod_sym_table *table;
 
+	if (REG_NOMATCH == regexec(preg_raw, modname, 0, NULL, 0)) {
+		goto out;
+	}
+
 	symbols_cnt = dwfl_module_getsymtab(mod);
 
 	if (symbols_cnt <= 0) {
 		goto out;
 	}
 
-	bucket_cnt = cast(size_t, bucket_cnt_raw);
+	bucket_cnt = cast(size_t, bucket_per_table);
 
 	table = buf_alloc(symbols_tables);
 
-	table->symbols    = xcalloc(bucket_cnt, sizeof(struct cds_hlist_head));
-	table->name       = strdup(modname);
+	table->symbols = xcalloc(bucket_cnt, sizeof(struct cds_hlist_head));
+	table->name    = strdup(modname);
 
 	for (int i=0; i<symbols_cnt; ++i) {
 
@@ -114,10 +119,16 @@ static void drop_module_symbols_table(struct mod_sym_table *table)
 	xfree(table->name);
 }
 
-patch_err init_dwarf(char **dpaths, size_t bucket_cnt)
+static char *get_exe(void)
+{
+	return realpath("/proc/self/exe", NULL);
+}
+
+patch_err init_dwarf(char **dpaths, size_t bucket_cnt, const char *filter_module)
 {
 	patch_err err;
 	pid_t pid;
+	regex_t preg;
 
 	INIT_ERR(err, "init_dwarf()");
 
@@ -152,8 +163,18 @@ patch_err init_dwarf(char **dpaths, size_t bucket_cnt)
 
 	bucket_per_table = bucket_cnt;
 
+	if (filter_module) {
+		regcomp(&preg, filter_module, REG_EXTENDED | REG_NOSUB);
+	} else {
+		char *exe = get_exe();
+		regcomp(&preg, exe, REG_NOSUB);
+		xfree(exe);
+	}
+
 	dwfl_getmodules(handle, make_module_symbols_table,
-			cast(void*, bucket_cnt), 0);
+			cast(void*, &preg), 0);
+
+	regfree(&preg);
 
 	err = PATCH_OK;
 

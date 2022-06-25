@@ -62,7 +62,8 @@
   PATCH_OPT_PANIC_HOOK
   PATCH_OPT_SIGILL_BOOLEAN
   PATCH_OPT_DEBUG_PATH_STR
-  PATCH_OPT_WXE_BOOLEAN)
+  PATCH_OPT_WXE_BOOLEAN
+  PATCH_OPT_FILTER_MODULE_STR)
 
 (define-c-enum
   PATCH_ADDR_FSYMA
@@ -141,5 +142,6 @@
           ((sigill) PATCH_OPT_SIGILL_BOOLEAN)
           ((debuginfo) PATCH_OPT_DEBUG_PATH_STR)
           ((w^x) PATCH_OPT_WXE_BOOLEAN)
+          ((filter-module) PATCH_OPT_FILTER_MODULE_STR)
           (else what))
    (->number value)))

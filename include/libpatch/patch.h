@@ -183,6 +183,8 @@ extern patch_err patch_queue(uint64_t flags, patch_op *op);
  */
 extern patch_err patch_cancel(uint64_t cookie);
 
+extern patch_err patch_uninstall_all(void);
+
 /**
  * patch_commit() - Commit all pending operations.
  *

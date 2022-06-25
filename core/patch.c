@@ -333,6 +333,47 @@ bad_op_type:
 }
 
 __public
+patch_err patch_uninstall_all(void)
+{
+	patch_err ret;
+	patch_result *results;
+	size_t results_count;
+
+	drop_all_pendings(&to_patch);
+	drop_all_pendings(&to_unpatch);
+
+	ret = PATCH_OK;
+
+	for (size_t i=0; i<bucket_cnt; ++i) {
+
+		struct patch_struct *patch;
+		struct cds_hlist_head *head;
+
+		head = &current_patches_map[i];
+
+		cds_hlist_for_each_entry_2(patch, head, hnode) {
+
+			patch_op op = {
+				.type            = PATCH_OP_UNINSTALL,
+				.addr.func_sym   = NULL,
+				.addr.patch_addr = patch_origin(patch),
+			};
+
+			patch_queue(0, &op);
+		}
+	}
+
+	if (PATCH_OK != patch_commit(&results, &results_count)) {
+		err_push("Error while commiting");
+		ret = PATCH_EFINI;
+	}
+
+	patch_drop_results(results);
+
+	return ret;
+}
+
+__public
 patch_err patch_cancel(u64 cookie)
 {
 	patch_err ret;
@@ -637,8 +678,6 @@ __public
 patch_err patch_fini(void)
 {
 	patch_err ret;
-	patch_result *results;
-	size_t results_count;
 
 	if (!current_patches_map) {
 		ret = PATCH_EINIT;
@@ -647,40 +686,10 @@ patch_err patch_fini(void)
 
 	RESET_ERR(ret, "patch_fini()");
 
-	ret = PATCH_OK;
-
-	drop_all_pendings(&to_patch);
-	drop_all_pendings(&to_unpatch);
-
-
-	for (size_t i=0; i<bucket_cnt; ++i) {
-
-		struct patch_struct *patch;
-		struct cds_hlist_head *head;
-
-		head = &current_patches_map[i];
-
-		cds_hlist_for_each_entry_2(patch, head, hnode) {
-
-			patch_op op = {
-				.type            = PATCH_OP_UNINSTALL,
-				.addr.func_sym   = NULL,
-				.addr.patch_addr = patch_origin(patch),
-			};
-
-			patch_queue(0, &op);
-		}
-	}
-
-	if (PATCH_OK != patch_commit(&results, &results_count)) {
-		err_push("Error while commiting");
-		ret = PATCH_EFINI;
-	}
+	ret = patch_uninstall_all();
 
 	drop_patches_map(current_patches_map);
 	current_patches_map = NULL;
-
-	patch_drop_results(results);
 
 	patch_fini_arch();
 

@@ -236,6 +236,7 @@ patch_err dwarf_addr_info(uptr addr, uptr *faddr, size_t *size, const char **fsy
 
 	*faddr = addr - offset;
 	*size  = sym.st_size;
+	*fsym  = found;
 	err    = PATCH_OK;
 out:
 	return err;

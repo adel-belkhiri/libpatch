@@ -98,14 +98,10 @@ process unify-results (with pkgs)
   synopsis "Unify the results of all packages PKGS."
   packages "gawk" "util-linux"
   inputs
-    append
-      list
-        file "make-text-results.awk"
-        file "make-latex-results.awk"
-      map
-        lambda (pkg)
-          file pkg / "results.txt"
-        . pkgs
+    map
+      lambda (pkg)
+        file pkg / "results.txt"
+      . pkgs
   outputs
     . text:
     file "results.txt"

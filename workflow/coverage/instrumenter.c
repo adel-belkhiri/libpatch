@@ -45,6 +45,7 @@ struct function {
 	char           *symbol;
 	uintptr_t       addr;
 	size_t          insns_count;
+	uint64_t        cookie;
 };
 
 static struct function *get_functions(size_t *pcnt)
@@ -103,15 +104,48 @@ static void dummy_probe(struct patch_probe_context *ctx)
 
 #define MAX_PENDING 50000
 
+struct delayed_function {
+	struct delayed_function *next;
+	char *func_sym;
+	size_t insn_offset;
+};
+
+struct delayed_function *delayed_functions;
+
+static void do_delayed_instrumentation(uint64_t *failure)
+{
+	patch_result *results;
+	size_t results_cnt;
+
+	for (struct delayed_function *dfunc=delayed_functions; dfunc; dfunc=dfunc->next) {
+
+		patch_op op = {
+			.type             = PATCH_OP_INSTALL,
+			.addr.func_sym    = dfunc->func_sym,
+			.addr.insn_offset = dfunc->insn_offset,
+			.probe            = dummy_probe,
+		};
+
+		ensure_patch(patch_queue, 0, &op);
+
+		patch_commit(&results, &results_cnt);
+
+		*failure += results_cnt;
+
+		for (size_t i=0; i<results_cnt; ++i) {
+			fputs(results[i].details, stderr);
+		}
+
+		ensure_patch(patch_drop_results, results);
+		ensure_patch(patch_uninstall_all);
+	}
+}
+
 static void do_instrumentation(struct function *functions, size_t *functions_cnt, uint64_t *total, uint64_t *failure)
 {
 	patch_result *results;
 	size_t results_cnt;
 	size_t pending;
-	struct pending_function {
-		struct function *func;
-		uint64_t cookie;
-	};
 
 	pending = 0;
 
@@ -127,26 +161,60 @@ static void do_instrumentation(struct function *functions, size_t *functions_cnt
 		};
 
 		if (PATCH_OK != patch_queue(0, &op)) {
-			functions[i] = functions[*functions_cnt - 1];
-			--(*functions_cnt);
 
-			if (*functions_cnt == 0) {
+			if (*functions_cnt == 1) {
+				*functions_cnt = 0;
+				return;
+			}
+
+			if (i == *functions_cnt - 1) {
+				--(*functions_cnt);
 				break;
 			}
+
+			functions[i] = functions[*functions_cnt - 1];
+			--(*functions_cnt);
 
 			goto again;
 		}
 
+		fn->cookie = op.cookie;
 		++pending;
-		*total += 1;
 	}
 
+	if (0 == pending) {
+		return;
+	}
+
+	*total += pending;
 	patch_commit(&results, &results_cnt);
 
-	*failure += results_cnt;
+	for (size_t r=0; r<results_cnt; ++r) {
+		if (PATCH_ETRAMP == results[r].error) {
 
-	for (size_t i=0; i<results_cnt; ++i) {
-		fputs(results[i].details, stderr);
+			struct delayed_function *dfunc = malloc(sizeof(*dfunc));
+			bool found = false;
+
+			for (size_t f=0; f<(*functions_cnt); ++f) {
+				if (functions[f].cookie == results[r].cookie) {
+					dfunc->func_sym    = functions[f].symbol;
+					dfunc->insn_offset = functions[f].insns_count - 1;
+					found = true;
+					break;
+				}
+			}
+
+			if (!found) {
+				die("Can't find delayed function");
+			}
+
+			dfunc->next       = delayed_functions;
+			delayed_functions = dfunc;
+
+		} else {
+			fputs(results[r].details, stderr);
+			*failure += 1;
+		}
 	}
 
 	ensure_patch(patch_drop_results, results);
@@ -200,6 +268,8 @@ static void init(void)
 	while (functions_cnt) {
 		do_instrumentation(functions, &functions_cnt, &total, &failure);
 	}
+
+	do_delayed_instrumentation(&failure);
 
 	fprintf(fresults, "%s\t%f\t%zu\t%zu\n",
 		getenv("GWL_SYMBOL_OF"),

@@ -1,4 +1,4 @@
-$7 == ".text" && $1 !~ /\.part|isra|cold|hot|constprop/ {
+$5 != 0 && $7 == ".text" && $1 !~ /\.(part|isra|cold|hot|constprop)/ {
     gsub(/ /, "", $1)
     addresses[$2] = $1
     symbols[$1] = $2

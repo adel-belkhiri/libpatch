@@ -233,6 +233,10 @@ static void init(void)
 			.what = PATCH_OPT_DEBUG_PATH_STR,
 			.str  = getenv("GWL_DEBUG_PATH"),
 		},
+		{
+			.what = PATCH_OPT_FILTER_MODULE_STR,
+			.str  = getenv("GWL_SYMBOL_OF")
+		}
 	};
 	uint64_t total;
 	uint64_t failure;
@@ -240,7 +244,8 @@ static void init(void)
 	unsetenv("LD_PRELOAD");
 
 	fresults  = fopen(getenv("GWL_RESULTS"), "w");
-	stderr    = fopen(getenv("GWL_ERROR"), "w");
+	stderr    = freopen(getenv("GWL_ERROR"), "w", stderr);
+
 	functions = get_functions(&functions_cnt);
 
 	ensure_patch(patch_init, options, array_size(options));

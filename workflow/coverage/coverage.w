@@ -19,8 +19,7 @@ use-modules
 
 process instrumenter
   synopsis "Compile the instrumenter for coverage."
-  packages "capstone" "elfutils" "gcc-toolchain"
-         . "libpatch" "libpatch:debug" "pkg-config"
+  packages "gcc-toolchain" "libpatch" "pkg-config"
   inputs : file "instrumenter.c"
   outputs : file "instrumenter"
   # {

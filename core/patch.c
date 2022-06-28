@@ -143,25 +143,22 @@ static patch_err make_patch(struct patch_tp *tp, struct patch_struct **ppatch, s
 
 	patch = alloc_patch();
 
-	patch->probe            = tp->probe;
-	patch->post_probe       = tp->post_probe;
-	patch->user_data        = tp->user_data;
-	patch->orig_insns_count = 0;
+	memcpy(&patch->tp, tp, sizeof(*tp));
 
-	ret = make_patch_arch(tp, patch);
+	ret = make_patch_arch(patch);
 
 	if (PATCH_OK != ret) {
 		drop_patch(patch);
 		goto arch_fail;
 	}
 
-	if (patch->orig_insns_count == 0) {
+	if (patch->region_insns_cnt == 0) {
 		err_push("No instruction can be patched");
 		goto cant_patch;
 	}
 
 	/* For W^X. */
-	patch->patch_addr.ex = cast(void*, patch->orig_insns[0].address);
+	patch->patch_addr.ex = cast(void*, patch_insn(patch, 0)->address);
 
 	/*
 	 * FIXME:
@@ -173,7 +170,7 @@ static patch_err make_patch(struct patch_tp *tp, struct patch_struct **ppatch, s
 		panic("Unknown mapping %p", patch->patch_addr.ex);
 	}
 
-	for (size_t i=0; i<patch->orig_insns_count; ++i) {
+	for (size_t i=0; i<patch->region_insns_cnt; ++i) {
 
 		uptr at = patch_origin(patch);
 
@@ -206,22 +203,17 @@ arch_fail:
 }
 
 struct pending_op {
-	u64 cookie;
+	u64                  cookie;
 	struct cds_list_head node;
 	struct patch_struct *patch;
-	struct patch_tp tp;
-	enum patch_op_type type;
-	bool err;
+	struct patch_tp      tp;
+	enum patch_op_type   type;
+	bool                 err;
 };
 
 static void drop_pending_op(struct pending_op *op)
 {
 	cds_list_del(&op->node);
-
-	if (op->tp.insns) {
-		cs_free(op->tp.insns, op->tp.insns_cnt);
-	}
-
 	xfree(op);
 }
 
@@ -254,10 +246,8 @@ patch_err patch_queue(u64 flags, patch_op *op)
 	static u64 next_cookie = 0;
 	struct cds_list_head *Q;
 	struct pending_op *pop;
+	struct dfunc *dfunc;
 	patch_err ret;
-	cs_insn *insns;
-	uptr addr, func_addr;
-	size_t insns_cnt;
 	size_t func_insn_offset;
 
 	RESET_ERR(ret, "patch_queue(%" PRIu64 ", op.type=%u)",
@@ -285,25 +275,18 @@ patch_err patch_queue(u64 flags, patch_op *op)
 		goto bad_op_type;
 	}
 
-	if ((flags & PATCH_FENTRY) &&
-	    (NULL != op->addr.func_sym)) {
-		op->addr.insn_offset = 0;
-	}
-
 	/* Symbol + insn offset. */
 	if (op->addr.func_sym) {
 		func_insn_offset = op->addr.insn_offset;
-		ret = disasm_at2(op->addr.func_sym,
-				 func_insn_offset,
-				 &addr,
-				 &func_addr,
-				 &insns, &insns_cnt);
-	} else {
-		addr = op->addr.patch_addr;
-		ret  = disasm_at(op->addr.patch_addr,
-				 &func_addr,
+		ret = disasm_at2(flags,
+				 op->addr.func_sym,
 				 &func_insn_offset,
-				 &insns, &insns_cnt);
+				 &dfunc);
+	} else {
+		ret = disasm_at(flags,
+				op->addr.patch_addr,
+				&func_insn_offset,
+				&dfunc);
 	}
 
 	if (PATCH_OK != ret) {
@@ -313,15 +296,11 @@ patch_err patch_queue(u64 flags, patch_op *op)
 	pop = make_pending_op();
 
 	pop->type          = op->type;
-	pop->tp.flags      = flags;
 	pop->tp.probe      = op->probe;
 	pop->tp.post_probe = op->post_probe;
 	pop->tp.user_data  = op->user_data;
-	pop->tp.addr       = addr;
-	pop->tp.func_addr  = func_addr;
+	pop->tp.dfunc      = dfunc;
 	pop->tp.func_off   = func_insn_offset;
-	pop->tp.insns_cnt  = insns_cnt;
-	pop->tp.insns      = insns;
 	pop->err           = false;
 
 	pop->cookie = op->cookie = next_cookie++;
@@ -483,10 +462,12 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	unpatch_begin_arch();
 	cds_list_for_each_entry(op, &to_unpatch, node) {
 
-		op->patch = find_patch(op->tp.addr, map);
+		uptr origin = tp_origin(&op->tp);
+
+		op->patch = find_patch(origin, map);
 
 		if (!op->patch){
-			err_push("No patch at %p", op->tp.addr);
+			err_push("No patch at %p", origin);
 			push_result(op->cookie, PATCH_ENEXIST);
 		} else {
 			cds_hlist_del(&op->patch->hnode);

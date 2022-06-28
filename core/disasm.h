@@ -7,15 +7,38 @@
 #ifndef LIBPATCH_CORE_DISASM_H
 #define LIBPATCH_CORE_DISASM_H
 
-#include <capstone/capstone.h>
+#include <capstone.h>
 
 #include "libpatch/patch.h"
 
-extern csh disassembler;
+#include "arch-disasm.h"
+#include "utils/list.h"
 
-extern patch_err disasm_at(uptr patch_addr, uptr *faddr, size_t *insn_offset, cs_insn **insns, size_t *insns_cnt);
-extern patch_err disasm_at2(const char *func_sym, size_t insn_offset, uptr *paddr, uptr *pfaddr, cs_insn **insns, size_t *insns_cnt);
+/*
+ * Disassembled function.
+ */
+struct dfunc {
+	struct cds_hlist_node hnode;
+	const char           *sym;
+	cs_insn              *insns;
+	size_t                insns_cnt;
+	u64                   size;
+	struct dfunc_arch     arch;
+};
+
+extern patch_err disasm_at(u64 flags, uptr addr, size_t *insn_offset, struct dfunc **pdfunc);
+extern patch_err disasm_at2(u64 flags, const char *fsym, size_t *insn_offset, struct dfunc **pdfunc);
 extern patch_err init_disasm(void);
 extern patch_err fini_disasm(void);
+
+/* Arch specific. */
+extern void make_dfunc_arch(struct dfunc *dfunc, struct dfunc_arch *dfunca);
+extern void drop_dfunc_arch(struct dfunc_arch *dfunca);
+extern patch_err found_fentry_arch(const struct dfunc *dfunc, size_t *insn_offset);
+
+static inline uptr dfunc_origin(const struct dfunc *dfunc)
+{
+	return dfunc->insns[0].address;
+}
 
 #endif

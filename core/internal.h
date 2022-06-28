@@ -23,12 +23,12 @@
 #include "mem/allocator.h"
 #include "utils/list.h"
 
-#include "arch-internal.h"
+#include "begin-arch-internal.h"
 
-#define INIT_ERR(var, ...)						\
-	({								\
-		var = PATCH_BUG;					\
-		err_push(__VA_ARGS__);					\
+#define INIT_ERR(var, ...)			\
+	({					\
+		var = PATCH_BUG;		\
+		err_push(__VA_ARGS__);		\
 	})
 
 #define RESET_ERR(var, ...)			\
@@ -47,29 +47,20 @@
 	})
 #define RETURN_ERR(val) RETURN_ERR_PRIMITIVE(MAKE_ID(check_err_), val)
 
+#define MAX_INSN_SIZE 16
 
 struct patch_tp {
-	u64             flags;      /*< Flags passed when queued.                 */
 	void           *user_data;  /*< User data passed to context.              */
 	patch_probe     probe;	    /*< Probe to be call at tracepoint.           */
 	patch_probe     post_probe; /*< Probe to call after olx.                  */
-	uptr            addr;       /*< Adress of tracepoint.                     */
-	uptr            func_addr;  /*< Address of function where tracepoint is.  */
-	size_t          func_off;   /*< Patch instruction offset in function.     */
-	size_t          insns_cnt;  /*< Instruction count in function.            */
-	cs_insn        *insns;      /*< Instructions of function.                 */
+	struct dfunc   *dfunc;      /*< Disassembled function.                    */
+	size_t          func_off;   /*< Patch instruciton offset in function.     */
 };
 
-/*
- *  We don't use cs_insn directly because of its enormous size.
- */
-#define MAX_INSN_SIZE 16
-struct patch_insn {
-	u64 address;
-	u16 size;
-	u16 olx_offset;
-	u8  bytes[MAX_INSN_SIZE];
-};
+static inline uptr tp_origin(const struct patch_tp *tp)
+{
+	return tp->dfunc->insns[tp->func_off].address;
+}
 
 struct patch_struct {
 
@@ -78,10 +69,7 @@ struct patch_struct {
 	struct cds_hlist_node hnode;
 	struct patch_struct_arch arch;
 
-	patch_probe probe;
-	patch_probe post_probe;
 	uptr post_probe_k;
-	void *user_data;
 
 	struct olx_entry olx_entry;
 	struct wxe_addr patch_addr;
@@ -89,11 +77,21 @@ struct patch_struct {
 	uptr trampoline;
 	uptr wr_trampoline;
 
-	struct patch_insn orig_insns[MAX_REGION_INSN];
-	size_t orig_insns_count;
-
-	u16 trampoline_entry_offset;
+	struct patch_tp tp;
+	u16 olx_offsets[MAX_REGION_INSN];
+	u8 region_insns_cnt;
 };
+
+static inline cs_insn *patch_insns(const struct patch_struct *patch)
+{
+	return &patch->tp.dfunc->insns[patch->tp.func_off];
+}
+
+static inline cs_insn *patch_insn(const struct patch_struct *patch, size_t i)
+{
+	assert(i < patch->tp.dfunc->insns_cnt - patch->tp.func_off);
+	return &patch_insns(patch)[i];
+}
 
 static inline uptr patch_head(const struct patch_struct *patch)
 {
@@ -118,17 +116,7 @@ struct trampoline_info {
 	uptr          olx_addr;
 } __packed;
 
-static inline void copy_patch_insn(struct patch_insn *pinsn, cs_insn *cinsn)
-{
-	assert(cinsn && cinsn->size <= MAX_INSN_SIZE);
-
-	pinsn->address = cinsn->address;
-	pinsn->size    = cinsn->size;
-
-	memcpy(pinsn->bytes, cinsn->bytes, cinsn->size);
-}
-
-#define for_each_orig_patch_insn(it, patch)				\
+#define for_each_orig_patch_insn(it, patch)			\
 	for (size_t it=0; it<(patch)->orig_insns_count; ++it)
 
 /*
@@ -148,7 +136,9 @@ extern void unpatch_begin_arch(void);
 extern void unpatch_arch(struct patch_struct *patch);
 extern void unpatch_end_arch(void);
 
-extern patch_err make_patch_arch(struct patch_tp *tp, struct patch_struct *patch);
+extern patch_err make_patch_arch(struct patch_struct *patch);
 extern int drop_patch_arch(struct patch_struct *patch);
+
+#include "end-arch-internal.h"
 
 #endif

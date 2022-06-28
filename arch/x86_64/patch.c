@@ -58,7 +58,7 @@ static void store_jmp(struct patch_struct *patch)
 {
 	u8 opcode;
 
-	if (patch->arch.flags & X86_64_LEAF_FUNC) {
+	if (is_patch_leaf(patch)) {
 		opcode = 0xe9;
 	} else {
 		opcode = 0xe8;
@@ -95,8 +95,8 @@ static void replace_body(struct patch_struct *patch)
 	memcpy(cast(void*, head) + 1, &jmp_tgt, sizeof(jmp_tgt));
 
 	size = 0;
-	for (size_t i=0; i<patch->orig_insns_count; ++i) {
-		size += patch->orig_insns[i].size;
+	for (size_t i=0; i<patch->region_insns_cnt; ++i) {
+		size += patch_insn(patch, i)->size;
 	}
 
 	/* Fill the rest with int3 so we can correcty disassemble again. */
@@ -109,29 +109,29 @@ static void restore_body(struct patch_struct *patch)
 	uptr origin = patch_origin(patch);
 
 	/* Restore original body. */
-	for (size_t i=1; i<patch->orig_insns_count; ++i) {
+	for (size_t i=1; i<patch->region_insns_cnt; ++i) {
 
 		ptrdiff_t diff;
 
-		diff = patch->orig_insns[i].address - origin;
+		diff = patch_insn(patch, i)->address - origin;
 
 		assert(diff > 0);
 
 		memcpy(cast(void*, head + diff),
-		       &patch->orig_insns[i].bytes,
-		       patch->orig_insns[i].size);
+		       &patch_insn(patch, i)->bytes,
+		       patch_insn(patch, i)->size);
 	}
 
 	/* Remove offset. */
 	memcpy(cast(void*, head + 1),
-	       &patch->orig_insns[0].bytes[1],
-	       patch->orig_insns[0].size - 1);
+	       &patch_insn(patch, 0)->bytes[1],
+	       patch_insn(patch, 0)->size - 1);
 }
 
 static void restore_head(struct patch_struct *patch)
 {
 	memcpy(cast(void*, patch_head(patch)),
-	       &patch->orig_insns[0].bytes[0], 1);
+	       &patch_insn(patch, 0)->bytes[0], 1);
 }
 
 
@@ -277,23 +277,20 @@ void unpatch_end_arch(void)
 	buf_del(patches_list);
 }
 
-static patch_err patch_fit_insn(const struct patch_tp *tp, struct patch_struct *patch)
+static patch_err patch_fit_insn(struct patch_struct *patch)
 {
-	struct patch_insn *insn;
+	cs_insn *insn;
 	uptr olx_k;
 
-	insn = &patch->orig_insns[0];
+	insn = patch_insn(patch, 0);
 
-	copy_patch_insn(insn, &tp->insns[tp->func_off]);
+	patch->region_insns_cnt = 1;
 
-	patch->orig_insns_count = 1;
-
-	insn->olx_offset = 0;
+	patch->olx_offsets[0] = 0;
 	patch->arch.algo = ARCH_ALGO_FIT;
 
-	if (patch->post_probe) {
-
-		if (patch->arch.flags & X86_64_LEAF_FUNC) {
+	if (patch->tp.post_probe) {
+		if (is_patch_leaf(patch)) {
 			olx_k = cast(uptr, &leaf_post_handler);
 		} else {
 			olx_k = cast(uptr, &generic_post_handler);
@@ -303,92 +300,50 @@ static patch_err patch_fit_insn(const struct patch_tp *tp, struct patch_struct *
 		olx_k = insn->address + insn->size;
 	}
 
-	make_olx(patch->arch.flags,
-		 &tp->insns[tp->func_off],
-		 patch->orig_insns_count,
+	make_olx(is_patch_leaf(patch),
+		 patch_insns(patch),
+		 patch->region_insns_cnt,
 		 olx_k,
 		 &patch->olx_entry);
 
 	return PATCH_OK;
 }
 
-static void annotate_patch(const struct patch_tp *tp, struct patch_struct *patch)
-{
-	bool is_leaf;
-
-	is_leaf = true;
-	for (size_t i=0; i<tp->insns_cnt; ++i) {
-
-		cs_detail *detail;
-
-		detail = tp->insns[i].detail;
-
-		assert(detail);
-
-		for (size_t gi=0; gi<detail->groups_count; ++gi) {
-			if (CS_GRP_CALL == detail->groups[gi]) {
-				is_leaf = false;
-				goto out;
-			}
-		}
-	}
-out:
-	if (is_leaf) {
-		patch->arch.flags |= X86_64_LEAF_FUNC;
-	}
-}
-
-static patch_err do_make_patch_arch(const struct patch_tp *tp,
-				    struct patch_struct *patch)
+static patch_err do_make_patch_arch(struct patch_struct *patch)
 {
 	patch_err ret;
 	cs_insn *insn;
 	u8 endbr64[] = { 0xf3, 0x0f, 0x1e, 0xfa };
 
-	annotate_patch(tp, patch);
-
-	insn = &tp->insns[tp->func_off];
+	insn = patch_insn(patch, 0);
 
 	if ((insn->size == sizeof(endbr64) )&&
-	    (0 == memcmp(tp->insns[tp->func_off].bytes, endbr64, sizeof(endbr64)))) {
+	    (0 == memcmp(insn->bytes, endbr64, sizeof(endbr64)))) {
 		ret = PATCH_EFAIL;
-	} else if (tp->insns[tp->func_off].size >= CALL_INSN_SIZE) {
-		ret = patch_fit_insn(tp, patch);
+	} else if (insn->size >= CALL_INSN_SIZE) {
+		ret = patch_fit_insn(patch);
 	} else {
 		err_push("do_make_patch_arch [%s %s]",
-			 tp->insns[tp->func_off].mnemonic,
-			 tp->insns[tp->func_off].op_str);
+			 insn->mnemonic,
+			 insn->op_str);
 		ret = PATCH_EFAIL;
 	}
 
 	return ret;
 }
 
-patch_err make_patch_arch(struct patch_tp *tp, struct patch_struct *patch)
+patch_err make_patch_arch(struct patch_struct *patch)
 {
 	patch_err ret;
 
-	ret = PATCH_EFAIL;
-
-	if (tp->flags & PATCH_FENTRY) {
-		for (size_t i=0; i<tp->insns_cnt; ++i) {
-			tp->func_off = i;
-			tp->addr     = tp->insns[i].address;
-			ret = do_make_patch_arch(tp, patch);
-			if (PATCH_OK == ret) {
-				break;
-			}
-		}
-	} else {
-		ret = do_make_patch_arch(tp, patch);
-	}
+	ret = do_make_patch_arch(patch);
 
 	if (PATCH_OK == ret) {
 
 		struct trampoline_info info = {
 			.olx_addr   = patch->olx_entry.begin,
-			.probe      = tp->probe,
-			.post_probe = tp->post_probe,
+			.probe      = patch->tp.probe,
+			.post_probe = patch->tp.post_probe,
 			.olx_size   = patch->olx_entry.size,
 		};
 
@@ -398,25 +353,24 @@ patch_err make_patch_arch(struct patch_tp *tp, struct patch_struct *patch)
 		size_t text_size;
 		size_t alignment;
 
-		if (patch->arch.flags & X86_64_LEAF_FUNC) {
+		if (is_patch_leaf(patch)) {
 			text         = trampoline_leaf_text;
 			text_size    = sizeof(trampoline_leaf_text);
 			alignment    = 1;
-			info.tag     = tp->addr;
 		} else {
 			text         = trampoline_text;
 			text_size    = sizeof(trampoline_text);
-			info.tag     = tp->addr;
 			alignment    = 6;
 		}
 
+		info.tag = tp_origin(&patch->tp);
 		info.post_probe_pc_offset = 0;
 
-		for (size_t i=0; i<patch->orig_insns_count; ++i) {
-			info.post_probe_pc_offset += patch->orig_insns[i].size;
+		for (size_t i=0; i<patch->region_insns_cnt; ++i) {
+			info.post_probe_pc_offset += patch_insn(patch, i)->size;
 		}
 
-		info.user_data = patch->user_data;
+		info.user_data = patch->tp.user_data;
 
 		total_size = text_size + sizeof(struct trampoline_info);
 
@@ -430,7 +384,7 @@ patch_err make_patch_arch(struct patch_tp *tp, struct patch_struct *patch)
 		 * Acquire trampoline that must be aligned on cache boundary to
 		 * avoid false sharing.
 		 */
-		ret = acquire_trampoline(cast(void*, tp->addr + CALL_INSN_SIZE),
+		ret = acquire_trampoline(cast(void*, info.tag + CALL_INSN_SIZE),
 					 &pattern,
 					 &patch->wr_trampoline,
 					 &patch->trampoline);
@@ -444,7 +398,7 @@ patch_err make_patch_arch(struct patch_tp *tp, struct patch_struct *patch)
 		s32 jmp_offset;
 		uint handler_tag;
 
-		if (patch->arch.flags & X86_64_LEAF_FUNC) {
+		if (is_patch_leaf(patch)) {
 			handler_tag = HANDLER_LEAF;
 		} else {
 			handler_tag = HANDLER_GENERIC;

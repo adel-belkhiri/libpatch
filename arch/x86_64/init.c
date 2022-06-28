@@ -88,7 +88,7 @@ static void on_trap(int sig, siginfo_t *info, void *ucontext)
 		mctx->gregs[REG_RIP] = patch->trampoline;
 
 		/* Simulate call for non leaf functions. */
-		if (0 == (patch->arch.flags & X86_64_LEAF_FUNC)) {
+		if (!is_patch_leaf(patch)) {
 			mctx->gregs[REG_RSP] -= 8;
 			memcpy(cast(void*, mctx->gregs[REG_RSP]),
 			       &next, sizeof(next));

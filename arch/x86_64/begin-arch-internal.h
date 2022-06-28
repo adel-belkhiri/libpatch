@@ -4,14 +4,12 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
-#ifndef LIBPATCH_ARCH_INTERNAL_H
-#define LIBPATCH_ARCH_INTERNAL_H
+#ifndef LIBPATCH_BEGIN_ARCH_INTERNAL_H
+#define LIBPATCH_BEGIN_ARCH_INTERNAL_H
 
 #include <linux/membarrier.h>
 #include <sys/syscall.h>
 #include <unistd.h>
-
-#define X86_64_LEAF_FUNC (1 << 0)
 
 enum handler_type {
 	HANDLER_GENERIC,
@@ -23,7 +21,6 @@ enum patch_arch_algo {
 };
 
 struct patch_struct_arch {
-	int flags;
 	enum patch_arch_algo algo;
 };
 
@@ -35,7 +32,7 @@ static inline int membarrier(int cmd, unsigned int flags, int cpu_id)
 	return syscall(SYS_membarrier, cmd, flags, cpu_id);
 }
 
-extern void make_olx(u64 flags, cs_insn *insns, size_t insns_cnt, uptr k, struct olx_entry *entry);
+extern void make_olx(bool is_leaf, cs_insn *insns, size_t insns_cnt, uptr k, struct olx_entry *entry);
 extern void drop_all_olx_buffers(void);
 
 extern void leaf_handler(void);

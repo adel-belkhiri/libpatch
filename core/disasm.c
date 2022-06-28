@@ -4,15 +4,73 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
-#include <dlfcn.h>
-#include <elf.h>
-#include <link.h>
+#include <capstone/capstone.h>
 
 #include "core/internal.h"
+#include "utils/list.h"
 
-csh disassembler;
+static csh disassembler;
 
 #define CS_ERR cs_strerror(cs_errno(disassembler))
+
+static struct cds_hlist_head *dfunc_cache = NULL;
+
+static struct dfunc *make_dfunc(const char *sym, size_t fsize,
+				cs_insn *insns, size_t insns_cnt)
+{
+	struct dfunc *dfunc;
+	size_t index;
+
+	dfunc = xmalloc(sizeof(*dfunc));
+
+	dfunc->sym       = sym;
+	dfunc->insns     = insns;
+	dfunc->insns_cnt = insns_cnt;
+	dfunc->size      = fsize;
+
+	make_dfunc_arch(dfunc, &dfunc->arch);
+
+	dfunc->hnode.next = NULL;
+	dfunc->hnode.prev = NULL;
+
+	assert_pow2(hash_table_bucket_count);
+	index = dfunc_origin(dfunc) & (hash_table_bucket_count - 1);
+
+	cds_hlist_add_head(&dfunc->hnode, &dfunc_cache[index]);
+
+	return dfunc;
+}
+
+static void drop_dfunc(struct dfunc *dfunc)
+{
+	cds_hlist_del(&dfunc->hnode);
+
+	drop_dfunc_arch(&dfunc->arch);
+
+	cs_free(dfunc->insns, dfunc->insns_cnt);
+
+	xfree(dfunc);
+}
+
+static struct dfunc *lookup_dfunc(uptr addr)
+{
+	size_t index;
+	struct dfunc *dfunc;
+	struct cds_hlist_head *head;
+
+	assert_pow2(hash_table_bucket_count);
+	index = addr & (hash_table_bucket_count - 1);
+
+	head = &dfunc_cache[index];
+
+	cds_hlist_for_each_entry_2(dfunc, head, hnode) {
+		if (dfunc_origin(dfunc) == addr) {
+			return dfunc;
+		}
+	}
+
+	return NULL;
+}
 
 patch_err init_disasm(void)
 {
@@ -50,6 +108,9 @@ patch_err init_disasm(void)
 		}
 	}
 
+	dfunc_cache = xcalloc(hash_table_bucket_count,
+			      sizeof(struct cds_hlist_head));
+
 	ret = PATCH_OK;
 
 	goto okay;
@@ -66,6 +127,17 @@ patch_err fini_disasm(void)
 	patch_err ret;
 	cs_err err;
 
+	for (size_t i=0; i<hash_table_bucket_count; ++i) {
+
+		struct dfunc *dfunc, *tmp;
+
+		cds_hlist_for_each_entry_safe_2(dfunc, tmp,
+						&dfunc_cache[i],
+						hnode) {
+			drop_dfunc(dfunc);
+		}
+	}
+
 	err = cs_close(&disassembler);
 
 	if (CS_ERR_OK != err) {
@@ -78,39 +150,79 @@ patch_err fini_disasm(void)
 	return ret;
 }
 
-static patch_err disasm_func(ulong faddr, size_t fsize, cs_insn **insns, size_t *pcnt)
+static patch_err disasm_func(const char *fsym, ulong faddr,
+			     size_t fsize, struct dfunc **pdfunc)
 {
 	size_t cnt;
 	patch_err ret;
+	struct dfunc *dfunc;
+	cs_insn *insns;
+
+	dfunc = lookup_dfunc(faddr);
+
+	if (dfunc) {
+		ret = PATCH_OK;
+		goto found;
+	}
 
 	cnt = cs_disasm(disassembler,
 			cast(const u8*, faddr),
 			fsize,
 			faddr,
 			0,
-			insns);
+			&insns);
 
-	if (cnt > 0) {
-		ret = PATCH_OK;
-	} else {
+	if (cnt <= 0) {
 		err_push("disasm_func(%p, %zu): %s",
 			 cast(void*, faddr), fsize, CS_ERR);
 		ret = PATCH_EDISASM;
+		goto out;
 	}
 
-	*pcnt = cnt;
+	ret   = PATCH_OK;
+	dfunc = make_dfunc(fsym, fsize, insns, cnt);
+found:
+	*pdfunc = dfunc;
+out:
+	return ret;
+}
+
+static patch_err found_offset(uptr addr, const struct dfunc *dfunc, size_t *insn_offset)
+{
+	patch_err ret;
+
+	ret = PATCH_EDISASM;
+
+	for (size_t i=0; i<dfunc->insns_cnt; ++i) {
+
+		uptr insn_addr = dfunc->insns[i].address;
+
+		if (insn_addr > addr) {
+			err_push("Found %p in <%s> but address is not aligned on instruction boundary",
+				 cast(void*, addr), dfunc->sym);
+			break;
+		}
+
+		if (insn_addr == addr) {
+			ret          = PATCH_OK;
+			*insn_offset = i;
+			break;
+		}
+	}
 
 	return ret;
 }
 
-patch_err disasm_at(uptr addr, uptr *pfaddr, size_t *insn_offset,
-		    cs_insn **insns, size_t *insns_cnt)
+static patch_err found_fentry(const struct dfunc *dfunc, size_t *insn_offset)
+{
+	return found_fentry_arch(dfunc, insn_offset);
+}
+
+patch_err disasm_at(u64 flags, uptr addr, size_t *insn_offset, struct dfunc **pdfunc)
 {
 	patch_err ret;
 	uptr faddr;
 	size_t fsize;
-	size_t cnt;
-	cs_insn *tmp;
 	const char *fsym;
 
 	INIT_ERR(ret, "disasm_at(%p)", cast(void*, addr));
@@ -121,71 +233,56 @@ patch_err disasm_at(uptr addr, uptr *pfaddr, size_t *insn_offset,
 		goto out;
 	}
 
-	ret = disasm_func(cast(ulong, faddr), fsize, &tmp, &cnt);
-
-	if (0 == cnt) {
-		goto out;
-	}
-
-	for (size_t i=0; i<cnt; ++i) {
-
-		if (tmp[i].address > addr) {
-			err_push("Found %p <%s> but address is not aligned on instruction boundary",
-				 cast(void*, faddr), fsym);
-			ret = PATCH_EDISASM;
-			break;
-		}
-
-		if (tmp[i].address == addr) {
-			ret          = PATCH_OK;
-			*pfaddr      = faddr;
-			*insn_offset = i;
-			*insns       = tmp;
-			*insns_cnt   = cnt;
-			goto out;
-		}
-	}
-
-	cs_free(tmp, cnt);
-out:
-	return ret;
-}
-
-patch_err disasm_at2(const char *func_sym, size_t insn_offset,
-		     uptr *paddr, uptr *pfaddr,
-		     cs_insn **insns, size_t *insns_cnt)
-{
-	patch_err ret;
-	uptr faddr;
-	size_t fsize;
-	size_t cnt;
-	cs_insn *tmp;
-
-	INIT_ERR(ret, "disasm_at2(func_sym=\"%s\", insn_offset=%zu)", func_sym, insn_offset);
-
-	ret = dwarf_sym_info(func_sym, &faddr, &fsize);
+	ret = disasm_func(fsym, cast(ulong, faddr), fsize, pdfunc);
 
 	if (PATCH_OK != ret) {
 		goto out;
 	}
 
-	ret = disasm_func(cast(ulong, faddr), fsize, &tmp, &cnt);
+	if (PATCH_FENTRY & flags) {
+		ret = found_fentry(*pdfunc, insn_offset);
+	} else {
+		ret = found_offset(addr, *pdfunc, insn_offset);
+	}
+out:
+	return ret;
+}
 
-	if (0 == cnt) {
+patch_err disasm_at2(u64 flags, const char *fsym,
+		     size_t *insn_offset, struct dfunc **pdfunc)
+{
+	patch_err ret;
+	uptr faddr;
+	size_t fsize;
+	struct dfunc *dfunc;
+
+	INIT_ERR(ret, "disasm_at2(func_sym=\"%s\", insn_offset=%zu)",
+		 fsym, *insn_offset);
+
+	ret = dwarf_sym_info(fsym, &faddr, &fsize);
+
+	if (PATCH_OK != ret) {
 		goto out;
 	}
 
-	if (insn_offset < cnt) {
-		ret         = PATCH_OK;
-		*insns      = tmp;
-		*insns_cnt  = cnt;
-		*paddr      = tmp[insn_offset].address;
-		*pfaddr     = faddr;
-	} else {
-		err_push("Instruction offset too large; max-offset=%zu", cnt);
-		ret = PATCH_EDISASM;
-		cs_free(tmp, cnt);
+	ret = disasm_func(fsym, cast(ulong, faddr), fsize, &dfunc);
+
+	if (PATCH_OK != ret) {
+		goto out;
 	}
+
+	if (PATCH_FENTRY & flags) {
+		ret = found_fentry(dfunc, insn_offset);
+	} else if (*insn_offset < dfunc->insns_cnt){
+		ret = PATCH_OK;
+	} else {
+		err_push("Instruction offset too large; max-offset=%zu",
+			 dfunc->insns_cnt);
+		ret = PATCH_EDISASM;
+		goto out;
+	}
+
+	*pdfunc = dfunc;
 out:
 	return ret;
 }

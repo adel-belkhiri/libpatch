@@ -55,6 +55,8 @@ void patch_panic(const char *file, int linum, const char *func_name, const char 
 
 	print_backtrace();
 
+	fflush(stderr);
+
 	/* Do not run atexit */
 	_Exit(EXIT_FAILURE);
 }

@@ -7,12 +7,10 @@ enum byte_pattern_type {
 };
 
 struct byte_pattern {
-	enum byte_pattern_type type;
-	union {
-		s8  byte;
-		s8  *bytes;
-	};
+	s8  *any_of;
 	size_t bytes_cnt;
+	enum byte_pattern_type type;
+	u8 byte;
 };
 
 struct jmp_pattern {

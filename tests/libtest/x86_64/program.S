@@ -8,6 +8,7 @@
 	.global patch_me_redundant_mov
 	.global patch_me_relative_push
 	.global patch_me_relative_cmp
+        .global patch_me_punning
 	.global patch_me_too_small
         .global patch_me_impossible
 	.global patch_me_out_of_bound
@@ -72,9 +73,13 @@ patch_me_relative_cmp:
 	int3
 	.skip 8, 0x00
 continue6:
-patch_me_too_small:
+patch_me_punning:
+        xor %rax, %rax
+        jmp continue7
+continue7:
 	mov %rbp, %rsp
 	pop %rbp
+patch_me_too_small:
 patch_me_impossible:
 	ret
 patch_me_out_of_bound:

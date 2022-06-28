@@ -12,6 +12,17 @@
 #define TRAMPOLINE_SIZE  (cache_l1_size)
 #define TRAMPOLINE_ALIGN (cache_l1_size)
 
+/* FIXME:
+ *
+ * I'm fixing a limit on the size of the pool because on some
+ * distribution, binaries are compiled with `-fPIE -pie`.  Thus the
+ * executable will be loaded very high in memory and we will end up with
+ * a very large pool size.
+ *
+ * 0x400000 - 0x10000 is the "classic" case on binaries without PIE.
+ */
+#define MAX_POOL_SIZE 0x3f0000
+
 struct pool_handlers {
 	void *wr;
 	void *ex;
@@ -24,6 +35,7 @@ struct pool {
 	const char  *name;
 	void        *write;
 	void        *exec;
+	bool         mmaped;
 	u64          size;
 	u64          bitmap[];
 };
@@ -36,7 +48,7 @@ static inline size_t bitmap_cnt(const struct pool *pool)
 }
 
 static void add_pool(const char *name, size_t size,
-		     void *wr, void *ex)
+		     void *wr, void *ex, bool mmaped)
 {
 	struct pool *pool;
 	u64 page_cnt;
@@ -49,8 +61,9 @@ static void add_pool(const char *name, size_t size,
 	pool = xmalloc(sizeof(struct pool) +
 		       page_cnt * sizeof(pool->bitmap[0]));
 
-	pool->name = name;
-	pool->size = size;
+	pool->name   = name;
+	pool->size   = size;
+	pool->mmaped = mmaped;
 
 	if (wr) {
 		pool->write = wr;
@@ -71,10 +84,9 @@ static void add_pool(const char *name, size_t size,
 	pools      = pool;
 }
 
-static patch_err add_after_null_pool(void)
+static void add_after_null_pool(void)
 {
 	FILE *maps, *min_addr;
-	patch_err err;
 	ssize_t nread;
 	void *begin, *end;
 	u64 pool_size;
@@ -83,14 +95,12 @@ static patch_err add_after_null_pool(void)
 	maps = fopen("/proc/self/maps", "r");
 
 	if (NULL == maps) {
-		err = PATCH_ESYS;
 		goto out;
 	}
 
 	min_addr = fopen("/proc/sys/vm/mmap_min_addr", "r");
 
 	if (NULL == min_addr) {
-		err = PATCH_ESYS;
 		goto failed_min_addr;
 	}
 
@@ -99,40 +109,26 @@ static patch_err add_after_null_pool(void)
 	fscanf(min_addr, "%lu", cast(long unsigned*, &begin));
 
 	if ((nread = fscanf(maps, "%p", &end)) == -1) {
-		err = PATCH_ESYS;
 		goto bad_maps;
 	}
 
 	pool_size = end - begin;
 
-	/* FIXME:
-	 *
-	 * I'm fixing a limit on the size of the pool because on some
-	 * distribution, binaries are compiled with `-fPIE -pie`.  Thus the
-	 * executable will be loaded very high in memory and we will end up with
-	 * a very large pool size.
-	 *
-	 * 0x400000 - 0x10000 is the "classic" case on binaries without PIE.
-	 */
-	if (pool_size > 0x3f0000) {
-		pool_size = 0x3f0000;
+	if (pool_size > MAX_POOL_SIZE) {
+		pool_size = MAX_POOL_SIZE;
 		begin     = end - pool_size;
 	}
 
 	assert(0 == (pool_size & (system_page_size - 1)));
 
+	/* FIXME: WXORX only if enabled. */
 	pool_write = alloc_page(ALLOC_PAGE_FIXED | ALLOC_PAGE_WXORX,
 				pool_size / system_page_size,
 				cast(uptr, begin),
 				&pool_exec);
 
 	if (MAP_FAILED != pool_write) {
-
-		add_pool("null", pool_size, pool_write, pool_exec);
-
-		err = PATCH_OK;
-	} else {
-		err = PATCH_ESYS;
+		add_pool("null", pool_size, pool_write, pool_exec, true);
 	}
 
 bad_maps:
@@ -140,23 +136,41 @@ bad_maps:
 failed_min_addr:
 	fclose(maps);
 out:
-	return err;
+	{ }
 }
 
-static patch_err add_lib_pool(void)
+static void add_heap_pool(void)
 {
-	add_pool("lib", pools->size, NULL, NULL);
+	void *pool_write, *pool_exec;
+	u64 pool_size;
 
-	return PATCH_OK;
+	pool_size  = MAX_POOL_SIZE;
+	pool_exec  = xmemalign(system_page_size, pool_size);
+	pool_write = pool_exec;
+
+
+	mprotect(pool_write, system_page_size,
+		 PROT_READ | PROT_WRITE | PROT_EXEC);
+
+
+	add_pool("~heap", pool_size, pool_write, pool_exec, false);
+}
+
+static void add_lib_pool(void)
+{
+	add_pool("lib", MAX_POOL_SIZE, NULL, NULL, true);
 }
 
 static void drop_pool(struct pool *pool)
 {
-	munmap(pool->write, pool->size);
-
-	/* Could be the same if W^X is disabled. */
-	if (pool->exec != pool->write) {
+	if (pool->mmaped) {
 		munmap(pool->exec, pool->size);
+	} else {
+		xfree(pool->exec);
+	}
+
+	if (pool->exec != pool->write) {
+		munmap(pool->write, pool->size);
 	}
 
 	xfree(pool);
@@ -164,22 +178,11 @@ static void drop_pool(struct pool *pool)
 
 patch_err init_trampoline(void)
 {
-	patch_err err;
+	add_after_null_pool();
+	add_heap_pool();
+	add_lib_pool();
 
-	err = add_after_null_pool();
-
-	if (PATCH_OK != err) {
-		goto out;
-	}
-
-	err = add_lib_pool();
-
-	if (PATCH_OK != err) {
-		drop_pool(pools);
-		pools = NULL;
-	}
-out:
-	return err;
+	return PATCH_OK;
 }
 
 void fini_trampoline(void)
@@ -213,7 +216,13 @@ static bool match_byte(struct byte_pattern *pbyte, s8 byte)
 
 	switch (pbyte->type) {
 	case PATTERN_FIX:
-		ok = (pbyte->byte == byte);
+		ok = false;
+		for (size_t i=0; i<pbyte->bytes_cnt; ++i) {
+			if (0 == memcmp(&byte, &pbyte->any_of[i], 1)) {
+				ok = true;
+				break;
+			}
+		}
 		break;
 	case PATTERN_ANY:
 		ok = true;
@@ -244,29 +253,106 @@ static bool match(struct jmp_pattern *pat, s32 offset)
 	return true;
 }
 
+static bool check_align_pattern(struct jmp_pattern *pat, void *base)
+{
+	u8 tail;
+	struct byte_pattern *pbyte;
+
+	pbyte = &pat->bytes[ARCH_JMP_PATTERN_BYTE_CNT - 1];
+	tail  = cast(uptr, base) & 0xff;
+
+	if (PATTERN_FIX == pbyte->type) {
+		for (size_t i=0; i<pbyte->bytes_cnt; ++i) {
+
+			u8 byte;
+
+			memcpy(&byte, &pbyte->any_of[i], sizeof(byte));
+
+			if (0 == ((byte + tail) & (cache_l1_size -1))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	return true;
+}
+
+static ssize_t find_first_page(struct pool *pool, void *base)
+{
+	ptrdiff_t offset;
+	size_t i;
+
+	for (i=0; i<bitmap_cnt(pool); ++i) {
+		offset = (pool->exec + (i * system_page_size)) - base;
+		if (offset >= MAX_NEG_JMP_REL) {
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+static ssize_t find_last_page(struct pool *pool, size_t first_page, void *base)
+{
+	ptrdiff_t offset;
+	size_t i;
+
+	for (i=bitmap_cnt(pool); i>first_page; --i) {
+		offset = (pool->exec + (i * system_page_size)) - base;
+		if (offset < MAX_POS_JMP_REL) {
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+
 patch_err acquire_pool_trampoline(struct pool *pool,
 				  void *base, struct jmp_pattern *pat,
 				  uptr *wr, uptr *ex)
 {
-	for (size_t i=0; i<bitmap_cnt(pool); ++i) {
+	ssize_t first_page;
+	ssize_t last_page;
+
+	/* Early check if it's possible to align to cache. */
+	if (!check_align_pattern(pat, base)) {
+		goto out;
+	}
+
+	first_page = find_first_page(pool, base);
+
+	if (first_page < 0) {
+		goto out;
+	}
+
+	last_page = find_last_page(pool, first_page, base);
+
+	if (last_page < 0) {
+		goto out;
+	}
+
+	for (size_t i=cast(size_t, first_page); i<cast(size_t, last_page); ++i) {
 
 		u64 bits;
 		void *target;
 		ptrdiff_t offset;
+		int rest;
 
 		bits = pool->bitmap[i];
+		rest = 0;
 
 		for (int k=__builtin_ffsll(cast(long long, bits)); k != 0;
 		     bits >>= k, k=__builtin_ffsll(cast(long long, bits))) {
 
-			target = pool->exec + (i * system_page_size) + 64 * (k - 1);
+			target = pool->exec + (i * system_page_size) + 64 * (k + rest - 1);
 			offset = target - base;
 
-			/* Assert that offset fits in s32. */
-			if (offset < MAX_NEG_JMP_REL ||
-			    offset > MAX_POS_JMP_REL) {
-				continue;
-			}
+			rest += k;
+
+			assert(offset >= MAX_NEG_JMP_REL);
+			assert(offset < MAX_POS_JMP_REL);
 
 			if (match(pat, offset)) {
 				pool->bitmap[i] &= ~(1 << (k - 1));
@@ -276,7 +362,7 @@ patch_err acquire_pool_trampoline(struct pool *pool,
 			}
 		}
 	}
-
+out:
 	return PATCH_ETRAMP;
 }
 

@@ -19,11 +19,15 @@ enum handler_type {
 
 enum patch_arch_algo {
 	ARCH_ALGO_FIT = 1,
+	ARCH_ALGO_PUNNING,
+	ARCH_ALGO_ALIAS,
 };
 
 struct patch_struct_arch {
 	enum patch_arch_algo algo;
 };
+
+struct patch_struct;
 
 extern u8 trap_byte;
 extern int tap_sig;
@@ -33,7 +37,7 @@ static inline int membarrier(int cmd, unsigned int flags, int cpu_id)
 	return syscall(SYS_membarrier, cmd, flags, cpu_id);
 }
 
-extern void make_olx(bool redzone_skipped, cs_insn *insns, size_t insns_cnt, uptr k, struct olx_entry *entry);
+extern void make_olx(bool redzone_skipped, cs_insn *insns, size_t insns_cnt, uptr k, u16 *offsets, struct olx_entry *entry);
 extern void drop_all_olx_buffers(void);
 
 extern void fentry_handler(void);

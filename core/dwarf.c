@@ -93,8 +93,6 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **nil,
 
 		cds_hlist_add_head(&msym->node, &table->symbols[index]);
 	}
-	fflush(NULL);
-
 out:
 	return DWARF_CB_OK;
 }

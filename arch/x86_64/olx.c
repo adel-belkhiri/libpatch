@@ -164,6 +164,7 @@ static void restore_redzone(bv_t **pilist)
 
 static void phase1(bool redzone_skipped,
 		   cs_insn *insns, size_t insns_cnt, uptr k,
+		   u16 *offsets,
 		   bv_t **pdisps, bv_t **pilist, bv_t **pdlist)
 {
 	bv_t *disps, *ilist, *dlist;
@@ -187,6 +188,8 @@ static void phase1(bool redzone_skipped,
 
 		/* This should not be a problem if correctly initialized. */
 		assert(insns[i].detail);
+
+		offsets[i] = ilist->cnt;
 
 		detail             = insns[i].detail;
 		x86                = &detail->x86;
@@ -385,6 +388,7 @@ static void merge(bv_t *ilist, bv_t *dlist, struct olx_entry *entry)
 
 void make_olx(bool redzone_skipped,
 	      cs_insn *insns, size_t insns_cnt, uptr k,
+	      u16 *offsets,
 	      struct olx_entry *entry)
 {
 	bv_t *displacements;
@@ -393,6 +397,7 @@ void make_olx(bool redzone_skipped,
 
 	phase1(redzone_skipped,
 	       insns, insns_cnt, k,
+	       offsets,
 	       &displacements,
 	       &instruction_list,
 	       &data_list);

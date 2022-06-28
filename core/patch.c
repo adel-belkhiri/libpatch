@@ -134,7 +134,9 @@ static void drop_patches_map(struct cds_hlist_head *map)
 	xfree(map);
 }
 
-static patch_err make_patch(struct patch_tp *tp, struct patch_struct **ppatch, struct cds_hlist_head *map)
+static patch_err make_patch(struct patch_tp *tp,
+			    struct patch_struct **ppatch,
+			    struct cds_hlist_head *map)
 {
 	patch_err ret;
 	struct patch_struct *patch;

@@ -101,8 +101,23 @@ static inline uptr patch_head(const struct patch_struct *patch)
 
 static inline uptr patch_origin(const struct patch_struct *patch)
 {
-	return cast(uptr, patch->patch_addr.ex);
+	return cast(uptr, patch_insn(patch, 0)->address);
 }
+
+static inline size_t patch_size(const struct patch_struct *patch)
+{
+	size_t size = 0;
+	for (size_t i=0; i<patch->region_insns_cnt; ++i){
+		size += patch_insn(patch, i)->size;
+	}
+	return size;
+}
+
+static inline uptr patch_end(const struct patch_struct *patch)
+{
+	return patch_origin(patch) + patch_size(patch);
+}
+
 
 /*
  * NOTE!  Do not re-order members of this struct!

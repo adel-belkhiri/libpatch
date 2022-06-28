@@ -68,7 +68,6 @@ static struct patch_struct *copy_patch(const struct patch_struct *orig)
 }
 
 static struct cds_hlist_head *current_patches_map = NULL;
-static size_t bucket_cnt = 0;
 
 struct patch_struct *find_patch(uptr at, struct cds_hlist_head *map)
 {
@@ -76,9 +75,9 @@ struct patch_struct *find_patch(uptr at, struct cds_hlist_head *map)
 	struct cds_hlist_head *head;
 	struct patch_struct *ret;
 
-	assert_pow2(bucket_cnt);
+	assert_pow2(hash_table_bucket_count);
 
-	index = at & (bucket_cnt - 1);
+	index = at & (hash_table_bucket_count - 1);
 
 	if (map) {
 		head = &map[index];
@@ -97,7 +96,7 @@ struct patch_struct *find_patch(uptr at, struct cds_hlist_head *map)
 
 static struct cds_hlist_head *make_patches_map(void)
 {
-	return xcalloc(bucket_cnt, sizeof(struct cds_hlist_head));
+	return xcalloc(hash_table_bucket_count, sizeof(struct cds_hlist_head));
 }
 
 static struct cds_hlist_head *copy_patches_map(struct cds_hlist_head *orig)
@@ -107,7 +106,7 @@ static struct cds_hlist_head *copy_patches_map(struct cds_hlist_head *orig)
 
 	copy = make_patches_map();
 
-	for (size_t i=0; i<bucket_cnt; ++i) {
+	for (size_t i=0; i<hash_table_bucket_count; ++i) {
 		ohead = &orig[i];
 		chead = &copy[i];
 
@@ -125,7 +124,7 @@ static void drop_patches_map(struct cds_hlist_head *map)
 	struct cds_hlist_head *head;
 	struct patch_struct *patch, *tmp;
 
-	for (size_t i=0; i<bucket_cnt; ++i) {
+	for (size_t i=0; i<hash_table_bucket_count; ++i) {
 		head = &map[i];
 		cds_hlist_for_each_entry_safe_2(patch, tmp, head, hnode) {
 			drop_patch(patch);
@@ -190,7 +189,9 @@ static patch_err make_patch(struct patch_tp *tp, struct patch_struct **ppatch, s
 		size_t index;
 		struct cds_hlist_head *head;
 
-		index = patch_origin(patch) & (bucket_cnt - 1);
+		assert_pow2(hash_table_bucket_count);
+
+		index = patch_origin(patch) & (hash_table_bucket_count - 1);
 		head  = &map[index];
 
 		cds_hlist_add_head(&patch->hnode, head);
@@ -344,7 +345,7 @@ patch_err patch_uninstall_all(void)
 
 	ret = PATCH_OK;
 
-	for (size_t i=0; i<bucket_cnt; ++i) {
+	for (size_t i=0; i<hash_table_bucket_count; ++i) {
 
 		struct patch_struct *patch;
 		struct cds_hlist_head *head;
@@ -587,6 +588,7 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 	patch_err ret;
 	char **debug_paths;
 	bool enable_wxe;
+	size_t bucket_pow2;
 	const char *filter_module;
 
 	/* Early init of error. */
@@ -596,7 +598,7 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 
 	filter_module = NULL;
 	enable_wxe    = false;
-	bucket_cnt    = 4096;
+	bucket_pow2   = 12;
 
 	buf_new(debug_paths);
 
@@ -608,7 +610,7 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 
 		switch (opts[i].what) {
 		case PATCH_OPT_HASHMAP_POW2_SIZE:
-			bucket_cnt = (1 << opts[i].size);
+			bucket_pow2 = opts[i].size;
 			break;
 		case PATCH_OPT_DEBUG_PATH_STR:
 			buf_push(debug_paths, cast(char**, &opts[i].str));
@@ -623,6 +625,8 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 			break;
 		}
 	}
+
+	hash_table_bucket_count = (1 << bucket_pow2);
 
 	current_patches_map = make_patches_map();
 
@@ -644,7 +648,7 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 	init_or_oops(init_rseq, rseq_oops);
 	init_or_oops(init_trampoline, trampoline_oops);
 	init_or_oops(init_olx, olx_oops);
-	init_or_oops(init_dwarf, dwarf_oops, debug_paths, bucket_cnt, filter_module);
+	init_or_oops(init_dwarf, dwarf_oops, debug_paths, filter_module);
 	init_or_oops(init_wxe, wxe_oops, enable_wxe);
 	init_or_oops(init_disasm, disasm_oops);
 	init_or_oops(patch_init_arch, arch_oops, opts, opts_cnt);

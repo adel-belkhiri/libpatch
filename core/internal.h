@@ -14,6 +14,7 @@
 #include "core/disasm.h"
 #include "core/dwarf.h"
 #include "core/err.h"
+#include "core/global.h"
 #include "core/olx.h"
 #include "core/rseq.h"
 #include "core/trampoline.h"

@@ -34,7 +34,6 @@ static Dwfl_Callbacks callbacks = {
 };
 
 static struct mod_sym_table *symbols_tables;
-static size_t bucket_per_table;
 
 static void drop_callbacks(void)
 {
@@ -52,7 +51,6 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **nil,
 	(void)nil;
 	(void)start;
 
-	size_t bucket_cnt;
 	int symbols_cnt;
 	struct mod_sym_table *table;
 
@@ -66,12 +64,11 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **nil,
 		goto out;
 	}
 
-	bucket_cnt = cast(size_t, bucket_per_table);
-
 	table = buf_alloc(symbols_tables);
 
-	table->symbols = xcalloc(bucket_cnt, sizeof(struct cds_hlist_head));
 	table->name    = strdup(modname);
+	table->symbols = xcalloc(hash_table_bucket_count,
+				 sizeof(struct cds_hlist_head));
 
 	for (int i=0; i<symbols_cnt; ++i) {
 
@@ -92,7 +89,7 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **nil,
 		msym->hash = elf_hash(sym);
 		memcpy(&msym->gsym, &gsym, sizeof(gsym));
 
-		index = msym->hash & (bucket_cnt - 1);
+		index = msym->hash & (hash_table_bucket_count - 1);
 
 		cds_hlist_add_head(&msym->node, &table->symbols[index]);
 	}
@@ -104,7 +101,7 @@ out:
 
 static void drop_module_symbols_table(struct mod_sym_table *table)
 {
-	for (size_t i=0; i<bucket_per_table; ++i) {
+	for (size_t i=0; i<hash_table_bucket_count; ++i) {
 		struct mod_sym *it, *tmp;
 		struct cds_hlist_head *head;
 
@@ -124,7 +121,7 @@ static char *get_exe(void)
 	return realpath("/proc/self/exe", NULL);
 }
 
-patch_err init_dwarf(char **dpaths, size_t bucket_cnt, const char *filter_module)
+patch_err init_dwarf(char **dpaths, const char *filter_module)
 {
 	patch_err err;
 	pid_t pid;
@@ -160,8 +157,6 @@ patch_err init_dwarf(char **dpaths, size_t bucket_cnt, const char *filter_module
 	dwfl_report_end(handle, NULL, NULL);
 
 	buf_new(symbols_tables);
-
-	bucket_per_table = bucket_cnt;
 
 	if (filter_module) {
 		regcomp(&preg, filter_module, REG_EXTENDED | REG_NOSUB);
@@ -250,8 +245,10 @@ static patch_err dwarf_sym_info_module(struct mod_sym_table *mod,
 	struct cds_hlist_head *head;
 	struct mod_sym *msym;
 
+	assert_pow2(hash_table_bucket_count);
+
 	hash  = elf_hash(sym);
-	index = hash & (bucket_per_table - 1);
+	index = hash & (hash_table_bucket_count - 1);
 	head  = &mod->symbols[index];
 
 	cds_hlist_for_each_entry_2(msym, head, node) {

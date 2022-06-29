@@ -78,6 +78,8 @@
   (case arch
     ([x86_64] 15)))
 
+(define-public PATCH_FENTRY (ash 1 0))
+
 ;;; Typedefs.
 (define <patch-type/probe> '*)
 

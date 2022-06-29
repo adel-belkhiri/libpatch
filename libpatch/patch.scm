@@ -91,6 +91,7 @@
 
 (define* (queue type probe addr
                 #:key
+                fentry?
                 (post-probe %null-pointer)
                 (user-data %null-pointer))
   (let* ((type (case type
@@ -103,8 +104,9 @@
                                   probe
                                   post-probe
                                   user-data
-                                  0))))
-    (if (apply queue% (list 0 op))
+                                  0)))
+         (flags (or (and fentry? ffi:PATCH_FENTRY) 0)))
+    (if (apply queue% (list flags op))
         (last (parse-c-struct op ffi:<patch-struct/operation>))
         (raise-exception (&bad-op! type probe addr)))))
 

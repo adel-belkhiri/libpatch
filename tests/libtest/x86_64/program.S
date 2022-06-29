@@ -18,9 +18,10 @@ fake_printf:
 	.align 64
 patch_me:
 	endbr64
+        mov $0x0, %rdi
 	push   %rbp
 	mov    %rsp, %rbp
-	.skip 0x2b, 0x90
+	.skip 0x2f, 0x90
 patch_me_fit:
 	mov    $0x402019, %rdi	/* fit */
 	cmp    $0x402019, %rdi

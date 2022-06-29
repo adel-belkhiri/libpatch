@@ -9,10 +9,16 @@
 
 (define* (queue% type
                  #:key
+                 fentry?
                  (target default-target)
                  (handler null-handler)
                  (post-probe %null-pointer))
-  (apply queue (list type handler target #:post-probe post-probe)))
+  (apply queue
+         (list type
+               handler
+               target
+               #:post-probe post-probe
+               #:fentry? fentry?)))
 
 (define (bad-commit? queue-command)
   (let ((cookie (queue-command)))
@@ -38,7 +44,9 @@
 
 (define* (patches! targets
                    #:optional (trigger trigger-probe)
-                   #:key (post-handler %null-pointer))
+                   #:key
+                   fentry?
+                   (post-handler %null-pointer))
   (parameterize ((capture-probe 0))
     (let ((handler
            (procedure->pointer
@@ -51,6 +59,7 @@
        (fold (cut and <> <>) #t
              (map (lambda (target)
                     (queue% 'install
+                            #:fentry? fentry?
                             #:target target
                             #:handler handler))
                   targets))
@@ -59,7 +68,7 @@
          (trigger)
          (let ((after-probe (capture-probe)))
            ;; We uninstall in random order for better coverage.
-           (for-each (cut queue% 'uninstall #:target <>)
+           (for-each (cut queue% 'uninstall #:target <> #:fentry? fentry?)
                      (shuffle targets))
            (commit)
            (and (= 0 before-probe)
@@ -67,9 +76,11 @@
                    after-probe))))))))
 
 (define* (patch! #:key
+                 fentry?
                  (target default-target)
                  (trigger trigger-probe))
-  (patches! (list target) trigger))
+  (patches! (list target) trigger
+            #:fentry? fentry?))
 
 (define valid-targets
   (case arch
@@ -129,6 +140,11 @@
     (and
      (good-commit? (lambda () (queue% 'install)))
      (good-commit? (lambda () (queue% 'uninstall)))))
+
+  (test-assert "Patch fentry"
+    (patch!
+     #:fentry? #t
+     #:target (libtest-addr "patch_me")))
 
   (test-assert "Patch with post-probe"
     (letrec ((cnt 0)

@@ -162,7 +162,7 @@ static void restore_redzone(bv_t **pilist)
 	*pilist = push_bytevector(*pilist, &lea, sizeof(lea));
 }
 
-static void phase1(bool is_leaf,
+static void phase1(bool redzone_skipped,
 		   cs_insn *insns, size_t insns_cnt, uptr k,
 		   bv_t **pdisps, bv_t **pilist, bv_t **pdlist)
 {
@@ -172,7 +172,7 @@ static void phase1(bool is_leaf,
 	ilist = make_bytevector(16);
 	dlist = make_bytevector(16);
 
-	if (is_leaf) {
+	if (redzone_skipped) {
 		restore_redzone(&ilist);
 	}
 
@@ -383,7 +383,7 @@ static void merge(bv_t *ilist, bv_t *dlist, struct olx_entry *entry)
 	memcpy(buf + ilist->cnt, dlist->bytes, dlist->cnt);
 }
 
-void make_olx(bool is_leaf,
+void make_olx(bool redzone_skipped,
 	      cs_insn *insns, size_t insns_cnt, uptr k,
 	      struct olx_entry *entry)
 {
@@ -391,7 +391,7 @@ void make_olx(bool is_leaf,
 	bv_t *instruction_list;
 	bv_t *data_list;
 
-	phase1(is_leaf,
+	phase1(redzone_skipped,
 	       insns, insns_cnt, k,
 	       &displacements,
 	       &instruction_list,

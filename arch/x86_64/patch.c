@@ -291,7 +291,11 @@ static patch_err patch_fit_insn(struct patch_struct *patch)
 
 	if (patch->tp.post_probe) {
 		if (is_patch_leaf(patch)) {
-			olx_k = cast(uptr, &leaf_post_handler);
+			if (is_patch_fentry(patch)) {
+				olx_k = cast(uptr, &fentry_post_handler);
+			} else {
+				olx_k = cast(uptr, &leaf_post_handler);
+			}
 		} else {
 			olx_k = cast(uptr, &generic_post_handler);
 		}
@@ -300,7 +304,7 @@ static patch_err patch_fit_insn(struct patch_struct *patch)
 		olx_k = insn->address + insn->size;
 	}
 
-	make_olx(is_patch_leaf(patch),
+	make_olx(!is_patch_fentry(patch) && is_patch_leaf(patch),
 		 patch_insns(patch),
 		 patch->region_insns_cnt,
 		 olx_k,
@@ -313,14 +317,10 @@ static patch_err do_make_patch_arch(struct patch_struct *patch)
 {
 	patch_err ret;
 	cs_insn *insn;
-	u8 endbr64[] = { 0xf3, 0x0f, 0x1e, 0xfa };
 
 	insn = patch_insn(patch, 0);
 
-	if ((insn->size == sizeof(endbr64) )&&
-	    (0 == memcmp(insn->bytes, endbr64, sizeof(endbr64)))) {
-		ret = PATCH_EFAIL;
-	} else if (insn->size >= CALL_INSN_SIZE) {
+	if (insn->size >= CALL_INSN_SIZE) {
 		ret = patch_fit_insn(patch);
 	} else {
 		err_push("do_make_patch_arch [%s %s]",
@@ -398,7 +398,9 @@ patch_err make_patch_arch(struct patch_struct *patch)
 		s32 jmp_offset;
 		uint handler_tag;
 
-		if (is_patch_leaf(patch)) {
+		if (is_patch_fentry(patch)) {
+			handler_tag = HANDLER_FENTRY;
+		} else if (is_patch_leaf(patch)) {
 			handler_tag = HANDLER_LEAF;
 		} else {
 			handler_tag = HANDLER_GENERIC;

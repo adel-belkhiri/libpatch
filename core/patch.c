@@ -296,6 +296,7 @@ patch_err patch_queue(u64 flags, patch_op *op)
 	pop = make_pending_op();
 
 	pop->type          = op->type;
+	pop->tp.flags      = flags;
 	pop->tp.probe      = op->probe;
 	pop->tp.post_probe = op->post_probe;
 	pop->tp.user_data  = op->user_data;

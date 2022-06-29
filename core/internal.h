@@ -50,6 +50,7 @@
 #define MAX_INSN_SIZE 16
 
 struct patch_tp {
+	u64             flags;
 	void           *user_data;  /*< User data passed to context.              */
 	patch_probe     probe;	    /*< Probe to be call at tracepoint.           */
 	patch_probe     post_probe; /*< Probe to call after olx.                  */

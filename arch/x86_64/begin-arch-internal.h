@@ -14,6 +14,7 @@
 enum handler_type {
 	HANDLER_GENERIC,
 	HANDLER_LEAF,
+	HANDLER_FENTRY,
 };
 
 enum patch_arch_algo {
@@ -32,12 +33,18 @@ static inline int membarrier(int cmd, unsigned int flags, int cpu_id)
 	return syscall(SYS_membarrier, cmd, flags, cpu_id);
 }
 
-extern void make_olx(bool is_leaf, cs_insn *insns, size_t insns_cnt, uptr k, struct olx_entry *entry);
+extern void make_olx(bool redzone_skipped, cs_insn *insns, size_t insns_cnt, uptr k, struct olx_entry *entry);
 extern void drop_all_olx_buffers(void);
+
+extern void fentry_handler(void);
+extern void fentry_post_handler(void);
+
+extern void generic_handler(void);
+extern void generic_post_handler(void);
 
 extern void leaf_handler(void);
 extern void leaf_post_handler(void);
-extern void generic_handler(void);
-extern void generic_post_handler(void);
+
+
 
 #endif

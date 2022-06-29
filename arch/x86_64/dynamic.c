@@ -19,7 +19,7 @@ struct post_handler_info {
  */
 __attribute__((no_sanitize_address))
 __attribute__((target("general-regs-only")))
-uintptr_t dynamic_tp_entry(struct trampoline_info *tinfo, struct patch_probe_context *ctx)
+static uptr do_dynamic_tp_entry(struct trampoline_info *tinfo, struct patch_probe_context *ctx)
 {
 	uptr ret;
 	patch_probe probe;
@@ -123,7 +123,7 @@ out:
 	return ret;
 }
 
-uptr dynamic_post_tp_entry(struct patch_probe_context *ctx)
+static uptr do_dynamic_post_tp_entry(struct patch_probe_context *ctx)
 {
 	struct olx_tls_buffers *local_olx;
 	struct post_handler_info *info;
@@ -140,8 +140,16 @@ uptr dynamic_post_tp_entry(struct patch_probe_context *ctx)
 	return info->k;
 }
 
-uintptr_t dynamic_tp_leaf_entry(struct trampoline_info *tinfo,
-				struct patch_probe_context *ctx)
+uptr dynamic_tp_entry(struct trampoline_info *tinfo, struct patch_probe_context *ctx)
+{
+	if (tinfo) {
+		return do_dynamic_tp_entry(tinfo, ctx);
+	}
+	return do_dynamic_post_tp_entry(ctx);
+}
+
+static uptr do_dynamic_tp_leaf_entry(struct trampoline_info *tinfo,
+				     struct patch_probe_context *ctx)
 {
 	struct post_handler_info info;
 	uptr ret;
@@ -182,7 +190,7 @@ uintptr_t dynamic_tp_leaf_entry(struct trampoline_info *tinfo,
 	return ret;
 }
 
-uptr dynamic_post_tp_leaf_entry(struct patch_probe_context *ctx)
+static uptr do_dynamic_post_tp_leaf_entry(struct patch_probe_context *ctx)
 {
 	struct olx_tls_buffers *local_olx;
 	struct post_handler_info *info;
@@ -211,4 +219,13 @@ uptr dynamic_post_tp_leaf_entry(struct patch_probe_context *ctx)
 	info->post_probe(ctx);
 
 	return cast(uptr, local_olx->execute_buf + sizeof(*info));
+}
+
+uptr dynamic_tp_leaf_entry(struct trampoline_info *tinfo,
+			  struct patch_probe_context *ctx)
+{
+	if (tinfo) {
+		return do_dynamic_tp_leaf_entry(tinfo, ctx);
+	}
+	return do_dynamic_post_tp_leaf_entry(ctx);
 }

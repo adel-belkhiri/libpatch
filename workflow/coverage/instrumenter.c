@@ -222,6 +222,33 @@ static void do_instrumentation(struct function *functions, size_t *functions_cnt
 	patch_uninstall_all();
 }
 
+static uint64_t do_fentry_instrumentation(const struct function *functions,
+					  size_t functions_cnt)
+{
+	patch_result *results;
+	size_t results_cnt;
+
+	for (size_t i=0; i<functions_cnt; ++i) {
+
+		patch_op op = {
+			.type             = PATCH_OP_INSTALL,
+			.addr.func_sym    = functions[i].symbol,
+			.addr.insn_offset = 0,
+			.probe            = dummy_probe,
+		};
+
+		if (PATCH_OK != patch_queue(PATCH_FENTRY, &op)) {
+			die("Can't resolve %s", functions[i].symbol);
+		}
+	}
+
+	patch_commit(&results, &results_cnt);
+	patch_drop_results(results);
+	patch_uninstall_all();
+
+	return results_cnt;
+}
+
 __attribute__((constructor))
 static void init(void)
 {
@@ -238,6 +265,7 @@ static void init(void)
 			.str  = getenv("GWL_SYMBOL_OF")
 		}
 	};
+	uint64_t fentry_failure;
 	uint64_t total;
 	uint64_t failure;
 
@@ -254,21 +282,7 @@ static void init(void)
 	total               = 0;
 	saved_functions_cnt = functions_cnt;
 
-	for (size_t i=0; i<functions_cnt; ++i) {
-
-		patch_op op = {
-			.type             = PATCH_OP_INSTALL,
-			.addr.func_sym    = functions[i].symbol,
-			.addr.insn_offset = 0,
-			.probe            = dummy_probe,
-		};
-
-		if (PATCH_OK != patch_queue(0, &op)) {
-			die("Can't resolve %s", functions[i].symbol);
-		}
-
-		patch_cancel(op.cookie);
-	}
+	fentry_failure = do_fentry_instrumentation(functions, functions_cnt);
 
 	while (functions_cnt) {
 		do_instrumentation(functions, &functions_cnt, &total, &failure);
@@ -276,11 +290,12 @@ static void init(void)
 
 	do_delayed_instrumentation(&failure);
 
-	fprintf(fresults, "%s\t%f\t%zu\t%zu\n",
+	fprintf(fresults, "%s\t%zu\t%f\t%zu\t%f\n",
 		getenv("GWL_SYMBOL_OF"),
-		(total - failure) / (float)total,
 		total,
-		saved_functions_cnt);
+		(total - failure) / (float)total,
+		saved_functions_cnt,
+		(saved_functions_cnt - fentry_failure) / (float)saved_functions_cnt);
 
 	ensure_patch(patch_fini);
 

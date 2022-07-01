@@ -13,10 +13,6 @@
 
 static pthread_key_t olx_key;
 
-static struct allocator olx_allocator = {
-	.default_prot =	PROT_READ | PROT_WRITE
-};
-
 static void drop_tls_olx(void *olx_raw)
 {
 	struct olx_tls_buffers *olx;
@@ -52,7 +48,6 @@ patch_err init_olx(void)
 void fini_olx(void)
 {
 	pthread_key_delete(olx_key);
-	allocator_drop_all(&olx_allocator);
 }
 
 struct olx_tls_buffers *get_tls_olx(void)
@@ -78,15 +73,4 @@ struct olx_tls_buffers *get_tls_olx(void)
 	}
 
 	return olx;
-}
-
-void init_olx_entry(struct olx_entry *entry, size_t size)
-{
-	entry->begin   = cast(uptr, allocator_alloc(&olx_allocator, size));
-	entry->size    = size;
-}
-
-void fini_olx_entry(struct olx_entry *entry)
-{
-	allocator_free(&olx_allocator, cast(void*, entry->begin), 0x00);
 }

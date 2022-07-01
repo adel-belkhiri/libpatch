@@ -766,7 +766,7 @@ int drop_patch_arch( struct patch_struct *patch)
 	}
 
 	if (patch->olx_entry.size > 0) {
-		fini_olx_entry(&patch->olx_entry);
+		xfree(cast(void*, patch->olx_entry.begin));
 		patch->olx_entry.begin = 0;
 		patch->olx_entry.size  = 0;
 	}

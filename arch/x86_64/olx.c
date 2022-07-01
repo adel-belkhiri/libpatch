@@ -8,7 +8,6 @@
 
 #include "core/internal.h"
 #include "mem/alloc.h"
-#include "mem/allocator.h"
 #include "utils/bv.h"
 #include "utils/page.h"
 
@@ -378,7 +377,8 @@ static void merge(bv_t *ilist, bv_t *dlist, struct olx_entry *entry)
 
 	size = ilist->cnt + dlist->cnt;
 
-	init_olx_entry(entry, size);
+	entry->begin = cast(uptr, xmalloc(size));
+	entry->size  = size;
 
 	buf = cast(u8*, entry->begin);
 

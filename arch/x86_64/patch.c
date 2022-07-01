@@ -13,7 +13,6 @@
 #include "core/internal.h"
 #include "mem/alloc.h"
 #include "utils/buf.h"
-#include "utils/page.h"
 
 static u8 trampoline_text[] = {
 	/* push %rdi */

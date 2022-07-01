@@ -15,7 +15,6 @@
 #include "mem/alloc.h"
 #include "utils/buf.h"
 #include "utils/list.h"
-#include "utils/page.h"
 
 static struct patch_struct *alloc_patch(void)
 {

@@ -9,7 +9,6 @@
 #include "core/internal.h"
 #include "mem/alloc.h"
 #include "utils/bv.h"
-#include "utils/page.h"
 
 static void push_abs_jump(bv_t **pdisps, bv_t **pilist, bv_t **pdlist, uptr to)
 {

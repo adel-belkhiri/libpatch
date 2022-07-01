@@ -61,7 +61,7 @@ static void store_jmp(struct patch_struct *patch)
 {
 	u8 opcode;
 
-	if (is_patch_leaf(patch)) {
+	if (is_patch_leaf(patch) && !is_patch_fentry(patch)) {
 		opcode = 0xe9;
 	} else {
 		opcode = 0xe8;
@@ -328,12 +328,14 @@ void unpatch_end_arch(void)
 
 static size_t patch_trampoline_alignment(const struct patch_struct *patch)
 {
-	return is_patch_leaf(patch) ? 1 : 6;
+	return (is_patch_leaf(patch) && !is_patch_fentry(patch) ?
+		1 :
+		6);
 }
 
 static u8 *patch_trampoline_text(const struct patch_struct *patch)
 {
-	return (is_patch_leaf(patch) ?
+	return (is_patch_leaf(patch) && !is_patch_fentry(patch) ?
 		trampoline_leaf_text :
 		trampoline_text);
 }

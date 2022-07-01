@@ -90,8 +90,8 @@ static void on_trap(int sig, siginfo_t *info, void *ucontext)
 		if (patch_origin(patch) == rip) {
 			mctx->gregs[REG_RIP] = patch->trampoline;
 
-			/* Simulate call for non leaf functions. */
-			if (!is_patch_leaf(patch)) {
+			/* Simulate call for non leaf functions or fentry. */
+			if (!is_patch_leaf(patch) || is_patch_fentry(patch)) {
 				mctx->gregs[REG_RSP] -= 8;
 				memcpy(cast(void*, mctx->gregs[REG_RSP]),
 				       &next, sizeof(next));

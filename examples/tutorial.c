@@ -58,7 +58,7 @@ static void install_probe(void)
 	const patch_opt opts[] = {
 		{
 			.what    = PATCH_OPT_WXE_BOOLEAN,
-			.boolean = false
+			.boolean = true
 		},
 	};
 

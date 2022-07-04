@@ -6,4 +6,5 @@
 
 #include "core/global.h"
 
-size_t hash_table_bucket_count;
+size_t hash_table_bucket_count = (1 << 12);
+bool   enable_wxe              = false;

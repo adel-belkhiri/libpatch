@@ -25,8 +25,6 @@ static struct map *maps_list;
 #define for_each_map(ID)				\
 	for (struct map *ID=maps_list; ID; ID=ID->next)
 
-static bool wxe_enabled = false;
-
 #define ALLOC_PAGE_FLAGS						\
 	(ALLOC_PAGE_WXORX | ALLOC_PAGE_FIXED | ALLOC_PAGE_HIJACK)
 
@@ -37,7 +35,7 @@ static void make_map(void *executable, u64 size,
 
 	map   = xmalloc(sizeof(struct map));
 
-	if (wxe_enabled) {
+	if (enable_wxe) {
 		map->writable = alloc_page(ALLOC_PAGE_FLAGS,
 					   size / system_page_size,
 					   cast(uptr, executable),
@@ -96,7 +94,7 @@ static void drop_map(struct map **pmap)
 	 *
 	 * We do however restore it.
 	 */
-	if (wxe_enabled) {
+	if (enable_wxe) {
 		restore_original_map(map->executable, map->size,
 				     map->hijacked, map->offset);
 	} else {
@@ -115,14 +113,12 @@ static void drop_map(struct map **pmap)
 	xfree(map);
 }
 
-patch_err init_wxe(bool enabled)
+patch_err init_wxe(void)
 {
 	FILE *fmaps;
 	char *line;
 	size_t n;
 	patch_err err;
-
-	wxe_enabled = enabled;
 
 	fmaps =	fopen("/proc/self/maps", "r");
 

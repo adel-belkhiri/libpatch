@@ -10,42 +10,40 @@
 #include "core/const.h"
 #include "mem/page-allocator.h"
 
-static void *vmap(size_t length, int prot, int flags)
+static void *vmap(size_t size, int prot, int flags)
 {
-	return mmap(NULL, length, prot, flags | MAP_ANONYMOUS, -1, 0);
+	return mmap(NULL, size, prot, flags | MAP_ANONYMOUS, -1, 0);
 }
 
-static void *vmap_fixed(void *at, size_t length, int prot, int flags)
+static void *vmap_fixed(void *at, size_t size, int prot, int flags)
 {
-	return mmap(at, length, prot,
+	return mmap(at, size, prot,
 		    flags | MAP_FIXED_NOREPLACE | MAP_ANONYMOUS,
 		    -1 ,0);
 }
 
-static void *fmap(size_t length, int prot, int flags, int fd)
+static void *fmap(size_t size, int prot, int flags, int fd)
 {
-	return mmap(NULL, length, prot, flags, fd, 0);
+	return mmap(NULL, size, prot, flags, fd, 0);
 }
 
-static void *fmap_fixed(void *at, size_t length, int prot, int flags, int fd)
+static void *fmap_fixed(void *at, size_t size, int prot, int flags, int fd)
 {
-	return mmap(at, length, prot, flags | MAP_FIXED_NOREPLACE, fd, 0);
+	return mmap(at, size, prot, flags | MAP_FIXED_NOREPLACE, fd, 0);
 }
 
-static void *fmap_hijack(void *at, size_t length, int prot, int flags, int fd)
+static void *fmap_hijack(void *at, size_t size, int prot, int flags, int fd)
 {
-	write(fd, at, length);
-	return mmap(at, length, prot, flags | MAP_FIXED, fd, 0);
+	write(fd, at, size);
+	return mmap(at, size, prot, flags | MAP_FIXED, fd, 0);
 }
 
-static void *alloc_page_wxorx(uint flags, size_t page_cnt, uptr at, void **execute_only)
+static void *alloc_page_wxorx(uint flags, size_t size, uptr at, void **execute_only)
 {
 	int fd;
 	void *wr_only;
 	void *ex_only;
-	size_t length;
 
-	length  = page_cnt * system_page_size;
 	fd      = memfd_create("libpatch", 0);
 	wr_only = MAP_FAILED;
 
@@ -53,30 +51,30 @@ static void *alloc_page_wxorx(uint flags, size_t page_cnt, uptr at, void **execu
 		goto out;
 	}
 
-	if (ftruncate(fd, length) < 0) {
+	if (ftruncate(fd, size) < 0) {
 		goto bad_truncate;
 	}
 
 	if (flags & ALLOC_PAGE_FIXED) {
 		if (flags & ALLOC_PAGE_HIJACK) {
-			ex_only = fmap_hijack(cast(void*, at), length,
+			ex_only = fmap_hijack(cast(void*, at), size,
 					      PROT_READ | PROT_EXEC, MAP_SHARED, fd);
 		} else {
-			ex_only = fmap_fixed(cast(void*, at), length,
+			ex_only = fmap_fixed(cast(void*, at), size,
 					     PROT_READ | PROT_EXEC, MAP_SHARED, fd);
 		}
 	} else {
-		ex_only = fmap(length, PROT_READ | PROT_EXEC, MAP_SHARED, fd);
+		ex_only = fmap(size, PROT_READ | PROT_EXEC, MAP_SHARED, fd);
 	}
 
 	if (MAP_FAILED == ex_only) {
 		goto bad_ex_map;
 	}
 
-	wr_only = fmap(length, PROT_READ | PROT_WRITE, MAP_SHARED, fd);
+	wr_only = fmap(size, PROT_READ | PROT_WRITE, MAP_SHARED, fd);
 
 	if (MAP_FAILED == wr_only) {
-		munmap(ex_only, length);
+		munmap(ex_only, size);
 		ex_only = MAP_FAILED;
 		goto bad_wr_map;
 	}
@@ -93,14 +91,31 @@ out:
 
 void *alloc_page(uint flags, size_t page_cnt, uptr at, void **execute_only)
 {
+	int prot;
+	void *ret;
+	size_t size;
+
+	size = page_cnt * system_page_size;
+
 	if (flags & ALLOC_PAGE_WXORX) {
-		return alloc_page_wxorx(flags, page_cnt, at, execute_only);
+		return alloc_page_wxorx(flags, size, at, execute_only);
+	}
+
+	prot = PROT_READ | PROT_WRITE;
+
+	if (execute_only) {
+		prot |= PROT_EXEC;
 	}
 
 	if (flags & ALLOC_PAGE_FIXED) {
-		return vmap_fixed(cast(void*, at), page_cnt, PROT_READ | PROT_WRITE,
-				  MAP_PRIVATE);
+		ret = vmap_fixed(cast(void*, at), size, prot, MAP_PRIVATE);
+	} else {
+		ret = vmap(size, prot, MAP_PRIVATE);
 	}
 
-	return vmap(page_cnt, PROT_READ | PROT_WRITE, MAP_PRIVATE);
+	if (execute_only) {
+		*execute_only = ret;
+	}
+
+	return ret;
 }

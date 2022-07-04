@@ -570,7 +570,6 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 {
 	patch_err ret;
 	char **debug_paths;
-	bool enable_wxe;
 	size_t bucket_pow2;
 	const char *filter_module;
 
@@ -580,7 +579,6 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 	RESET_ERR(ret, "patch_init(opts_cnt=%zu)", opts_cnt);
 
 	filter_module = NULL;
-	enable_wxe    = false;
 	bucket_pow2   = 12;
 
 	buf_new(debug_paths);
@@ -632,7 +630,7 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 	init_or_oops(init_trampoline, trampoline_oops);
 	init_or_oops(init_olx, olx_oops);
 	init_or_oops(init_dwarf, dwarf_oops, debug_paths, filter_module);
-	init_or_oops(init_wxe, wxe_oops, enable_wxe);
+	init_or_oops(init_wxe, wxe_oops);
 	init_or_oops(init_disasm, disasm_oops);
 	init_or_oops(patch_init_arch, arch_oops, opts, opts_cnt);
 

@@ -69,8 +69,15 @@ static void add_pool(const char *name, size_t size,
 		pool->write = wr;
 		pool->exec  = ex;
 	} else {
-		pool->write = alloc_page(ALLOC_PAGE_WXORX, page_cnt,
-					 0, &pool->exec);
+		uint flags;
+
+		if (enable_wxe) {
+			flags = ALLOC_PAGE_WXORX;
+		} else {
+			flags = 0;
+		}
+
+		pool->write = alloc_page(flags, page_cnt, 0, &pool->exec);
 	}
 
 	pool->handlers.wr = pool->write + size - system_page_size;
@@ -91,6 +98,7 @@ static void add_after_null_pool(void)
 	void *begin, *end;
 	u64 pool_size;
 	void *pool_write, *pool_exec;
+	uint flags;
 
 	maps = fopen("/proc/self/maps", "r");
 
@@ -121,8 +129,13 @@ static void add_after_null_pool(void)
 
 	assert(0 == (pool_size & (system_page_size - 1)));
 
-	/* FIXME: WXORX only if enabled. */
-	pool_write = alloc_page(ALLOC_PAGE_FIXED | ALLOC_PAGE_WXORX,
+	flags = ALLOC_PAGE_FIXED;
+
+	if (enable_wxe) {
+		flags |= ALLOC_PAGE_WXORX;
+	}
+
+	pool_write = alloc_page(flags,
 				pool_size / system_page_size,
 				cast(uptr, begin),
 				&pool_exec);
@@ -148,10 +161,17 @@ static void add_heap_pool(void)
 	pool_exec  = xmemalign(system_page_size, pool_size);
 	pool_write = pool_exec;
 
+	assert(0 == (pool_size & (system_page_size - 1)));
 
-	mprotect(pool_write, system_page_size,
-		 PROT_READ | PROT_WRITE | PROT_EXEC);
-
+	if (enable_wxe) {
+		pool_write = alloc_page(ALLOC_PAGE_WXORX | ALLOC_PAGE_HIJACK | ALLOC_PAGE_FIXED,
+					pool_size / system_page_size,
+					cast(uptr, pool_exec),
+					&pool_exec);
+	} else {
+		mprotect(pool_exec, pool_size,
+			 PROT_READ | PROT_WRITE | PROT_EXEC);
+	}
 
 	add_pool("~heap", pool_size, pool_write, pool_exec, false);
 }
@@ -166,6 +186,7 @@ static void drop_pool(struct pool *pool)
 	if (pool->mmaped) {
 		munmap(pool->exec, pool->size);
 	} else {
+		mprotect(pool->exec, pool->size, PROT_READ | PROT_WRITE);
 		xfree(pool->exec);
 	}
 

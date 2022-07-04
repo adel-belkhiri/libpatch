@@ -14,7 +14,7 @@ struct wxe_addr {
 	void *ex;
 };
 
-extern patch_err init_wxe(bool enable);
+extern patch_err init_wxe(void);
 extern void fini_wxe(void);
 
 extern bool wxe_fill_writable(struct wxe_addr *addr);

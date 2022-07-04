@@ -6,8 +6,6 @@
 
 #include <signal.h>
 
-#include <urcu/urcu-bp.h>
-
 #include "core/internal.h"
 
 /* int3 by default */
@@ -59,72 +57,6 @@ static bool init_membarriers(void)
 static void fini_membarriers(void)
 {
 	/* Can't unregister membarrier expedited */
-}
-
-static void on_trap(int sig, siginfo_t *info, void *ucontext)
-{
-	(void)sig;
-	(void)info;
-
-	struct patch_struct *patch;
-	struct olx_tls_buffers *local_olx;
-	mcontext_t *mctx;
-	uptr rip, next;
-
-	mctx = &cast(ucontext_t*, ucontext)->uc_mcontext;
-
-	rip  = cast(uptr, mctx->gregs[REG_RIP]);
-	next = rip + CALL_INSN_SIZE;
-
-	rcu_read_lock_bp();
-
-	patch = find_patch(rip, NULL);
-
-	/*
-	 * If we don't find a patch, it means that by the time we've triggered
-	 * the interrupt and we end up here, the tracepoint has been removed.
-	 * The correct thing to do here is to simply return.
-	 */
-	if (patch) {
-
-		if (patch_origin(patch) == rip) {
-			mctx->gregs[REG_RIP] = patch->trampoline;
-
-			/* Simulate call for non leaf functions or fentry. */
-			if (!is_patch_leaf(patch) || is_patch_fentry(patch)) {
-				mctx->gregs[REG_RSP] -= 8;
-				memcpy(cast(void*, mctx->gregs[REG_RSP]),
-				       &next, sizeof(next));
-			}
-		} else {
-			ssize_t olx_offset;
-
-			olx_offset = -1;
-			for (size_t i=1; i<patch->region_insns_cnt; ++i) {
-				if (patch_insn(patch, i)->address == rip) {
-					olx_offset = patch->olx_offsets[i];
-					break;
-				}
-			}
-
-			assert(olx_offset >= 0);
-
-			local_olx = get_tls_olx();
-
-			assert(patch->olx_entry.begin);
-			assert(patch->olx_entry.size);
-
-			memcpy(local_olx->write_buf,
-			       cast(void*, patch->olx_entry.begin),
-			       patch->olx_entry.size);
-
-			mctx->gregs[REG_RIP] = cast(uptr,
-						    (local_olx->execute_buf +
-						     olx_offset));
-		}
-	}
-
-	rcu_read_unlock_bp();
 }
 
 static bool init_sigtrap(void)

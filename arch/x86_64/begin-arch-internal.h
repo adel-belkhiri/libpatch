@@ -49,6 +49,7 @@ extern void generic_post_handler(void);
 extern void leaf_handler(void);
 extern void leaf_post_handler(void);
 
+extern void on_trap(int sig, siginfo_t *info, void *ucontext);
 
 
 #endif

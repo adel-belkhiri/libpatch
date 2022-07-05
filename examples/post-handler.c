@@ -6,6 +6,7 @@
  * Testing post probe.
  */
 
+#include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -89,7 +90,7 @@ int main(void)
 
 	func(x);
 
-	ensure_patch(patch_fini);
+	assert(PATCH_OK == patch_fini());
 
 	func(x);
 

@@ -16,63 +16,100 @@
 #include "utils/buf.h"
 #include "utils/list.h"
 
-static struct patch_struct *alloc_patch(void)
+static CDS_LIST_HEAD(patches_list);
+
+static struct patch_struct *make_patch(const struct patch_tp *tp)
 {
 	struct patch_struct *patch;
+	patch_err err;
 
 	patch = xmalloc(sizeof(*patch));
 
-	patch->ref_cnt = xmalloc(sizeof(*patch->ref_cnt));
+	patch->tp = *tp;
 
-	*(patch->ref_cnt) = 1;
+	err = make_patch_arch(patch);
 
-	patch->hnode.next = NULL;
-	patch->hnode.prev = NULL;
+	if (PATCH_OK != err) {
+		xfree(patch);
+		patch = NULL;
+	} else {
+		CDS_INIT_LIST_HEAD(&patch->node);
+		cds_list_add(&patch->node, &patches_list);
+	}
 
 	return patch;
 }
 
 static void drop_patch(struct patch_struct *patch)
 {
-	u64 ref_cnt;
-
-	ref_cnt = *(patch->ref_cnt);
-
-	if (1 == ref_cnt) {
-		drop_patch_arch(patch);
-		xfree(patch->ref_cnt);
-	} else {
-		*(patch->ref_cnt) = ref_cnt - 1;
-	}
-
-	if (!cds_hlist_empty(&patch->hnode)) {
-		cds_hlist_del(&patch->hnode);
-	}
-
+	drop_patch_arch(patch);
+	cds_list_del(&patch->node);
 	xfree(patch);
 }
 
-static struct patch_struct *copy_patch(const struct patch_struct *orig)
+static struct patch_struct_ref *make_patch_ref(struct patch_struct *patch)
 {
-	struct patch_struct *copy = xmalloc(sizeof(struct patch_struct));
+	struct patch_struct_ref *ref;
 
-	*(orig->ref_cnt) += 1;
+	ref = xmalloc(sizeof(*ref));
 
-	memcpy(copy, orig, sizeof(struct patch_struct));
+	ref->hnode.prev = NULL;
+	ref->hnode.next = NULL;
+
+	ref->patch     = patch;
+	patch->ref_cnt = 1;
+
+	return ref;
+}
+
+static void drop_patch_ref(struct patch_struct_ref *ref)
+{
+	u64 ref_cnt;
+
+	ref_cnt = ref->patch->ref_cnt;
+
+	if (1 == ref_cnt) {
+		drop_patch(ref->patch);
+	} else {
+		ref->patch->ref_cnt = ref_cnt - 1;
+	}
+
+	if (!cds_hlist_empty(&ref->hnode)) {
+		cds_hlist_del(&ref->hnode);
+	}
+
+	xfree(ref);
+}
+
+static struct patch_struct_ref *copy_patch_ref(const struct patch_struct_ref *orig)
+{
+	struct patch_struct_ref *copy;
+
+	if (!orig) {
+		copy = NULL;
+		goto out;
+	}
+
+	copy = xmalloc(sizeof(struct patch_struct_ref));
+
+	orig->patch->ref_cnt += 1;
+
+	memcpy(copy, orig, sizeof(*orig));
 
 	copy->hnode.next = NULL;
 	copy->hnode.prev = NULL;
 
+out:
 	return copy;
 }
 
 static struct cds_hlist_head *current_patches_map = NULL;
 
-struct patch_struct *find_patch(uptr at, struct cds_hlist_head *map)
+struct patch_struct_ref *find_patch(uptr at, struct cds_hlist_head *map)
 {
 	size_t index;
 	struct cds_hlist_head *head;
-	struct patch_struct *ret;
+	struct patch_struct_ref *ref;
 
 	assert_pow2(hash_table_bucket_count);
 
@@ -84,9 +121,9 @@ struct patch_struct *find_patch(uptr at, struct cds_hlist_head *map)
 		head = &current_patches_map[index];
 	}
 
-	cds_hlist_for_each_entry_2(ret, head, hnode) {
-		if (patch_origin(ret) == at) {
-			return ret;
+	cds_hlist_for_each_entry_2(ref, head, hnode) {
+		if (patch_origin(ref->patch) == at) {
+			return ref;
 		}
 	}
 
@@ -100,7 +137,7 @@ static struct cds_hlist_head *make_patches_map(void)
 
 static struct cds_hlist_head *copy_patches_map(struct cds_hlist_head *orig)
 {
-	struct patch_struct *opatch, *cpatch;
+	struct patch_struct_ref *opatch, *cpatch;
 	struct cds_hlist_head *copy, *ohead, *chead;
 
 	copy = make_patches_map();
@@ -110,7 +147,7 @@ static struct cds_hlist_head *copy_patches_map(struct cds_hlist_head *orig)
 		chead = &copy[i];
 
 		cds_hlist_for_each_entry_2(opatch, ohead, hnode) {
-			cpatch = copy_patch(opatch);
+			cpatch = copy_patch_ref(opatch);
 			cds_hlist_add_head(&cpatch->hnode, chead);
 		}
 	}
@@ -121,37 +158,37 @@ static struct cds_hlist_head *copy_patches_map(struct cds_hlist_head *orig)
 static void drop_patches_map(struct cds_hlist_head *map)
 {
 	struct cds_hlist_head *head;
-	struct patch_struct *patch, *tmp;
+	struct patch_struct_ref *ref, *tmp;
 
 	for (size_t i=0; i<hash_table_bucket_count; ++i) {
 		head = &map[i];
-		cds_hlist_for_each_entry_safe_2(patch, tmp, head, hnode) {
-			drop_patch(patch);
+		cds_hlist_for_each_entry_safe_2(ref, tmp, head, hnode) {
+			drop_patch_ref(ref);
 		}
 	}
 
 	xfree(map);
 }
 
-static patch_err make_patch(struct patch_tp *tp,
-			    struct patch_struct **ppatch,
-			    struct cds_hlist_head *map)
+static patch_err add_patch(struct patch_tp *tp,
+			   struct patch_struct_ref **pref,
+			   struct cds_hlist_head *map)
 {
 	patch_err ret;
+	struct patch_struct_ref *ref;
 	struct patch_struct *patch;
 
-	INIT_ERR(ret, "add_tracepoint");
+	INIT_ERR(ret, "add_patch");
 
-	patch = alloc_patch();
+	patch = make_patch(tp);
 
-	memcpy(&patch->tp, tp, sizeof(*tp));
-
-	ret = make_patch_arch(patch);
-
-	if (PATCH_OK != ret) {
-		drop_patch(patch);
-		goto arch_fail;
+	if (!patch) {
+		ret = PATCH_EFAIL;
+		goto no_patch;
 	}
+
+	ret = PATCH_OK;
+	ref = make_patch_ref(patch);
 
 	if (patch->region_insns_cnt == 0) {
 		err_push("No instruction can be patched");
@@ -171,45 +208,73 @@ static patch_err make_patch(struct patch_tp *tp,
 		panic("Unknown mapping %p", patch->patch_addr.ex);
 	}
 
+	/* Check if collision. */
 	for (size_t i=0; i<patch->region_insns_cnt; ++i) {
 
-		uptr at = patch_origin(patch);
+		uptr addr = patch_insn(patch, i)->address;
 
-		if (find_patch(at, map)) {
+		if (find_patch(addr, map)) {
 			ret = PATCH_EEXIST;
-			err_push("Already a patch at %p", at);
-			drop_patch(patch);
+			err_push("Already a patch at %p", addr);
+			drop_patch_ref(ref);
 			goto patch_overlap;
 		}
 	}
 
-	{
+	for (size_t i=0; i<patch->region_insns_cnt; ++i) {
+
+		uptr addr;
 		size_t index;
+		struct patch_struct_ref *copy;
 		struct cds_hlist_head *head;
+
+		copy = copy_patch_ref(ref);
 
 		assert_pow2(hash_table_bucket_count);
 
-		index = patch_origin(patch) & (hash_table_bucket_count - 1);
+		addr  = patch_insn(patch, i)->address;
+		index = addr & (hash_table_bucket_count - 1);
 		head  = &map[index];
 
-		cds_hlist_add_head(&patch->hnode, head);
+		cds_hlist_add_head(&copy->hnode, head);
 	}
 
-	*ppatch = patch;
+	*pref = ref;
 
+no_patch:
 patch_overlap:
 cant_patch:
-arch_fail:
 	RETURN_ERR(ret);
 }
 
+static void remove_patch(struct patch_struct *patch, struct cds_hlist_head *map)
+{
+	for (size_t i=0; i<patch->region_insns_cnt; ++i) {
+
+		struct cds_hlist_head *head;
+		struct patch_struct_ref *ref, *tmp;
+		uptr addr;
+		size_t index;
+
+		addr  = patch_insn(patch, i)->address;
+		index = addr & (hash_table_bucket_count - 1);
+		head  = &map[index];
+
+		cds_hlist_for_each_entry_safe_2(ref, tmp, head, hnode) {
+			if (ref->patch == patch) {
+				drop_patch_ref(ref);
+			}
+		}
+	}
+}
+
 struct pending_op {
-	u64                  cookie;
-	struct cds_list_head node;
-	struct patch_struct *patch;
-	struct patch_tp      tp;
-	enum patch_op_type   type;
-	bool                 err;
+	u64                      cookie;
+	struct cds_list_head     node;
+	struct patch_struct_ref *ref;
+	struct patch_tp          tp;
+	enum patch_op_type       type;
+	bool                     err;
 };
 
 static void drop_pending_op(struct pending_op *op)
@@ -320,29 +385,21 @@ patch_err patch_uninstall_all(void)
 	patch_err ret;
 	patch_result *results;
 	size_t results_count;
+	struct patch_struct *patch;
 
 	drop_all_pendings(&to_patch);
 	drop_all_pendings(&to_unpatch);
 
 	ret = PATCH_OK;
 
-	for (size_t i=0; i<hash_table_bucket_count; ++i) {
+	cds_list_for_each_entry(patch, &patches_list, node) {
+		patch_op op = {
+			.type            = PATCH_OP_UNINSTALL,
+			.addr.func_sym   = NULL,
+			.addr.patch_addr = patch_origin(patch),
+		};
 
-		struct patch_struct *patch;
-		struct cds_hlist_head *head;
-
-		head = &current_patches_map[i];
-
-		cds_hlist_for_each_entry_2(patch, head, hnode) {
-
-			patch_op op = {
-				.type            = PATCH_OP_UNINSTALL,
-				.addr.func_sym   = NULL,
-				.addr.patch_addr = patch_origin(patch),
-			};
-
-			patch_queue(0, &op);
-		}
+		patch_queue(0, &op);
 	}
 
 	if (PATCH_OK != patch_commit(&results, &results_count)) {
@@ -466,14 +523,14 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 
 		uptr origin = tp_origin(&op->tp);
 
-		op->patch = find_patch(origin, map);
+		op->ref = copy_patch_ref(find_patch(origin, map));
 
-		if (!op->patch){
+		if (op->ref){
+			remove_patch(op->ref->patch, map);
+			unpatch_arch(op->ref->patch);
+		} else {
 			err_push("No patch at %p", origin);
 			push_result(op->cookie, PATCH_ENEXIST);
-		} else {
-			cds_hlist_del(&op->patch->hnode);
-			unpatch_arch(op->patch);
 		}
 
 		err_reset();
@@ -490,8 +547,8 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	 * that these entries will not be used by any tracepoint.
 	 */
 	cds_list_for_each_entry(op, &to_unpatch, node) {
-		if (op->patch) {
-			drop_patch(op->patch);
+		if (op->ref) {
+			drop_patch_ref(op->ref);
 		}
 	}
 
@@ -503,7 +560,7 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	 */
 	cds_list_for_each_entry(op, &to_patch, node) {
 		push_result(op->cookie,
-			    make_patch(&op->tp, &op->patch, map));
+			    add_patch(&op->tp, &op->ref, map));
 		err_reset();
 	}
 
@@ -523,8 +580,9 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	 */
 	patch_begin_arch();
 	cds_list_for_each_entry(op, &to_patch, node) {
-		if (op->patch) {
-			patch_arch(op->patch);
+		if (op->ref) {
+			patch_arch(op->ref->patch);
+			drop_patch_ref(op->ref);
 		}
 	}
 	patch_end_arch();

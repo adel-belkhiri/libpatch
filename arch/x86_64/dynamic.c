@@ -23,7 +23,7 @@ void on_trap(int sig, siginfo_t *info, void *ucontext)
 	(void)sig;
 	(void)info;
 
-	struct patch_struct *patch;
+	struct patch_struct_ref *ref;
 	struct olx_tls_buffers *local_olx;
 	mcontext_t *mctx;
 	uptr rip, next;
@@ -35,14 +35,16 @@ void on_trap(int sig, siginfo_t *info, void *ucontext)
 
 	rcu_read_lock_bp();
 
-	patch = find_patch(rip, NULL);
+	ref = find_patch(rip, NULL);
 
 	/*
 	 * If we don't find a patch, it means that by the time we've triggered
 	 * the interrupt and we end up here, the tracepoint has been removed.
 	 * The correct thing to do here is to simply return.
 	 */
-	if (patch) {
+	if (ref) {
+
+		struct patch_struct *patch = ref->patch;
 
 		if (patch_origin(patch) == rip) {
 			mctx->gregs[REG_RIP] = patch->trampoline;

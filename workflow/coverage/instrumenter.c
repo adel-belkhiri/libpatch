@@ -297,7 +297,7 @@ static void init(void)
 		saved_functions_cnt,
 		(saved_functions_cnt - fentry_failure) / (float)saved_functions_cnt);
 
-	ensure_patch(patch_fini);
+	assert(PATCH_OK == patch_fini());
 
 	fclose(fresults);
 	fclose(stderr);

@@ -19,7 +19,7 @@ void *xmalloc(size_t size)
 {
 	void *ptr;
 
-	ptr = calloc(size, 1);
+	ptr = calloc(1, size);
 
 	if (unlikely(NULL == ptr)) {
 		exit(EXIT_FAILURE);

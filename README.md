@@ -9,6 +9,7 @@ The following program does not check for all errors.  It also might not work
 on your system depending on your toolchain.
 
 ```c
+#include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,7 +87,7 @@ int main(void)
 
 	func(x);
 
-	ensure_patch(patch_fini);
+	assert(PATCH_OK == patch_fini());
 
 	func(x);
 

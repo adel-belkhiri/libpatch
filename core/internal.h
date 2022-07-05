@@ -64,9 +64,10 @@ static inline uptr tp_origin(const struct patch_tp *tp)
 
 struct patch_struct {
 
-	u64 *ref_cnt;
+	u64 ref_cnt;
 
-	struct cds_hlist_node hnode;
+	struct cds_list_head node;
+
 	struct patch_struct_arch arch;
 
 	uptr post_probe_k;
@@ -80,6 +81,11 @@ struct patch_struct {
 	struct patch_tp tp;
 	u16 olx_offsets[MAX_REGION_INSN];
 	u8 region_insns_cnt;
+};
+
+struct patch_struct_ref {
+	struct cds_hlist_node hnode;
+	struct patch_struct   *patch;
 };
 
 static inline cs_insn *patch_insns(const struct patch_struct *patch)
@@ -137,7 +143,7 @@ struct trampoline_info {
 /*
  * Readers should hold a RCU lock.
  */
-extern struct patch_struct *find_patch(uptr at, struct cds_hlist_head *map);
+extern struct patch_struct_ref *find_patch(uptr at, struct cds_hlist_head *map);
 
 /* Architecture specific. */
 extern patch_err patch_init_arch(const patch_opt *opts, size_t opts_cnt);

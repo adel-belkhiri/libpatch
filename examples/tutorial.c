@@ -20,6 +20,7 @@
  * reproducible across various toolchains.
  */
 
+#include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -58,7 +59,7 @@ static void install_probe(void)
 	const patch_opt opts[] = {
 		{
 			.what    = PATCH_OPT_WXE_BOOLEAN,
-			.boolean = true
+			.boolean = false
 		},
 	};
 
@@ -103,7 +104,7 @@ int main(void)
 
 	func(x);
 
-	ensure_patch(patch_fini);
+	assert(PATCH_OK == patch_fini());
 
 	func(x);
 

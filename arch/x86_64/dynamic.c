@@ -71,11 +71,11 @@ void on_trap(int sig, siginfo_t *info, void *ucontext)
 			local_olx = get_tls_olx();
 
 			assert(patch->olx_entry.begin);
-			assert(patch->olx_entry.size);
+			assert(patch->olx_entry.qword_cnt);
 
 			memcpy(local_olx->write_buf,
 			       cast(void*, patch->olx_entry.begin),
-			       patch->olx_entry.size);
+			       8 * patch->olx_entry.qword_cnt);
 
 			mctx->gregs[REG_RIP] = cast(uptr,
 						    (local_olx->execute_buf +
@@ -134,12 +134,12 @@ abort:
 
 		/* Copy OLX. */
 		"xor %[index], %[index]\n\t"
-		"next_byte:\n\t"
-		"movzbl (%[io_olx_addr], %[index]), %%eax\n\t"
-		"movb %%al, (%[write_buf], %[index])\n\t"
+		"next_qword:\n\t"
+		"movq (%[io_olx_addr], %[index], 8), %%rax\n\t"
+		"movq %%rax, (%[write_buf], %[index], 8)\n\t"
 		"add $1, %[index]\n\t"
 		"cmp %[io_olx_size], %[index]\n\t"
-		"jb next_byte\n\t"
+		"jb next_qword\n\t"
 		"2:\n\t"
 		RSEQ_ASM_DEFINE_ABORT(4, "", abort)
 
@@ -254,7 +254,8 @@ static uptr do_dynamic_tp_leaf_entry(struct trampoline_info *tinfo,
 	}
 
 	memcpy(local_olx->write_buf + sizeof(info),
-	       cast(void*, tinfo->olx_addr), tinfo->olx_size);
+	       cast(void*, tinfo->olx_addr),
+	       8 * tinfo->olx_size);
 
 	probe(ctx);
 

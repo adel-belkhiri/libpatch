@@ -375,7 +375,7 @@ static void fill_trampoline(struct patch_struct *patch)
 		.olx_addr   = patch->olx_entry.begin,
 		.probe      = patch->tp.probe,
 		.post_probe = patch->tp.post_probe,
-		.olx_size   = patch->olx_entry.size,
+		.olx_size   = patch->olx_entry.qword_cnt,
 	};
 
 	info.tag = patch_origin(patch);
@@ -766,10 +766,10 @@ int drop_patch_arch( struct patch_struct *patch)
 		patch->trampoline = 0;
 	}
 
-	if (patch->olx_entry.size > 0) {
+	if (patch->olx_entry.qword_cnt > 0) {
 		xfree(cast(void*, patch->olx_entry.begin));
-		patch->olx_entry.begin = 0;
-		patch->olx_entry.size  = 0;
+		patch->olx_entry.begin     = 0;
+		patch->olx_entry.qword_cnt = 0;
 	}
 
 	return 0;

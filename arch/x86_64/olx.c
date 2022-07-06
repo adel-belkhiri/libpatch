@@ -372,12 +372,16 @@ static void phase2(bv_t *dispsbv, bv_t *ilist)
 static void merge(bv_t *ilist, bv_t *dlist, struct olx_entry *entry)
 {
 	u8 *buf;
-	size_t size;
+	size_t size, padding;
 
-	size = ilist->cnt + dlist->cnt;
+	size    = ilist->cnt + dlist->cnt;
+	padding = 8 - (size % 8);
+	size    += padding;
 
-	entry->begin = cast(uptr, xmalloc(size));
-	entry->size  = size;
+	assert(0 == (size % 8));
+
+	entry->begin     = cast(uptr, xmalloc(size));
+	entry->qword_cnt = size / 8;
 
 	buf = cast(u8*, entry->begin);
 

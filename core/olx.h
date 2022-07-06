@@ -9,11 +9,6 @@
 
 #include "libpatch/patch.h"
 
-struct olx_entry {
-	uptr   begin;
-	size_t size;
-};
-
 struct olx_tls_buffers {
 	void *write_buf;
 	void *execute_buf;

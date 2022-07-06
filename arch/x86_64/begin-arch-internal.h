@@ -27,6 +27,11 @@ struct patch_struct_arch {
 	enum patch_arch_algo algo;
 };
 
+struct olx_entry {
+	uptr begin;
+	u16  qword_cnt;
+};
+
 struct patch_struct;
 
 extern u8 trap_byte;

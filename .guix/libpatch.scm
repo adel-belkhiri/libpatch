@@ -27,11 +27,7 @@
   #:use-module (guix packages)
   #:use-module (guix utils))
 
-(define* (make-libpatch-package toolchain
-                                #:optional
-                                (name (format #f "libpatch-~a-~a"
-                                              (package-name toolchain)
-                                              (package-version toolchain))))
+(define* (make-libpatch-package toolchain #:optional (name "libpatch"))
   (package
     (name name)
     (version "1.2.0")
@@ -89,10 +85,41 @@ possible coverage.  the library support many popular hardware architecture.")
     (home-page "https://gitlab.com/oldiob/libpatch")
     (license (list licenses:lgpl2.1 licenses:expat licenses:gpl3+))))
 
+(define-public libpatch-gcc-12
+  (make-libpatch-package gcc-toolchain-12 "libpatch-gcc-12"))
+
 (define-public libpatch
-  (make-libpatch-package gcc-toolchain-11 "libpatch"))
+  (make-libpatch-package gcc-toolchain-11))
 
 ;;; Note that this build is not deterministic because of ASAN.
+(define-public libpatch/asan
+  (package
+    (inherit libpatch)
+    (name "libpatch-asan")
+    (outputs '("out"))
+    (arguments
+     (append
+      `(#:test-target "check-everything")
+      (substitute-keyword-arguments (package-arguments libpatch)
+        ((#:phases phases)
+         `(modify-phases ,phases
+            (replace 'configure
+              (lambda* _
+                (call-with-output-file ".config.mk"
+                  (lambda (port)
+                    (format port "
+prefix=~a
+
+ASAN=-fsanitize=address,alignment,bounds,bounds-strict,null,signed-integer-overflow,undefined,vla-bound -ftrapv
+
+DEBUG=-O0 -ggdb3 -DDEBUG
+
+CFLAGS=$(DEBUG) $(ASAN)" %output))))))))))
+
+    (native-inputs
+     (modify-inputs (package-native-inputs libpatch)
+       (prepend lcov tar guile-quickcheck)))))
+
 (define-public libpatch/cov
   (package
     (inherit libpatch)
@@ -100,7 +127,7 @@ possible coverage.  the library support many popular hardware architecture.")
     (outputs '("out"))
     (arguments
      (append
-      `(#:test-target "coverage-extended")
+      `(#:test-target "check-everything")
       (substitute-keyword-arguments (package-arguments libpatch)
         ((#:phases phases)
          `(modify-phases ,phases

@@ -12,6 +12,7 @@
 	.global patch_me_loopne
 	.global patch_me_loope
 	.global patch_me_loop
+        .global patch_me_jrcxz
 	.global patch_me_too_small
 	.global patch_me_impossible
 	.global patch_me_out_of_bound
@@ -114,6 +115,19 @@ patch_me_loop:
 	jz continue10
 	int3
 continue10:
+	mov $0x10, %rax
+	mov $0x10, %rcx
+jrcxz_again:
+        lea -0x1(%rcx), %rcx
+patch_me_jrcxz:
+	lea -0x1(%rax), %rax
+	jrcxz jrcxz_skip
+        jmp jrcxz_again
+jrcxz_skip:
+	test %rax, %rax
+	jz continue11
+	int3
+continue11:
 	mov %rbp, %rsp
 	pop %rbp
 patch_me_too_small:

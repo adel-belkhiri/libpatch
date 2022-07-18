@@ -115,17 +115,15 @@
                 (patch! #:target (libtest-addr target))))
             valid-targets)
 
-  (test-assert "Loop not equal"
-    (patch! #:target (libtest-addr "patch_me_loopne")
-            #:expected-hit #x10))
-
-  (test-assert "Loop equal"
-    (patch! #:target (libtest-addr "patch_me_loope")
-            #:expected-hit #x10))
-
-  (test-assert "Loop"
-    (patch! #:target (libtest-addr "patch_me_loop")
-            #:expected-hit #x10))
+  (for-each
+   (lambda (name)
+     (test-assert name
+       (patch! #:target (libtest-addr (string-append "patch_me_" name))
+               #:expected-hit #x10)))
+   '("loopne"
+     "loope"
+     "loop"
+     "jrcxz"))
 
   (test-assert "patch-leaf"
     (letrec ((cnt 0)

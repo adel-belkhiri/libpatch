@@ -8,9 +8,12 @@
 	.global patch_me_redundant_mov
 	.global patch_me_relative_push
 	.global patch_me_relative_cmp
-        .global patch_me_punning
+	.global patch_me_punning
+	.global patch_me_loopne
+	.global patch_me_loope
+	.global patch_me_loop
 	.global patch_me_too_small
-        .global patch_me_impossible
+	.global patch_me_impossible
 	.global patch_me_out_of_bound
 	.type patch_me, %function
 	.type fake_printf, %function
@@ -19,7 +22,7 @@ fake_printf:
 	.align 64
 patch_me:
 	endbr64
-        mov $0x0, %rdi
+	mov $0x0, %rdi
 	push   %rbp
 	mov    %rsp, %rbp
 	.skip 0x2f, 0x90
@@ -74,9 +77,43 @@ patch_me_relative_cmp:
 	.skip 8, 0x00
 continue6:
 patch_me_punning:
-        xor %rax, %rax
-        jmp continue7
+	xor %rax, %rax
+	jmp continue7
+	int3
 continue7:
+	mov $0x10, %rax
+	mov $0x10, %rcx
+loopne_again:
+	test %rax, %rax
+patch_me_loopne:
+	lea -0x1(%rax), %rax
+	loopne loopne_again
+	test %rax, %rax
+	jz continue8
+	int3
+continue8:
+	xor %rsi, %rsi
+	mov $0x10, %rax
+	mov $0x10, %rcx
+loope_again:
+	lea -0x1(%rax), %rax
+patch_me_loope:
+	test %rsi, %rsi
+	loope loope_again
+	test %rax, %rax
+	jz continue9
+	int3
+continue9:
+	mov $0x10, %rax
+	mov $0x10, %rcx
+loop_again:
+patch_me_loop:
+	lea -0x1(%rax), %rax
+	loop loop_again
+	test %rax, %rax
+	jz continue10
+	int3
+continue10:
 	mov %rbp, %rsp
 	pop %rbp
 patch_me_too_small:

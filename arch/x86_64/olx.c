@@ -27,6 +27,54 @@ static void push_abs_jump(bv_t **pdisps, bv_t **pilist, bv_t **pdlist, uptr to)
 	*pdisps = push_bytevector(*pdisps, &resolve, sizeof(resolve));
 }
 
+static void push_loop(bv_t **pdisps, bv_t **pilist, bv_t **pdlist, u8 opcode, uptr target, uptr k)
+{
+	u8 popf = 0x9d;
+	u8 dec_rcx[] = { 0x48, 0x8d, 0x49, 0xff }; /* lea -0x1(%rcx), %rcx */
+	u8 je[] = { 0x74, 0x6 };		   /* je 0x6 */
+	u8 jne[] = { 0x75, 0x6 };                  /* jne 0x6 */
+
+	u8 simulate_loop[] = {
+
+		/* pushf */
+		0x9c,
+
+		/* test %rcx, %rcx */
+		0x48, 0x85, 0xc9,
+
+		/* jz 0x7 */
+		0x74, 0x7,
+
+		popf,
+	};
+
+	*pilist = push_bytevector(*pilist, &dec_rcx, sizeof(dec_rcx));
+
+	switch (opcode) {
+	case 0xe0:		/* loopne */
+		*pilist = push_bytevector(*pilist, &jne, sizeof(jne));
+		break;
+	case 0xe1:		/* loope */
+		*pilist = push_bytevector(*pilist, &je, sizeof(je));
+		break;
+	default:
+		goto skip_k;
+
+	}
+
+	push_abs_jump(pdisps, pilist, pdlist, k);
+
+skip_k:
+
+	*pilist = push_bytevector(*pilist, &simulate_loop, sizeof(simulate_loop));
+
+	/* Take the loop. */
+	push_abs_jump(pdisps, pilist, pdlist, target);
+
+	/* Restore flags in every cases. */
+	*pilist = push_bytevector(*pilist, &popf, 1);
+}
+
 static void push_cond_jump(bv_t **pilist, u8 *opcode, u32 rel)
 {
 	for (size_t i=0; 0 != opcode[i]; ++i) {
@@ -257,6 +305,11 @@ static void phase1(bool redzone_skipped,
 				case 0xe9:
 				case 0xeb:
 					goto non_conditional;
+				case 0xe0:
+				case 0xe1:
+				case 0xe2:
+					push_loop(&disps, &ilist, &dlist, x86->opcode[0], target, k);
+					continue;
 				}
 
 				alternative = insns[i].address + insns[i].size;

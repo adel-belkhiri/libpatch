@@ -46,7 +46,8 @@
                    #:optional (trigger trigger-probe)
                    #:key
                    fentry?
-                   (post-handler %null-pointer))
+                   (post-handler %null-pointer)
+                   (expected-hit (length targets)))
   (parameterize ((capture-probe 0))
     (let ((handler
            (procedure->pointer
@@ -72,15 +73,17 @@
                      (shuffle targets))
            (commit)
            (and (= 0 before-probe)
-                (= (length targets)
+                (= expected-hit
                    after-probe))))))))
 
 (define* (patch! #:key
                  fentry?
                  (target default-target)
-                 (trigger trigger-probe))
+                 (trigger trigger-probe)
+                 (expected-hit 1))
   (patches! (list target) trigger
-            #:fentry? fentry?))
+            #:fentry? fentry?
+            #:expected-hit expected-hit))
 
 (define valid-targets
   (case arch
@@ -111,6 +114,18 @@
               (test-assert (string-append "Patch " target)
                 (patch! #:target (libtest-addr target))))
             valid-targets)
+
+  (test-assert "Loop not equal"
+    (patch! #:target (libtest-addr "patch_me_loopne")
+            #:expected-hit #x10))
+
+  (test-assert "Loop equal"
+    (patch! #:target (libtest-addr "patch_me_loope")
+            #:expected-hit #x10))
+
+  (test-assert "Loop"
+    (patch! #:target (libtest-addr "patch_me_loop")
+            #:expected-hit #x10))
 
   (test-assert "patch-leaf"
     (letrec ((cnt 0)

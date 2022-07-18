@@ -518,7 +518,7 @@ static patch_err try_alias(struct patch_struct *patch)
 	patch_err err;
 	struct jmp_pattern pattern;
 	size_t k;
-	size_t max_i;
+	size_t i, max_i;
 
 	err   = PATCH_EFAIL;
 	k     = 0;
@@ -532,7 +532,7 @@ static patch_err try_alias(struct patch_struct *patch)
 
 	/* Fix for next instructions. */
 	assert(k < ARCH_JMP_PATTERN_BYTE_CNT);
-	for (size_t i=1; i<max_i; ++i) {
+	for (i=1; i<max_i; ++i) {
 
 		cs_insn *insn = patch_insn(patch, i);
 
@@ -556,7 +556,7 @@ good_pattern:
 
 	if (PATCH_OK == err) {
 		patch->arch.algo        = ARCH_ALGO_ALIAS;
-		patch->region_insns_cnt = 1;
+		patch->region_insns_cnt = i;
 	}
 
 bad_pattern:

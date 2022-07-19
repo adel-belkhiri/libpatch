@@ -476,6 +476,43 @@ static void make_patch_olx(struct patch_struct *patch)
 		 &patch->olx_entry);
 }
 
+static bool is_insn_branch(const cs_insn *insn)
+{
+	cs_detail *detail;
+
+	detail = insn->detail;
+
+	assert(detail);
+
+	for (size_t gi=0; gi<detail->groups_count; ++gi) {
+
+		switch (detail->groups[gi]) {
+		case CS_GRP_JUMP:
+		case CS_GRP_CALL:
+		case CS_GRP_RET:
+		case CS_GRP_BRANCH_RELATIVE:
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static bool is_insn_bb_entry(const struct patch_struct *patch, size_t i)
+{
+	size_t *bb_entry;
+
+	i += patch->tp.func_off;
+
+	buf_for_each(bb_entry, patch->tp.dfunc->arch.bb_entries) {
+		if (*bb_entry == i) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
 static patch_err try_fit(struct patch_struct *patch)
 {
 	struct jmp_pattern pattern;
@@ -514,6 +551,7 @@ static patch_err try_alias(struct patch_struct *patch)
 	struct jmp_pattern pattern;
 	size_t k;
 	size_t i, max_i;
+	bool has_branch;
 
 	err   = PATCH_EFAIL;
 	k     = 0;
@@ -525,13 +563,19 @@ static patch_err try_alias(struct patch_struct *patch)
 		pattern.bytes[k++].type = PATTERN_ANY;
 	}
 
+	if (max_i > MAX_REGION_INSN) {
+		max_i = MAX_REGION_INSN;
+	}
+
 	/* Fix for next instructions. */
-	assert(k < ARCH_JMP_PATTERN_BYTE_CNT);
-	for (i=1; i<max_i; ++i) {
+	has_branch = is_insn_branch(patch_insn(patch, 0));
+	for (i=1; i<max_i && !has_branch; ++i) {
 
 		cs_insn *insn = patch_insn(patch, i);
 
 		for (size_t j=0; j<insn->size; ++j) {
+
+			assert(k < ARCH_JMP_PATTERN_BYTE_CNT);
 
 			pattern.bytes[k].type      = PATTERN_FIX;
 			pattern.bytes[k].bytes_cnt = 1;
@@ -542,6 +586,8 @@ static patch_err try_alias(struct patch_struct *patch)
 				goto good_pattern;
 			}
 		}
+
+		has_branch |= is_insn_branch(insn);
 	}
 
 	goto bad_pattern;
@@ -558,43 +604,6 @@ bad_pattern:
 	return err;
 }
 
-static bool is_insn_branch(const cs_insn *insn)
-{
-	cs_detail *detail;
-
-	detail = insn->detail;
-
-	assert(detail);
-
-	for (size_t gi=0; gi<detail->groups_count; ++gi) {
-
-		switch (detail->groups[gi]) {
-		case CS_GRP_JUMP:
-		case CS_GRP_CALL:
-		case CS_GRP_RET:
-		case CS_GRP_BRANCH_RELATIVE:
-			return true;
-		}
-	}
-
-	return false;
-}
-
-static bool is_insn_bb_entry(const struct patch_struct *patch, size_t i)
-{
-	size_t *bb_entry;
-
-	i += patch->tp.func_off;
-
-	buf_for_each(bb_entry, patch->tp.dfunc->arch.bb_entries) {
-		if (*bb_entry == i) {
-			return true;
-		}
-	}
-
-	return false;
-}
-
 static patch_err do_try_punning(struct patch_struct *patch, size_t padding)
 {
 	size_t total_size;
@@ -608,9 +617,13 @@ static patch_err do_try_punning(struct patch_struct *patch, size_t padding)
 	total_size              = patch_insn(patch, 0)->size - padding;
 	max_i                   = patch->tp.dfunc->insns_cnt - patch->tp.func_off;
 
+	if (max_i > MAX_REGION_INSN) {
+		max_i = MAX_REGION_INSN;
+	}
+
 	has_branch = is_insn_branch(patch_insn(patch, 0));
 
-	for (size_t i=1; i<MAX_REGION_INSN && !has_branch && i < max_i; ++i) {
+	for (size_t i=1; i<max_i && !has_branch; ++i) {
 
 		cs_insn *insn = patch_insn(patch, i);
 

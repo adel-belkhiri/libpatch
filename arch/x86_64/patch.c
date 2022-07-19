@@ -139,21 +139,37 @@ static void replace_body(struct patch_struct *patch)
 
 static void replace_body_first(struct patch_struct *patch)
 {
-	uptr origin = patch_origin(patch);
-	uptr head   = patch_head(patch);
-
-	void *next  = cast(void*, origin + CALL_INSN_SIZE);
-	void* tgt   = cast(void*, patch->trampoline);
+	uptr origin;
+	uptr head;
+	void *next;
+	void* tgt;
 	size_t size;
+	s32 jmp_tgt;
 
-	s32 jmp_tgt = tgt - next;
+	origin = patch_origin(patch);
+	head   = patch_head(patch);
+	size   = patch_insn(patch, 0)->size - 1;
+
+	if (patch->arch.nop_pad > 0) {
+		memset(cast(void*, head + 1), 0x90, patch->arch.nop_pad - 1);
+
+		store_jmp(patch, head + patch->arch.nop_pad);
+
+		origin += patch->arch.nop_pad;
+		head   += patch->arch.nop_pad;
+
+		assert(size >= patch->arch.nop_pad);
+		size -= patch->arch.nop_pad;
+	}
+
+	next = cast(void*, origin + CALL_INSN_SIZE);
+	tgt  = cast(void*, patch->trampoline);
+
+	jmp_tgt = tgt - next;
 
 	if (!can_reach(patch, tgt)) {
 		panic("Can't reach patch trampoline");
 	}
-
-	/* Store offset. */
-	size = patch_insn(patch, 0)->size - 1;
 
 	assert(size < sizeof(jmp_tgt));
 	memcpy(cast(void*, head) + 1, &jmp_tgt, size);
@@ -545,7 +561,7 @@ out:
 
 static s8 fix_bytes[] = { 0xcc, 0x6, 0x7, 0xe, 0x16, 0x17, 0x1e, 0x1f, 0x27, 0x2f, 0x37, 0x3f, 0x60, 0x61, 0x62 };
 
-static patch_err try_alias(struct patch_struct *patch)
+static patch_err do_try_alias(struct patch_struct *patch, size_t padding)
 {
 	patch_err err;
 	struct jmp_pattern pattern;
@@ -558,7 +574,8 @@ static patch_err try_alias(struct patch_struct *patch)
 	max_i = patch->tp.dfunc->insns_cnt - patch->tp.func_off;
 
 	/* Any bytes for first instruction. */
-	for (size_t j=0; j<patch_insn(patch, 0)->size - 1U; ++j) {
+	assert(patch_insn(patch, 0)->size >= padding + 1U);
+	for (size_t j=0; j<patch_insn(patch, 0)->size - padding - 1U; ++j) {
 		assert(k < ARCH_JMP_PATTERN_BYTE_CNT);
 		pattern.bytes[k++].type = PATTERN_ANY;
 	}
@@ -567,11 +584,15 @@ static patch_err try_alias(struct patch_struct *patch)
 		max_i = MAX_REGION_INSN;
 	}
 
+	patch->region_insns_cnt = 1;
+
 	/* Fix for next instructions. */
 	has_branch = is_insn_branch(patch_insn(patch, 0));
 	for (i=1; i<max_i && !has_branch; ++i) {
 
 		cs_insn *insn = patch_insn(patch, i);
+
+		++patch->region_insns_cnt;
 
 		for (size_t j=0; j<insn->size; ++j) {
 
@@ -593,11 +614,11 @@ static patch_err try_alias(struct patch_struct *patch)
 	goto bad_pattern;
 
 good_pattern:
-	err = try_acquire_trampoline(patch, &pattern, 0);
+	err = try_acquire_trampoline(patch, &pattern, padding);
 
 	if (PATCH_OK == err) {
-		patch->arch.algo        = ARCH_ALGO_ALIAS;
-		patch->region_insns_cnt = i;
+		patch->arch.algo    = ARCH_ALGO_ALIAS;
+		patch->arch.nop_pad = padding;
 	}
 
 bad_pattern:
@@ -692,6 +713,21 @@ out:
 	return err;
 }
 
+static patch_err try_alias(struct patch_struct *patch)
+{
+	patch_err ret;
+
+	ret = PATCH_EFAIL;
+
+	for (size_t padding=0; padding<patch_insn(patch, 0)->size; ++padding) {
+		ret = do_try_alias(patch, padding);
+		if (PATCH_OK == ret) {
+			break;
+		}
+	}
+
+	return ret;
+}
 static patch_err try_punning(struct patch_struct *patch)
 {
 	patch_err ret;

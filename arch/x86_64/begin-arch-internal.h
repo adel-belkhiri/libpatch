@@ -25,6 +25,7 @@ enum patch_arch_algo {
 
 struct patch_struct_arch {
 	enum patch_arch_algo algo;
+	u8 nop_pad;
 };
 
 struct olx_entry {

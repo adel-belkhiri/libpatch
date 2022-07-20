@@ -21,11 +21,15 @@ enum patch_arch_algo {
 	ARCH_ALGO_FIT = 1,
 	ARCH_ALGO_PUNNING,
 	ARCH_ALGO_ALIAS,
+	ARCH_ALGO_NOP_JMP,
 };
 
 struct patch_struct_arch {
 	enum patch_arch_algo algo;
-	u8 nop_pad;
+	u8                   nop_pad;
+	s8                   nop_off;
+	uptr                 nop_begin;
+	size_t               nop_size;
 };
 
 struct olx_entry {

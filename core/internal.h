@@ -48,6 +48,11 @@
 
 #define MAX_INSN_SIZE 16
 
+struct region {
+	uptr   begin;
+	size_t size;
+};
+
 struct patch_tp {
 	u64             flags;
 	void           *user_data;  /*< User data passed to context.              */

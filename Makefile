@@ -105,7 +105,7 @@ tests/%.o: tests/%.S
 	$(QUIET_GUILD) ./pre-inst-env ./tools/compile-scheme $< $@ | awk '$$0 !~ /wrote.+/'
 
 examples/%: examples/%.c libpatch.so
-	$(QUIET_CC) $(CC) -O0 -g -Wl,-rpath=$(shell pwd) -L. -I include/ -o $@ $< -lpatch
+	$(QUIET_CC) $(CC) -O0 -falign-functions -falign-jumps -falign-labels -falign-loops -g -Wl,-rpath=$(shell pwd) -L. -I include/ -o $@ $< -lpatch
 
 LCOV=lcov --rc lcov_branch_coverage=1
 

@@ -532,12 +532,9 @@ static bool is_insn_bb_entry(const struct patch_struct *patch, size_t i)
 static patch_err try_fit(struct patch_struct *patch)
 {
 	struct jmp_pattern pattern;
-	cs_insn *insn;
 	patch_err err;
 
-	insn = patch_insn(patch, 0);
-
-	if (insn->size < CALL_INSN_SIZE) {
+	if (1 != patch->region_insns_cnt) {
 		err = PATCH_EFAIL;
 		goto out;
 	}
@@ -545,8 +542,6 @@ static patch_err try_fit(struct patch_struct *patch)
 	for (size_t i=0; i<ARCH_JMP_PATTERN_BYTE_CNT; ++i) {
 		pattern.bytes[i].type = PATTERN_ANY;
 	}
-
-	patch->region_insns_cnt = 1;
 
 	patch->arch.algo = ARCH_ALGO_FIT;
 
@@ -566,12 +561,9 @@ static patch_err do_try_alias(struct patch_struct *patch, size_t padding)
 	patch_err err;
 	struct jmp_pattern pattern;
 	size_t k;
-	size_t i, max_i;
-	bool has_branch;
 
-	err   = PATCH_EFAIL;
-	k     = 0;
-	max_i = patch->tp.dfunc->insns_cnt - patch->tp.func_off;
+	err = PATCH_EFAIL;
+	k   = 0;
 
 	/* Any bytes for first instruction. */
 	assert(patch_insn(patch, 0)->size >= padding + 1U);
@@ -580,19 +572,9 @@ static patch_err do_try_alias(struct patch_struct *patch, size_t padding)
 		pattern.bytes[k++].type = PATTERN_ANY;
 	}
 
-	if (max_i > MAX_REGION_INSN) {
-		max_i = MAX_REGION_INSN;
-	}
-
-	patch->region_insns_cnt = 1;
-
-	/* Fix for next instructions. */
-	has_branch = is_insn_branch(patch_insn(patch, 0));
-	for (i=1; i<max_i && !has_branch; ++i) {
+	for (size_t i=1; i<patch->region_insns_cnt; ++i) {
 
 		cs_insn *insn = patch_insn(patch, i);
-
-		++patch->region_insns_cnt;
 
 		for (size_t j=0; j<insn->size; ++j) {
 
@@ -607,8 +589,6 @@ static patch_err do_try_alias(struct patch_struct *patch, size_t padding)
 				goto good_pattern;
 			}
 		}
-
-		has_branch |= is_insn_branch(insn);
 	}
 
 	goto bad_pattern;
@@ -627,43 +607,14 @@ bad_pattern:
 
 static patch_err do_try_punning(struct patch_struct *patch, size_t padding)
 {
-	size_t total_size;
 	struct jmp_pattern pattern;
 	patch_err err;
-	bool has_branch;
-	size_t max_i;
+	size_t k;
 
-	err                     = PATCH_EFAIL;
-	patch->region_insns_cnt = 1;
-	total_size              = patch_insn(patch, 0)->size - padding;
-	max_i                   = patch->tp.dfunc->insns_cnt - patch->tp.func_off;
-
-	if (max_i > MAX_REGION_INSN) {
-		max_i = MAX_REGION_INSN;
-	}
-
-	has_branch = is_insn_branch(patch_insn(patch, 0));
-
-	for (size_t i=1; i<max_i && !has_branch; ++i) {
-
-		cs_insn *insn = patch_insn(patch, i);
-
-		total_size += insn->size;
-
-		patch->region_insns_cnt += 1;
-
-		if (total_size >= CALL_INSN_SIZE) {
-			goto okay;
-		}
-
-		has_branch |= is_insn_branch(insn);
-	}
-
-	goto out;
-okay:
+	err = PATCH_EFAIL;
 
 	/* Creating pattern. */
-	size_t k=0;
+	k = 0;
 
 	/* First instruction is any. */
 	for (size_t j=0; j<patch_insn(patch, 0)->size - padding - 1U; ++j) {
@@ -709,7 +660,7 @@ okay:
 		patch->arch.algo    = ARCH_ALGO_PUNNING;
 		patch->arch.nop_pad = padding;
 	}
-out:
+
 	return err;
 }
 
@@ -795,6 +746,41 @@ static patch_err check_head(const struct patch_struct *patch)
 		PATCH_OK;
 }
 
+static patch_err compute_patch_window(struct patch_struct *patch)
+{
+	size_t i, max_i, total_size;
+	bool has_branch;
+	patch_err ret;
+
+	max_i = patch->tp.dfunc->insns_cnt - patch->tp.func_off;
+
+	if (max_i > MAX_REGION_INSN) {
+		max_i = MAX_REGION_INSN;
+	}
+
+	patch->region_insns_cnt = 0;
+
+	total_size = 0;
+	has_branch = false;
+
+	for (i=0; i<max_i && !has_branch && total_size < CALL_INSN_SIZE; ++i) {
+		total_size += patch_insn(patch, i)->size;
+		has_branch |= is_insn_branch(patch_insn(patch, i));
+	}
+
+	patch->region_insns_cnt = i;
+
+	assert(patch_size(patch) == total_size);
+
+	if (total_size < 2) {
+		ret = PATCH_EFAIL;
+	} else {
+		ret = PATCH_OK;
+	}
+
+	return ret;
+}
+
 patch_err make_patch_arch(struct patch_struct *patch)
 {
 	patch_err ret;
@@ -805,6 +791,14 @@ patch_err make_patch_arch(struct patch_struct *patch)
 		err_push("Illegal instruction in patch: [%s %s]",
 			 patch_insn(patch, 0)->mnemonic,
 			 patch_insn(patch, 0)->op_str);
+		goto out;
+	}
+
+	ret = compute_patch_window(patch);
+
+	if (PATCH_OK != ret) {
+		err_push("Impossible to install patch at %p",
+			 cast(void*, patch_origin(patch)));
 		goto out;
 	}
 

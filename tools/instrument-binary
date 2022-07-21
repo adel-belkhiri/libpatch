@@ -9,7 +9,7 @@
   (unless (getenv name)
     (setenv name form)))
 
-(define* (run-command cmd #:key debug?)
+(define* (run-command cmd #:key debug? perf?)
 
   (maybe-setenv "GWL_INPUT" "symbols.txt")
   (maybe-setenv "GWL_DEBUG_PATH"
@@ -19,20 +19,29 @@
   (maybe-setenv "GWL_RESULTS" "results.txt")
   (maybe-setenv "GWL_ERROR" "error.txt")
 
-  (if debug?
-      (begin
-        (system*
-         "gdb"
-         "--eval-command" "handle SIGPWR noprint pass"
-         "--eval-command" "handle SIGXCPU noprint pass"
-         "--eval-command" "handle SIGILL noprint pass"
-         "--eval-command" "set exec-wrapper env 'LD_PRELOAD=./tools/libinstrumenter.so'"
-         cmd))
-      (begin
-        (setenv "LD_PRELOAD" "./tools/libinstrumenter.so")
-        (execlp cmd cmd))))
+  (cond
+   (debug?
+    (system*
+     "gdb"
+     "--eval-command" "handle SIGPWR noprint pass"
+     "--eval-command" "handle SIGXCPU noprint pass"
+     "--eval-command" "handle SIGILL noprint pass"
+     "--eval-command" "set exec-wrapper env 'LD_PRELOAD=./tools/libinstrumenter.so'"
+     cmd))
+   (perf?
+    (system*
+     "perf"
+     "record"
+     "--"
+     "env"
+     "LD_PRELOAD=./tools/libinstrumenter.so"
+     cmd))
+   (else
+    (setenv "LD_PRELOAD" "./tools/libinstrumenter.so")
+    (execlp cmd cmd))))
 
 (define (main args)
   (match (cdr args)
     ((cmd) (run-command cmd))
-    (("debug!" cmd) (run-command cmd #:debug? #t))))
+    (("debug!" cmd) (run-command cmd #:debug? #t))
+    (("perf!" cmd) (run-command cmd #:perf? #t))))

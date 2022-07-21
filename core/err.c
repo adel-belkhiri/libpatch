@@ -139,11 +139,9 @@ const char *flush_err(const char *errstr)
 	cur += 2;
 
 	/* Second pass. */
-	while (1 < buf_cnt(nodes)) {
+	while (NULL != (it = buf_pop(nodes))) {
 
 		const char *str;
-
-		it = buf_pop(nodes);
 
 		if (it->immediate) {
 			str = it->str;
@@ -159,11 +157,11 @@ const char *flush_err(const char *errstr)
 		cur += sizeof(prefix) - 1;
 	}
 
-	if (1 == buf_cnt(nodes)) {
+	it = buf_pop(nodes);
+
+	if (it) {
 
 		const char *str;
-
-		it = buf_pop(nodes);
 
 		if (it->immediate) {
 			str = it->str;

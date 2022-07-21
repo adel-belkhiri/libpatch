@@ -65,7 +65,7 @@ else ifeq ($(CC), clang)
 CFLAGS += -Wno-unknown-warning-option -Wno-cast-align
 endif
 
-all: libpatch.so $(GOBJECTS) $(DOCUMENTATION)
+all: libpatch.so tools/libinstrumenter.so $(GOBJECTS) $(DOCUMENTATION)
 
 check: all tests/libtest.so $(EXAMPLES)
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
@@ -80,6 +80,9 @@ check-everything: check-fuzz check-stress
 
 print-%:
 	@echo $* = $($*)
+
+tools/libinstrumenter.so: tools/instrumenter.c libpatch.so
+	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^
 
 libpatch.so: $(OBJECTS)
 	$(QUIET_LINK) $(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -shared -o $@ $^ $(LIBS)

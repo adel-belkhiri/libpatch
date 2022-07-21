@@ -1,0 +1,38 @@
+#!/usr/bin/env -S guile --no-auto-compile -e main -s
+-*-Scheme-*-
+!#
+
+(use-modules
+ (ice-9 match))
+
+(define-syntax-rule (maybe-setenv name form)
+  (unless (getenv name)
+    (setenv name form)))
+
+(define* (run-command cmd #:key debug?)
+
+  (maybe-setenv "GWL_INPUT" "symbols.txt")
+  (maybe-setenv "GWL_DEBUG_PATH"
+                (string-append (getenv "GUIX_ENVIRONMENT")
+                               "/lib/debug"))
+  (maybe-setenv "GWL_SYMBOL_OF" cmd)
+  (maybe-setenv "GWL_RESULTS" "results.txt")
+  (maybe-setenv "GWL_ERROR" "error.txt")
+
+  (if debug?
+      (begin
+        (system*
+         "gdb"
+         "--eval-command" "handle SIGPWR noprint pass"
+         "--eval-command" "handle SIGXCPU noprint pass"
+         "--eval-command" "handle SIGILL noprint pass"
+         "--eval-command" "set exec-wrapper env 'LD_PRELOAD=./tools/libinstrumenter.so'"
+         cmd))
+      (begin
+        (setenv "LD_PRELOAD" "./tools/libinstrumenter.so")
+        (execlp cmd cmd))))
+
+(define (main args)
+  (match (cdr args)
+    ((cmd) (run-command cmd))
+    (("debug!" cmd) (run-command cmd #:debug? #t))))

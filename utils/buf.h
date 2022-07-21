@@ -209,13 +209,16 @@ static inline size_t buf_cnt(struct buf *container)
 }
 #define buf_cnt(buf) buf_cnt(buf_container(buf))
 
-#define buf_for_each_primitive(it, pos, buf)			\
-	for (size_t it=0; it++<buf_cnt(buf); pos=&buf[it])
+#define buf_for_each_primitive(IT_ID, CNT_ID, pos, buf)			\
+	for (size_t IT_ID=0, CNT_ID=buf_cnt(buf); IT_ID++<CNT_ID; pos=&buf[IT_ID])
 
 #define buf_for_each(pos, buf)						\
-	_Static_assert(typecheck(typeof(buf), typeof(pos)), "buf typecheck"); \
-	pos=&buf[0];							\
-	buf_for_each_primitive(MAKE_ID(buf_for_each), pos, buf)
+	_Static_assert(typecheck(typeof(buf), typeof(pos)),		\
+		       "buf typecheck");				\
+	pos=buf;							\
+	buf_for_each_primitive(MAKE_ID(buf_for_each_it),		\
+			       MAKE_ID(buf_for_each_cnt),		\
+			       pos, buf)
 
 
 #define buf_for_each_reverse_primitive(it, pos, buf)		\

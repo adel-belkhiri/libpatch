@@ -371,29 +371,55 @@ out:
 	return err;
 }
 
+static struct region *find_module_hole(struct mod_sym_table *mod, uptr target)
+{
+	size_t lo, hi;
+
+	lo = 0;
+	hi = buf_cnt(mod->holes);
+
+	while (lo < hi) {
+
+		size_t i;
+		struct region *hole;
+
+		i    = (lo + hi) / 2;
+		hole = &mod->holes[i];
+
+		if (target < hole->begin) {
+			hi = i;
+		} else if (target > hole->begin) {
+			if (target < hole->begin + hole->size) {
+				return hole;
+			}
+			lo = i + 1;
+		} else {
+			return hole;
+		}
+	}
+
+	return NULL;
+}
+
 static patch_err dwarf_acquire_module_hole(struct mod_sym_table *mod,
 					   uptr target, size_t require_size,
 					   uptr *begin, size_t *size)
 {
-	struct region *it;
+	struct region *hole;
+	patch_err ret;
 
-	buf_for_each(it, mod->holes) {
+	ret  = PATCH_ETRAMP;
+	hole = find_module_hole(mod, target);
 
-		if (0 == it->size) {
-			continue;
-		}
-
-		if ((it->begin <= target) &&
-		    (target < it->begin + it->size) &&
-		    (it->size - (target - it->begin) >= require_size)) {
-			*begin   = it->begin;
-			*size    = it->size;
-			it->size = 0;
-			return PATCH_OK;
-		}
+	if (hole &&
+	    hole->size >= require_size) {
+		*begin     = hole->begin;
+		*size      = hole->size;
+		hole->size = 0;
+		ret        = PATCH_OK;
 	}
 
-	return PATCH_EDWARF;
+	return ret;
 }
 
 patch_err dwarf_acquire_hole(uptr target, size_t require_size,
@@ -423,13 +449,13 @@ out:
 static patch_err dwarf_release_module_hole(struct mod_sym_table *mod,
 					   uptr begin, size_t size)
 {
-	struct region *it;
+	struct region *hole;
 
-	buf_for_each(it, mod->holes) {
-		if (it->begin == begin) {
-			it->size = size;
-			return PATCH_OK;
-		}
+	hole = find_module_hole(mod, begin);
+
+	if (hole) {
+		hole->size = size;
+		return PATCH_OK;
 	}
 
 	err_push("Can't find matching hole [%p-%p] in module %s",
@@ -437,7 +463,7 @@ static patch_err dwarf_release_module_hole(struct mod_sym_table *mod,
 		 cast(void*, begin + size),
 		 mod->name);
 
-	return PATCH_EDWARF;
+	return PATCH_EFAIL;
 }
 
 patch_err dwarf_release_hole(uptr begin, size_t size)

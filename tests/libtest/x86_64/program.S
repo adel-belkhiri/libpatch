@@ -12,8 +12,7 @@
 	.global patch_me_loopne
 	.global patch_me_loope
 	.global patch_me_loop
-        .global patch_me_jrcxz
-	.global patch_me_too_small
+	.global patch_me_jrcxz
 	.global patch_me_impossible
 	.global patch_me_out_of_bound
 	.type patch_me, %function
@@ -118,11 +117,11 @@ continue10:
 	mov $0x10, %rax
 	mov $0x10, %rcx
 jrcxz_again:
-        lea -0x1(%rcx), %rcx
+	lea -0x1(%rcx), %rcx
 patch_me_jrcxz:
 	lea -0x1(%rax), %rax
 	jrcxz jrcxz_skip
-        jmp jrcxz_again
+	jmp jrcxz_again
 jrcxz_skip:
 	test %rax, %rax
 	jz continue11
@@ -130,11 +129,14 @@ jrcxz_skip:
 continue11:
 	mov %rbp, %rsp
 	pop %rbp
-patch_me_too_small:
 patch_me_impossible:
 	ret
 patch_me_out_of_bound:
 	.size patch_me, .-patch_me
+
+	.global patch_me_helpers
+	.type patch_me_helpers, %function
+patch_me_helpers:
 	.skip 255
 next:
 	jmp continue
@@ -144,6 +146,7 @@ next2:
 	int3
 error:
 	int3
+	.size patch_me_helpers, .-patch_me_helpers
 
 	.global patch_me_leaf
 	.global patch_me_leaf_jump

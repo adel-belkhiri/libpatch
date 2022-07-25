@@ -616,10 +616,35 @@ static patch_err try_nop_jmp(struct patch_struct *patch)
 
 	err = PATCH_EFAIL;
 
-	if (patch_insn(patch, 0)->size < 2) {
-		goto out;
+	if (patch_insn(patch, 0)->size >= 2) {
+		goto fit;
 	}
 
+	/*
+	 * We're instrumenting the last instruction of the function, probably a
+	 * ret since it's less than 2 bytes.
+	 */
+	if (1 == (patch->tp.dfunc->insns_cnt - patch->tp.func_off)) {
+		goto last_insn;
+	}
+
+	/* TODO: Punning with next instruction head. */
+	goto out;
+
+last_insn:
+	base   = patch_origin(patch) + 2;
+	off    = 0;
+	target = base + off;
+
+	err = dwarf_acquire_hole(target, CALL_INSN_SIZE, &nop_begin, &nop_size);
+
+	if (PATCH_OK == err) {
+		goto found_hole;
+	}
+
+	goto out;
+
+fit:
 	base = patch_origin(patch) + 2;
 
 	for (off=-128; off<128; ++off) {
@@ -827,9 +852,7 @@ static patch_err do_make_patch_arch(struct patch_struct *patch)
 	ret  = PATCH_EFAIL;
 	size = patch_size(patch);
 
-	if (size < 2) {
-		goto out;
-	} else if (size < CALL_INSN_SIZE) {
+	if (size < CALL_INSN_SIZE) {
 		ret = try_nop_jmp(patch);
 		goto out;
 	}
@@ -905,12 +928,6 @@ patch_err make_patch_arch(struct patch_struct *patch)
 	}
 
 	compute_patch_window(patch, 0);
-
-	if (patch_size(patch) < 2) {
-		err_push("Impossible to install patch at %p",
-			 cast(void*, patch_origin(patch)));
-		goto out;
-	}
 
 	ret = do_make_patch_arch(patch);
 

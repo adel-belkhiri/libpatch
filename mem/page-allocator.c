@@ -10,18 +10,6 @@
 #include "core/const.h"
 #include "mem/page-allocator.h"
 
-static void *vmap(size_t size, int prot, int flags)
-{
-	return mmap(NULL, size, prot, flags | MAP_ANONYMOUS, -1, 0);
-}
-
-static void *vmap_fixed(void *at, size_t size, int prot, int flags)
-{
-	return mmap(at, size, prot,
-		    flags | MAP_FIXED_NOREPLACE | MAP_ANONYMOUS,
-		    -1 ,0);
-}
-
 static void *fmap(size_t size, int prot, int flags, int fd)
 {
 	return mmap(NULL, size, prot, flags, fd, 0);
@@ -30,6 +18,42 @@ static void *fmap(size_t size, int prot, int flags, int fd)
 static void *fmap_fixed(void *at, size_t size, int prot, int flags, int fd)
 {
 	return mmap(at, size, prot, flags | MAP_FIXED_NOREPLACE, fd, 0);
+}
+
+static void *vmap(size_t size, int prot, int flags)
+{
+	int fd;
+	void *ret;
+
+	fd = memfd_create("libpatch", 0);
+
+	if (fd < 0) {
+		ret = MAP_FAILED;
+	} else {
+		ftruncate(fd, size);
+		ret = fmap(size, prot, flags, fd);
+		close(fd);
+	}
+
+	return ret;
+}
+
+static void *vmap_fixed(void *at, size_t size, int prot, int flags)
+{
+	int fd;
+	void *ret;
+
+	fd = memfd_create("libpatch", 0);
+
+	if (fd < 0) {
+		ret = MAP_FAILED;
+	} else {
+		ftruncate(fd, size);
+		ret = fmap_fixed(at, size, prot, flags, fd);
+		close(fd);
+	}
+
+	return ret;
 }
 
 static void *fmap_hijack(void *at, size_t size, int prot, int flags, int fd)

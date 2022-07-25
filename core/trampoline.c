@@ -197,11 +197,84 @@ static void drop_pool(struct pool *pool)
 	xfree(pool);
 }
 
+static void add_stack_pool(void)
+{
+	FILE *fmaps;
+	size_t n;
+	char *line;
+	void *end;
+	void *pool_write, *pool_exec;
+
+	fmaps = fopen("/proc/self/maps", "r");
+
+	if (!fmaps) {
+		return;
+	}
+
+	end  = NULL;
+	line = NULL;
+	n    = 0;
+
+	while (getline(&line, &n, fmaps) > 0) {
+
+		void *tmp_end;
+		char *path;
+		int rd;
+
+		path = NULL;
+
+	        rd = sscanf(line, "%*p-%p %*c%*c%*c%*c %*x %*x:%*x %*u %ms\n",
+			    &tmp_end, &path);
+
+		if ((rd == 2) && streq(path, "[stack]")) {
+
+			uint flags;
+			u64 pool_size;
+
+			if (!end) {
+				goto no_end;
+			}
+
+			pool_size = MAX_POOL_SIZE;
+			flags     = ALLOC_PAGE_FIXED;
+
+			if (enable_wxe) {
+				flags |= ALLOC_PAGE_WXORX;
+			}
+
+			pool_write = alloc_page(flags,
+						pool_size / system_page_size,
+						cast(uptr, end),
+						&pool_exec);
+
+			if (MAP_FAILED != pool_write) {
+				add_pool("stack", pool_size, pool_write, pool_exec, true);
+			}
+		no_end:
+			xfree(path);
+			break;
+		}
+
+		if (path) {
+			xfree(path);
+		}
+
+		end = tmp_end;
+	}
+
+	if (line) {
+		xfree(line);
+	}
+
+	fclose(fmaps);
+}
+
 patch_err init_trampoline(void)
 {
 	add_after_null_pool();
 	add_heap_pool();
 	add_lib_pool();
+	add_stack_pool();
 
 	return PATCH_OK;
 }

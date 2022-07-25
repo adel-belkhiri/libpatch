@@ -181,6 +181,13 @@ static void replace_body_nop_jmp(struct patch_struct *patch)
 {
 	store_byte(patch_head(patch) + 1,
 		   patch->arch.nop_off);
+
+	/* FIXME CRITICAL: Need to lock and membarrier before. */
+	if (patch->region_insns_cnt > 1) {
+		memset(cast(void*, patch_head(patch) + 2),
+		       0xcc,
+		       patch_insn(patch, 1)->size - 1);
+	}
 }
 
 static void restore_body(struct patch_struct *patch)
@@ -221,8 +228,14 @@ static void restore_body_first(struct patch_struct *patch)
 
 static void restore_body_nop_jmp(struct patch_struct *patch)
 {
-	store_byte(patch_head(patch) + 1,
-		   patch_insn(patch, 0)->bytes[1]);
+	if (1 == patch->region_insns_cnt) {
+		store_byte(patch_head(patch) + 1,
+			   patch_insn(patch, 0)->bytes[1]);
+	} else {
+		memcpy(cast(void*, patch_head(patch) + 1),
+		       patch_insn(patch, 1)->bytes,
+		       patch_insn(patch, 1)->size);
+	}
 }
 
 #define ensure_membarrier(CMD)				\
@@ -411,11 +424,11 @@ static void fill_trampoline(struct patch_struct *patch)
 
 	if (ARCH_ALGO_NOP_JMP == patch->arch.algo) {
 		info.tag = patch_origin(patch) + 2 + patch->arch.nop_off;
+		info.post_probe_pc_offset = (patch_origin(patch) + patch_size(patch)) - info.tag;
 	} else {
 		info.tag = patch_origin(patch) + patch->arch.nop_pad;
+		info.post_probe_pc_offset = patch_size(patch);
 	}
-
-	info.post_probe_pc_offset = patch_size(patch);
 
 	info.user_data = patch->tp.user_data;
 
@@ -611,28 +624,49 @@ static patch_err try_nop_jmp(struct patch_struct *patch)
 	uptr target;
 	s16 off;
 	s32 big_off;
+	size_t region_insns_cnt;
 	struct jmp_pattern pattern;
 	struct wxe_addr tgt_addr;
+	size_t left;
 
 	err = PATCH_EFAIL;
+	region_insns_cnt = 1;
+	base = patch_origin(patch) + 2;
 
 	if (patch_insn(patch, 0)->size >= 2) {
 		goto fit;
 	}
 
+	left = (patch->tp.dfunc->insns_cnt - patch->tp.func_off) - 1;
+
 	/*
 	 * We're instrumenting the last instruction of the function, probably a
 	 * ret since it's less than 2 bytes.
 	 */
-	if (1 == (patch->tp.dfunc->insns_cnt - patch->tp.func_off)) {
+	if (0 == left) {
 		goto last_insn;
 	}
 
-	/* TODO: Punning with next instruction head. */
+	region_insns_cnt = 2;
+
+	if (patch->tp.dfunc->arch.has_indirect_jump ||
+	    is_insn_bb_entry(patch, 1)) {
+		for (size_t i=0; i<array_size(fix_bytes); ++i) {
+			off    = fix_bytes[i];
+			target = base + off;
+			err    = dwarf_acquire_hole(target, CALL_INSN_SIZE, &nop_begin, &nop_size);
+			if (PATCH_OK == err) {
+				goto found_hole;
+			}
+		}
+	}  else {
+		goto fit;
+	}
+
 	goto out;
 
 last_insn:
-	base   = patch_origin(patch) + 2;
+
 	off    = 0;
 	target = base + off;
 
@@ -643,10 +677,7 @@ last_insn:
 	}
 
 	goto out;
-
 fit:
-	base = patch_origin(patch) + 2;
-
 	for (off=-128; off<128; ++off) {
 		target = base + off;
 		err    = dwarf_acquire_hole(target, CALL_INSN_SIZE, &nop_begin, &nop_size);
@@ -694,7 +725,7 @@ found_hole:
 	patch->arch.nop_off   = off;
 	patch->arch.nop_begin = nop_begin;
 	patch->arch.nop_size  = nop_size;
-	patch->region_insns_cnt = 1;
+	patch->region_insns_cnt = region_insns_cnt;
 out:
 	return err;
 }

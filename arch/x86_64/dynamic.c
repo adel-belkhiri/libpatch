@@ -99,7 +99,7 @@ static uptr do_dynamic_tp_entry(struct trampoline_info *tinfo, struct patch_prob
 	struct olx_tls_buffers *local_olx;
 	struct post_handler_info info;
 	uptr expected_tag;
-	u64 post_probe_pc_offset;
+	s64 post_probe_pc_offset;
 	void *write_buf;
 	uptr olx_addr;
 	u64 olx_size;
@@ -129,7 +129,7 @@ abort:
 		"movq %[i_post_probe], %[o_post_probe]\n\t"
 		"movq %[i_user_data], %[o_user_data]\n\t"
 		"movq %[i_olx_addr], %[io_olx_addr]\n\t"
-		"movzw %[i_pp_off], %[o_pp_off]\n\t"
+		"movswq %[i_pp_off], %[o_pp_off]\n\t"
 		"movzw %[i_olx_size], %[io_olx_size]\n\t"
 
 		/* Copy OLX. */

@@ -133,7 +133,7 @@ static inline uptr patch_end(const struct patch_struct *patch)
  * NOTE!  Do not re-order members of this struct!
  */
 struct trampoline_info {
-	u16           post_probe_pc_offset;
+	s16           post_probe_pc_offset;
 	u16           olx_size;
 	uptr          tag;
 	patch_probe   probe;

@@ -411,12 +411,18 @@ static patch_err dwarf_acquire_module_hole(struct mod_sym_table *mod,
 	ret  = PATCH_ETRAMP;
 	hole = find_module_hole(mod, target);
 
-	if (hole &&
-	    hole->size >= require_size) {
-		*begin     = hole->begin;
-		*size      = hole->size;
-		hole->size = 0;
-		ret        = PATCH_OK;
+	if (hole) {
+
+		size_t real_size;
+
+		real_size = hole->size - (target - hole->begin);
+
+		if (real_size >= require_size) {
+			*begin     = hole->begin;
+			*size      = hole->size;
+			hole->size = 0;
+			ret        = PATCH_OK;
+		}
 	}
 
 	return ret;

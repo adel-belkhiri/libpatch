@@ -49,16 +49,9 @@ static void install_probe(void)
 	 */
 	ensure_patch(patch_init, NULL, 0);
 
-	do {
-		ensure_patch(patch_queue, 0, &op);
-
-		++op.addr.insn_offset;
-
-		patch_commit(&results, &results_count);
-
-		ensure_patch(patch_drop_results, results);
-
-	} while (results_count > 0);
+	ensure_patch(patch_queue, PATCH_FENTRY, &op);
+	ensure_patch(patch_commit, &results, &results_count);
+	ensure_patch(patch_drop_results, results);
 }
 
 static void probe(struct patch_probe_context *ctx)

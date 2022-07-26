@@ -18,7 +18,7 @@
 
 static CDS_LIST_HEAD(patches_list);
 
-static struct patch_struct *make_patch(const struct patch_tp *tp)
+static patch_err make_patch(const struct patch_tp *tp, struct patch_struct **ppatch)
 {
 	struct patch_struct *patch;
 	patch_err err;
@@ -31,13 +31,14 @@ static struct patch_struct *make_patch(const struct patch_tp *tp)
 
 	if (PATCH_OK != err) {
 		xfree(patch);
-		patch = NULL;
+		*ppatch = NULL;
 	} else {
 		CDS_INIT_LIST_HEAD(&patch->node);
 		cds_list_add(&patch->node, &patches_list);
+		*ppatch = patch;
 	}
 
-	return patch;
+	return err;
 }
 
 static void drop_patch(struct patch_struct *patch)
@@ -180,10 +181,9 @@ static patch_err add_patch(struct patch_tp *tp,
 
 	INIT_ERR(ret, "add_patch");
 
-	patch = make_patch(tp);
+	ret  = make_patch(tp, &patch);
 
-	if (!patch) {
-		ret = PATCH_EFAIL;
+	if (PATCH_OK != ret) {
 		goto no_patch;
 	}
 

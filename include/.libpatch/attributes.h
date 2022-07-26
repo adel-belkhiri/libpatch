@@ -158,6 +158,12 @@
 #  define __used
 #endif
 
+#if __has_attribute(__unused__)
+#  define __unused __attribute__((__unused__))
+#else
+#  define __unused
+#endif
+
 #if __has_attribute(__packed__)
 #  define __packed __attribute__((__packed__))
 #else

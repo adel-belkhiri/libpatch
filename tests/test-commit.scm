@@ -101,9 +101,6 @@
 (unless (eq? arch 'x86_64) (test-skip "x86_64"))
 (test-group "x86_64"
 
-  (test-assert "Try to patch too small instruction"
-    (not (patch! #:target (libtest-addr "patch_me_too_small"))))
-
   (test-assert "Patch fit"
     (patch!))
 

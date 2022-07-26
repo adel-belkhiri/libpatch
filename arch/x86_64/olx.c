@@ -238,8 +238,8 @@ static void phase1(bool redzone_skipped,
 		cs_detail *detail;
 		bool is_relative_branch;
 		bool is_call;
-		bool is_jump;
-		bool is_ret;
+		bool is_jump __unused;
+		bool is_ret __unused;
 
 		/* This should not be a problem if correctly initialized. */
 		assert(insns[i].detail);
@@ -275,11 +275,6 @@ static void phase1(bool redzone_skipped,
 			default:
 				break;
 			}
-		}
-
-		/* Must be the last instruction. */
-		if (is_jump || is_call || is_ret) {
-			assert(insns_cnt - 1 == i);
 		}
 
 		/*

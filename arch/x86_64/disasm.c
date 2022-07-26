@@ -9,7 +9,7 @@
 #include "core/disasm.h"
 #include "utils/buf.h"
 
-static size_t *annotate_relative_jump(size_t *bb_entries, const struct dfunc *dfunc, uptr addr)
+static size_t *annotate_bb(size_t *bb_entries, const struct dfunc *dfunc, uptr addr)
 {
 	for (size_t i=0; i<dfunc->insns_cnt; ++i) {
 		if (dfunc->insns[i].address != addr) {
@@ -75,9 +75,12 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 				/* NOTE: Capstone calculate the target for us. */
 				assert(1 == x86->op_count);
 				assert(X86_OP_IMM == x86->operands[0].type);
-				bb_entries = annotate_relative_jump(bb_entries,
-								    dfunc,
-								    x86->operands[0].imm);
+				bb_entries = annotate_bb(bb_entries,
+							 dfunc,
+							 x86->operands[0].imm);
+				bb_entries = annotate_bb(bb_entries, dfunc,
+							 insn->address +
+							 insn->size);
 				break;
 			}
 		}

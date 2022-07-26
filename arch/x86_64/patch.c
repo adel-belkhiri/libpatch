@@ -190,6 +190,28 @@ static void replace_body_nop_jmp(struct patch_struct *patch)
 	}
 }
 
+static void replace_body_nop_jmp_fit(struct patch_struct *patch)
+{
+	s32 jmp_tgt;
+	uptr head, origin;
+	void *next, *tgt;
+
+	assert(1 == patch->region_insns_cnt);
+	assert(patch->tp.func_off == patch->tp.dfunc->insns_cnt - 1);
+
+	head    = patch_head(patch);
+	origin  = patch_origin(patch);
+	next    = cast(void*, origin + CALL_INSN_SIZE);
+	tgt     = cast(void*, patch->trampoline);
+	jmp_tgt = tgt - next;
+
+	if (!can_reach(patch, tgt)) {
+		panic("Can't reach patch trampoline");
+	}
+
+	memcpy(cast(void*, head + 1), &jmp_tgt, sizeof(jmp_tgt));
+}
+
 static void restore_body(struct patch_struct *patch)
 {
 	uptr origin = patch_origin(patch);
@@ -236,6 +258,21 @@ static void restore_body_nop_jmp(struct patch_struct *patch)
 		       patch_insn(patch, 1)->bytes,
 		       patch_insn(patch, 1)->size);
 	}
+}
+
+static void restore_body_nop_jmp_fit(struct patch_struct *patch)
+{
+	uptr head;
+
+	assert(1 == patch->region_insns_cnt);
+	assert(patch->tp.func_off == patch->tp.dfunc->insns_cnt - 1);
+	assert(patch_size(patch) == patch_insn(patch, 0)->size);
+
+	head = patch_head(patch);
+
+	memcpy(cast(void*, head + 1),
+	       patch_insn(patch, 0)->bytes,
+	       patch_size(patch) - 1);
 }
 
 #define ensure_membarrier(CMD)				\
@@ -290,6 +327,9 @@ void patch_end_arch(void)
 		case ARCH_ALGO_NOP_JMP:
 			replace_body_nop_jmp(patch);
 			break;
+		case ARCH_ALGO_NOP_JMP_FIT:
+			replace_body_nop_jmp_fit(patch);
+			break;
 		}
 	}
 
@@ -336,6 +376,9 @@ void unpatch_end_arch(void)
 			break;
 		case ARCH_ALGO_NOP_JMP:
 			restore_body_nop_jmp(patch);
+			break;
+		case ARCH_ALGO_NOP_JMP_FIT:
+			restore_body_nop_jmp_fit(patch);
 			break;
 		}
 	}
@@ -527,28 +570,6 @@ static void make_patch_olx(struct patch_struct *patch)
 		 &patch->olx_entry);
 }
 
-static bool is_insn_branch(const cs_insn *insn)
-{
-	cs_detail *detail;
-
-	detail = insn->detail;
-
-	assert(detail);
-
-	for (size_t gi=0; gi<detail->groups_count; ++gi) {
-
-		switch (detail->groups[gi]) {
-		case CS_GRP_JUMP:
-		case CS_GRP_CALL:
-		case CS_GRP_RET:
-		case CS_GRP_BRANCH_RELATIVE:
-			return true;
-		}
-	}
-
-	return false;
-}
-
 static bool is_insn_bb_entry(const struct patch_struct *patch, size_t i)
 {
 	size_t *bb_entry;
@@ -567,7 +588,6 @@ static bool is_insn_bb_entry(const struct patch_struct *patch, size_t i)
 static void compute_patch_window(struct patch_struct *patch, size_t nop_pad)
 {
 	size_t i, max_i, total_size;
-	bool has_branch;
 
 	max_i = patch->tp.dfunc->insns_cnt - patch->tp.func_off;
 
@@ -578,11 +598,9 @@ static void compute_patch_window(struct patch_struct *patch, size_t nop_pad)
 	patch->region_insns_cnt = 1;
 
 	total_size = patch_insn(patch, 0)->size - nop_pad;
-	has_branch = is_insn_branch(patch_insn(patch, 0));
 
-	for (i=1; i<max_i && !has_branch && total_size < CALL_INSN_SIZE; ++i) {
+	for (i=1; i<max_i && total_size < CALL_INSN_SIZE; ++i) {
 		total_size += patch_insn(patch, i)->size;
-		has_branch |= is_insn_branch(patch_insn(patch, i));
 	}
 
 	patch->region_insns_cnt = i;
@@ -595,7 +613,8 @@ static patch_err try_fit(struct patch_struct *patch)
 	struct jmp_pattern pattern;
 	patch_err err;
 
-	if (1 != patch->region_insns_cnt) {
+	if ((1 != patch->region_insns_cnt) ||
+	    (patch_size(patch) < CALL_INSN_SIZE)) {
 		err = PATCH_EFAIL;
 		goto out;
 	}
@@ -614,6 +633,55 @@ out:
 }
 
 static s8 fix_bytes[] = { 0xcc, 0x6, 0x7, 0xe, 0x16, 0x17, 0x1e, 0x1f, 0x27, 0x2f, 0x37, 0x3f, 0x60, 0x61, 0x62 };
+
+static patch_err do_try_nop_jmp_fit(struct patch_struct *patch)
+{
+	struct jmp_pattern pattern;
+	uptr nop_begin;
+	size_t nop_size;
+	patch_err err;
+
+	/* Is there a hole between the end of this function and the next? */
+	err = dwarf_acquire_hole(patch_origin(patch) + 1,
+				 CALL_INSN_SIZE - patch_size(patch),
+				 &nop_begin, &nop_size);
+
+	if (PATCH_OK != err) {
+		goto out;
+	}
+
+	for (size_t i=0; i<ARCH_JMP_PATTERN_BYTE_CNT; ++i) {
+		pattern.bytes[i].type = PATTERN_ANY;
+	}
+
+	err = try_acquire_trampoline(patch, &pattern, 0);
+
+	if (PATCH_OK == err) {
+		patch->arch.algo      = ARCH_ALGO_NOP_JMP_FIT;
+		patch->arch.nop_pad   = 0;
+		patch->arch.nop_off   = 0;
+		patch->arch.nop_begin = nop_begin;
+		patch->arch.nop_size  = nop_size;
+	} else {
+		dwarf_release_hole(nop_begin, nop_size);
+	}
+out:
+	return err;
+}
+
+static patch_err try_nop_jmp_fit(struct patch_struct *patch)
+{
+	patch_err err;
+
+	err = PATCH_EFAIL;
+
+	if ((1 == patch->region_insns_cnt) &&
+	    (patch->tp.func_off == patch->tp.dfunc->insns_cnt -1 )) {
+		err = do_try_nop_jmp_fit(patch);
+	}
+
+	return err;
+}
 
 static patch_err try_nop_jmp(struct patch_struct *patch)
 {
@@ -640,18 +708,7 @@ static patch_err try_nop_jmp(struct patch_struct *patch)
 
 	left = (patch->tp.dfunc->insns_cnt - patch->tp.func_off) - 1;
 
-	/*
-	 * We're instrumenting the last instruction of the function, probably a
-	 * ret since it's less than 2 bytes.
-	 */
-	if (0 == left) {
-		goto last_insn;
-	}
-
-	/*
-	 * Our instruction is a branch so we can't use the next one!
-	 */
-	if (is_insn_branch(patch_insn(patch, 0))) {
+	if (left < 1) {
 		goto out;
 	}
 
@@ -659,6 +716,17 @@ static patch_err try_nop_jmp(struct patch_struct *patch)
 
 	if (patch->tp.dfunc->arch.has_indirect_jump ||
 	    is_insn_bb_entry(patch, 1)) {
+
+		/* Alias */
+		off    = patch_insn(patch, 1)->bytes[0];
+		target = base + off;
+		err    = dwarf_acquire_hole(target, CALL_INSN_SIZE, &nop_begin, &nop_size);
+
+		if (PATCH_OK == err){
+			goto found_hole;
+		}
+
+		/* Punning */
 		for (size_t i=0; i<array_size(fix_bytes); ++i) {
 			off    = fix_bytes[i];
 			target = base + off;
@@ -669,19 +737,6 @@ static patch_err try_nop_jmp(struct patch_struct *patch)
 		}
 	}  else {
 		goto fit;
-	}
-
-	goto out;
-
-last_insn:
-
-	off    = 0;
-	target = base + off;
-
-	err = dwarf_acquire_hole(target, CALL_INSN_SIZE, &nop_begin, &nop_size);
-
-	if (PATCH_OK == err) {
-		goto found_hole;
 	}
 
 	goto out;
@@ -858,13 +913,17 @@ static patch_err try_alias(struct patch_struct *patch)
 
 	ret = PATCH_EFAIL;
 
+	if (patch_size(patch) < CALL_INSN_SIZE) {
+		goto out;
+	}
+
 	for (size_t padding=0; padding<patch_insn(patch, 0)->size; ++padding) {
 		ret = do_try_alias(patch, padding);
 		if (PATCH_OK == ret) {
 			break;
 		}
 	}
-
+out:
 	return ret;
 }
 static patch_err try_punning(struct patch_struct *patch)
@@ -886,15 +945,8 @@ static patch_err try_punning(struct patch_struct *patch)
 static patch_err do_make_patch_arch(struct patch_struct *patch)
 {
 	patch_err ret;
-	size_t size;
 
-	ret  = PATCH_EFAIL;
-	size = patch_size(patch);
-
-	if (size < CALL_INSN_SIZE) {
-		ret = try_nop_jmp(patch);
-		goto out;
-	}
+	ret = PATCH_EFAIL;
 
 	switch ((ret = try_fit(patch))) {
 	case PATCH_OK:
@@ -902,26 +954,28 @@ static patch_err do_make_patch_arch(struct patch_struct *patch)
 	case PATCH_ETRAMP:
 		goto fail;
 	default:
-		goto alias;
 	}
 
-alias:
-	switch (((ret = try_alias(patch)))) {
+	switch ((ret = try_nop_jmp_fit(patch))) {
 	case PATCH_OK:
 		goto out;
+	case PATCH_ETRAMP:
+		goto fail;
 	default:
-		goto nop_jmp;
 	}
 
-nop_jmp:
 	switch ((ret = try_nop_jmp(patch))) {
 	case PATCH_OK:
 		goto out;
 	default:
-		goto punning;
 	}
 
-punning:
+	switch (((ret = try_alias(patch)))) {
+	case PATCH_OK:
+		goto out;
+	default:
+	}
+
 	/*
 	 * NOTE!  This is reseting the patch window.  Do not move this around!
 	 */
@@ -929,7 +983,6 @@ punning:
 	case PATCH_OK:
 		goto out;
 	default:
-		goto fail;
 	}
 
 fail:
@@ -982,8 +1035,10 @@ out:
 
 int drop_patch_arch( struct patch_struct *patch)
 {
+	patch_err err;
+
 	/*
-	 * FIXME CRITICAL: This is not okay!
+	 * FIXME CRITICAL: This is not okay for case ARCH_ALGO_NOP_JMP!
 	 *
 	 * A thread could be in intermediate trampoline that is been reused.
 	 * The result is undefined behavior!
@@ -991,9 +1046,9 @@ int drop_patch_arch( struct patch_struct *patch)
 	 * What we need to do instead is to do the same as with leaf's
 	 * trampoline.  ptrace!
 	 */
-	if (ARCH_ALGO_NOP_JMP == patch->arch.algo) {
-
-		patch_err err;
+	switch (patch->arch.algo) {
+	case ARCH_ALGO_NOP_JMP:
+	case ARCH_ALGO_NOP_JMP_FIT:
 
 		err = dwarf_release_hole(patch->arch.nop_begin,
 					 patch->arch.nop_size);
@@ -1001,6 +1056,7 @@ int drop_patch_arch( struct patch_struct *patch)
 		if (unlikely(PATCH_OK != err)) {
 			panic("Incoherence when releasing NOP hole");
 		}
+	default:
 	}
 
 	if (patch->trampoline) {

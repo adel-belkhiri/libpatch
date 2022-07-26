@@ -22,6 +22,7 @@ enum patch_arch_algo {
 	ARCH_ALGO_PUNNING,
 	ARCH_ALGO_ALIAS,
 	ARCH_ALGO_NOP_JMP,
+	ARCH_ALGO_NOP_JMP_FIT,
 };
 
 struct patch_struct_arch {

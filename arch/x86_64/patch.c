@@ -633,6 +633,7 @@ static patch_err try_nop_jmp(struct patch_struct *patch)
 	region_insns_cnt = 1;
 	base = patch_origin(patch) + 2;
 
+	/* Our single instruction is large enough. */
 	if (patch_insn(patch, 0)->size >= 2) {
 		goto fit;
 	}
@@ -645,6 +646,13 @@ static patch_err try_nop_jmp(struct patch_struct *patch)
 	 */
 	if (0 == left) {
 		goto last_insn;
+	}
+
+	/*
+	 * Our instruction is a branch so we can't use the next one!
+	 */
+	if (is_insn_branch(patch_insn(patch, 0))) {
+		goto out;
 	}
 
 	region_insns_cnt = 2;

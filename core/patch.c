@@ -30,6 +30,7 @@ static patch_err make_patch(const struct patch_tp *tp, struct patch_struct **ppa
 	err = make_patch_arch(patch);
 
 	if (PATCH_OK != err) {
+		err_push("make_patch at <%s+%zu>", tp->dfunc->sym, tp->func_off);
 		xfree(patch);
 		*ppatch = NULL;
 	} else {

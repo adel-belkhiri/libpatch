@@ -72,6 +72,9 @@ static struct region *uniq_regions(struct region *regions)
 
 	for (size_t i=1; i<buf_cnt(regions); ++i) {
 		if (regions[i].begin == regions[i - 1].begin) {
+			if (regions[i - 1].size < regions[i].size) {
+				new_regions[i - 1].size = regions[i].size;
+			}
 			continue;
 		}
 		buf_push(new_regions, &regions[i]);
@@ -82,25 +85,17 @@ static struct region *uniq_regions(struct region *regions)
 	return new_regions;
 }
 
-struct filter {
-	regex_t *module;
-	regex_t *function;
-};
-
 static int make_module_symbols_table(Dwfl_Module *mod, void **userdata,
 				     const char *modname, Dwarf_Addr start,
-				     void *filter_raw)
+				     void *preg_raw)
 {
 	(void)start;
 
 	int symbols_cnt;
 	struct mod_sym_table *table;
 	struct region *regions;
-	struct filter *filter;
 
-	filter = filter_raw;
-
-	if (REG_NOMATCH == regexec(filter->module, modname, 0, NULL, 0)) {
+	if (REG_NOMATCH == regexec(preg_raw, modname, 0, NULL, 0)) {
 		goto out;
 	}
 
@@ -138,10 +133,6 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **userdata,
 			continue;
 		}
 
-		if (REG_NOMATCH != regexec(filter->function, sym, 0, NULL, 0)) {
-			continue;
-		}
-
 		region.begin = gsym.st_value;
 		region.size  = gsym.st_size;
 
@@ -166,9 +157,9 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **userdata,
 		buf_del(regions);
 		regions = NULL;
 	} else {
-		for (size_t i=0; i<buf_cnt(regions) - 1; ++i) {
+		for (size_t i=0, j=buf_cnt(regions); i<j - 1; ++i) {
 			regions[i].begin += regions[i].size;
-			regions[i].size  = regions[i + 1].begin - regions[i].begin;
+			regions[i].size   = regions[i + 1].begin - regions[i].begin;
 		}
 	}
 
@@ -208,8 +199,7 @@ patch_err init_dwarf(char **dpaths, const char *filter_module)
 {
 	patch_err err;
 	pid_t pid;
-	regex_t preg, special_preg;
-	struct filter filter;
+	regex_t preg;
 
 	INIT_ERR(err, "init_dwarf()");
 
@@ -250,17 +240,9 @@ patch_err init_dwarf(char **dpaths, const char *filter_module)
 		xfree(exe);
 	}
 
-	regcomp(&special_preg, "\\.(part|isra|cold|hot|constprop)",
-		REG_EXTENDED | REG_NOSUB);
-
-	filter.module   = &preg;
-	filter.function = &special_preg;
-
-	dwfl_getmodules(handle, make_module_symbols_table,
-			cast(void*, &filter), 0);
+	dwfl_getmodules(handle, make_module_symbols_table, &preg, 0);
 
 	regfree(&preg);
-	regfree(&special_preg);
 
 	err = PATCH_OK;
 
@@ -446,6 +428,8 @@ patch_err dwarf_acquire_hole(uptr target, size_t require_size,
 	dwfl_module_info(mod, &userdata,
 			 NULL, NULL, NULL,
 			 NULL, NULL, NULL);
+
+	assert(mod == dwfl_addrmodule(handle, target + require_size));
 
 	err = dwarf_acquire_module_hole(*userdata, target, require_size, begin, size);
 out:

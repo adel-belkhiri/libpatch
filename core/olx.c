@@ -10,6 +10,7 @@
 
 #include "core/internal.h"
 #include "mem/page-allocator.h"
+#include "utils/buf.h"
 
 static pthread_key_t olx_key;
 
@@ -53,6 +54,9 @@ void fini_olx(void)
 struct olx_tls_buffers *get_tls_olx(void)
 {
 	struct olx_tls_buffers *olx;
+	int saved_errno;
+
+	saved_errno = errno;
 
 	olx = pthread_getspecific(olx_key);
 
@@ -66,11 +70,15 @@ struct olx_tls_buffers *get_tls_olx(void)
 		olx->write_buf = alloc_page(ALLOC_PAGE_WXORX, 1, 0,
 					    &olx->execute_buf);
 
+		buf_new(olx->ret_stack);
+
 		assert(MAP_FAILED != olx->write_buf);
 		assert(MAP_FAILED != olx->execute_buf);
 
 		pthread_setspecific(olx_key, olx);
 	}
+
+	errno = saved_errno;
 
 	return olx;
 }

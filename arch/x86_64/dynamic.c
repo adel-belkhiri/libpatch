@@ -7,6 +7,7 @@
 #include <urcu/urcu-bp.h>
 
 #include "core/internal.h"
+#include "utils/buf.h"
 
 struct post_handler_info {
 	patch_probe post_probe;
@@ -91,28 +92,23 @@ void on_trap(int sig, siginfo_t *info, void *ucontext)
  * otherwise.
  */
 __attribute__((no_sanitize_address))
-__attribute__((target("general-regs-only")))
-static uptr do_dynamic_tp_entry(struct trampoline_info *tinfo, struct patch_probe_context *ctx)
+static bool copy_trampoline_info(const struct trampoline_info *orig,
+				 struct trampoline_info *copy,
+				 uptr expected_tag,
+				 void *write_buf)
 {
-	uptr ret;
-	patch_probe probe;
-	struct olx_tls_buffers *local_olx;
-	struct post_handler_info info;
-	uptr expected_tag;
-	s64 post_probe_pc_offset;
-	void *write_buf;
 	uptr olx_addr;
 	u64 olx_size;
 	u64 index;
+	patch_probe probe;
+	patch_probe post_probe;
+	void *user_data;
+	s64 post_probe_pc_offset;
 
 	index    = 0;
 	olx_addr = 0;
 	olx_size = 0;
 
-	/* How can we preserve these from abort? */
-	expected_tag = ctx->pc;
-	local_olx    = get_tls_olx();
-	write_buf    = local_olx->write_buf + sizeof(info);
 abort:
 	rseq_after_asm_goto();
 	asm volatile goto (
@@ -130,7 +126,7 @@ abort:
 		"movq %[i_user_data], %[o_user_data]\n\t"
 		"movq %[i_olx_addr], %[io_olx_addr]\n\t"
 		"movswq %[i_pp_off], %[o_pp_off]\n\t"
-		"movzw %[i_olx_size], %[io_olx_size]\n\t"
+		"movzbq %[i_olx_size], %[io_olx_size]\n\t"
 
 		/* Copy OLX. */
 		"xor %[index], %[index]\n\t"
@@ -144,8 +140,8 @@ abort:
 		RSEQ_ASM_DEFINE_ABORT(4, "", abort)
 
 		: [o_pp_off]     "=r" (post_probe_pc_offset),
-		  [o_user_data]  "=r" (ctx->user_data),
-		  [o_post_probe] "=r" (info.post_probe),
+		  [o_user_data]  "=r" (user_data),
+		  [o_post_probe] "=r" (post_probe),
 		  [o_probe]      "=r" (probe),
 		  [io_olx_addr]  "+r" (olx_addr),
 		  [io_olx_size]  "+r" (olx_size),
@@ -154,13 +150,13 @@ abort:
 
 		: [rseq_offset]  "r" (rseq_offset),
 		  [expected_tag] "r" (expected_tag),
-		  [real_tag]     "m" (tinfo->tag),
-		  [i_probe]      "m" (tinfo->probe),
-		  [i_post_probe] "m" (tinfo->post_probe),
-		  [i_user_data]  "m" (tinfo->user_data),
-		  [i_pp_off]     "m" (tinfo->post_probe_pc_offset),
-		  [i_olx_addr]   "m" (tinfo->olx_addr),
-		  [i_olx_size]   "m" (tinfo->olx_size)
+		  [real_tag]     "m" (orig->tag),
+		  [i_probe]      "m" (orig->probe),
+		  [i_post_probe] "m" (orig->post_probe),
+		  [i_user_data]  "m" (orig->user_data),
+		  [i_pp_off]     "m" (orig->post_probe_pc_offset),
+		  [i_olx_addr]   "m" (orig->olx_addr),
+		  [i_olx_size]   "m" (orig->olx_size)
 
 		  /*
 		   * rax is already clobbered by store of cs_addr.  We take
@@ -174,34 +170,69 @@ abort:
 
 	rseq_after_asm_goto();
 
-	/* SUCCESS */
-	probe(ctx);
+	copy->post_probe_pc_offset = post_probe_pc_offset;
+	copy->user_data            = user_data;
+	copy->post_probe           = post_probe;
+	copy->probe                = probe;
 
-	ret = cast(uptr, local_olx->execute_buf + sizeof(info));
-
-	if (info.post_probe) {
-		info.caller    = ctx->pc;
-		info.k         = ctx->pc + post_probe_pc_offset;
-		info.user_data = ctx->user_data;
-		memcpy(local_olx->write_buf, &info, sizeof(info));
-	}
-
-	goto out;
-
+	return true;
 bad_tag:
 	rseq_after_asm_goto();
-	/* Restart current instruction. */
-	ret = ctx->pc;
+	return false;
+}
+
+static uptr do_dynamic_tp_entry(struct trampoline_info *tinfo,
+				struct trampoline_info *linfo,
+				struct patch_probe_context *ctx,
+				struct olx_tls_buffers *local_olx)
+{
+	struct post_handler_info post_info;
+	void *write_buf;
+	uptr tag;
+	uptr ret;
+
+	tag       = ctx->pc;
+	write_buf = local_olx->write_buf + sizeof(post_info);
+
+	if (!copy_trampoline_info(tinfo, linfo, tag, write_buf)) {
+		/*
+		 * FIXME CRITICAL: What if we're coming from a NOP jmp?  We're
+		 * just going to restart infinitely?
+		 *
+		 * The best way to fix this is by having the real_pc_off
+		 * which is not valid anymore!
+		 *
+		 * Are we doomed?
+		 */
+		ret = ctx->pc;
+		goto out;
+	}
+
+	/* FIXME CRITICAL:  This should be copy in rseq! */
+	ctx->pc += tinfo->real_pc_off;
+
+	ctx->user_data = linfo->user_data;
+
+	linfo->probe(ctx);
+
+	ret = cast(uptr, local_olx->execute_buf + sizeof(post_info));
+
+	if (linfo->post_probe) {
+		post_info.post_probe = linfo->post_probe;
+		post_info.caller     = ctx->pc;
+		post_info.k          = ctx->pc + linfo->post_probe_pc_offset;
+		post_info.user_data  = ctx->user_data;
+
+		memcpy(local_olx->write_buf, &post_info, sizeof(post_info));
+	}
 out:
 	return ret;
 }
 
-static uptr do_dynamic_post_tp_entry(struct patch_probe_context *ctx)
+static uptr do_dynamic_post_tp_entry(struct patch_probe_context *ctx,
+				     struct olx_tls_buffers* local_olx)
 {
-	struct olx_tls_buffers *local_olx;
 	struct post_handler_info *info;
-
-	local_olx = get_tls_olx();
 
 	info = local_olx->write_buf;
 
@@ -215,10 +246,79 @@ static uptr do_dynamic_post_tp_entry(struct patch_probe_context *ctx)
 
 uptr dynamic_tp_entry(struct trampoline_info *tinfo, struct patch_probe_context *ctx)
 {
+	struct olx_tls_buffers *local_olx;
+	struct trampoline_info linfo;
+
+	local_olx = get_tls_olx();
+
 	if (tinfo) {
-		return do_dynamic_tp_entry(tinfo, ctx);
+		return do_dynamic_tp_entry(tinfo, &linfo, ctx, local_olx);
 	}
-	return do_dynamic_post_tp_entry(ctx);
+
+	return do_dynamic_post_tp_entry(ctx, local_olx);
+}
+
+static void push_ret_info(struct olx_tls_buffers *buf,
+			  uptr *sp, void *user_data,
+			  patch_probe ret_probe)
+{
+	struct ret_handler_info ret_info;
+
+	ret_info.original_pc = *sp;
+	ret_info.user_data   = user_data;
+	ret_info.ret_probe   = ret_probe;
+
+	buf_push(buf->ret_stack, &ret_info);
+
+	*sp = cast(uptr, &fentry_post_handler);
+}
+
+static struct ret_handler_info *pop_ret_info(struct olx_tls_buffers *buf)
+{
+	struct ret_handler_info *ret = buf_pop(buf->ret_stack);
+
+	if (unlikely(!ret)) {
+		panic("Incoherence with retprobe stack");
+	}
+
+	return ret;
+}
+
+uptr dynamic_tp_fentry(struct trampoline_info *tinfo, struct patch_probe_context *ctx)
+{
+	struct olx_tls_buffers *local_olx;
+	struct trampoline_info linfo;
+	uptr ret;
+
+	local_olx = get_tls_olx();
+
+	ret = do_dynamic_tp_entry(tinfo, &linfo, ctx, local_olx);
+
+	if (likely(ret != ctx->pc)) {
+		push_ret_info(local_olx,
+			      cast(uptr*, ctx->sp),
+			      linfo.user_data,
+			      linfo.post_probe);
+	}
+
+	return ret;
+}
+
+uptr dynamic_tp_fentry_exit(struct patch_probe_context *ctx)
+{
+	struct ret_handler_info *info;
+	struct olx_tls_buffers *local_olx;
+
+	local_olx = get_tls_olx();
+
+	info = pop_ret_info(local_olx);
+
+	ctx->pc        = info->original_pc;
+	ctx->user_data = info->user_data;
+
+	info->ret_probe(ctx);
+
+	return info->original_pc;
 }
 
 static uptr do_dynamic_tp_leaf_entry(struct trampoline_info *tinfo,
@@ -296,7 +396,7 @@ static uptr do_dynamic_post_tp_leaf_entry(struct patch_probe_context *ctx)
 }
 
 uptr dynamic_tp_leaf_entry(struct trampoline_info *tinfo,
-			  struct patch_probe_context *ctx)
+			   struct patch_probe_context *ctx)
 {
 	if (tinfo) {
 		return do_dynamic_tp_leaf_entry(tinfo, ctx);

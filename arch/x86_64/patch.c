@@ -17,12 +17,12 @@
 static u8 trampoline_text[] = {
 	/* push %rdi */
 	0x57,
-	/* lea 0x0c(%rip), %rdi */
-	0x48, 0x8d, 0x3d, 0x0c, 0x00, 0x00, 0x00,
+	/* lea 0x0b(%rip), %rdi */
+	0x48, 0x8d, 0x3d, 0x0b, 0x00, 0x00, 0x00,
 	/* jmp *DISP(%rip) */
 	0xff, 0x25, 0x00, 0x00, 0x00, 0x00,
 	/* Alignment */
-	0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc,
+	0xcc, 0xcc, 0xcc, 0xcc, 0xcc,
 };
 
 static u8 trampoline_leaf_text[] = {
@@ -30,12 +30,12 @@ static u8 trampoline_leaf_text[] = {
 	0x48, 0x8d, 0x64, 0x24, 0x80,
 	/* push %rdi */
 	0x57,
-	/* lea 0x7(%rip), %rdi */
-	0x48, 0x8d, 0x3d, 0x07, 0x00, 0x00, 0x00,
+	/* lea 0x6(%rip), %rdi */
+	0x48, 0x8d, 0x3d, 0x06, 0x00, 0x00, 0x00,
 	/* jmp *DISP(%rip) */
 	0xff, 0x25, 0x00, 0x00, 0x00, 0x00,
 	/* Alignment */
-	0xcc,
+
 };
 
 static_assert(sizeof(trampoline_text) ==
@@ -414,8 +414,8 @@ void unpatch_end_arch(void)
 static size_t patch_trampoline_alignment(const struct patch_struct *patch)
 {
 	return (is_patch_leaf(patch) && !is_patch_fentry(patch) ?
-		1 :
-		6);
+		0 :
+		5);
 }
 
 static u8 *patch_trampoline_text(const struct patch_struct *patch)
@@ -468,9 +468,11 @@ static void fill_trampoline(struct patch_struct *patch)
 	if (ARCH_ALGO_NOP_JMP == patch->arch.algo) {
 		info.tag = patch_origin(patch) + 2 + patch->arch.nop_off;
 		info.post_probe_pc_offset = (patch_origin(patch) + patch_size(patch)) - info.tag;
+		info.real_pc_off = patch_origin(patch) - info.tag;
 	} else {
 		info.tag = patch_origin(patch) + patch->arch.nop_pad;
 		info.post_probe_pc_offset = patch_size(patch);
+		info.real_pc_off = 0;
 	}
 
 	info.user_data = patch->tp.user_data;
@@ -478,7 +480,6 @@ static void fill_trampoline(struct patch_struct *patch)
 	total_size = sizeof(trampoline_text) + sizeof(struct trampoline_info);
 
 	total_size += (cache_l1_size - (total_size % cache_l1_size));
-
 
 	if (is_patch_fentry(patch)) {
 		handler_tag = HANDLER_FENTRY;
@@ -528,6 +529,7 @@ static void fill_trampoline(struct patch_struct *patch)
 		dst->user_data            = info.user_data;
 		dst->olx_addr             = info.olx_addr;
 		dst->post_probe_pc_offset = info.post_probe_pc_offset;
+		dst->real_pc_off          = info.real_pc_off;
 		dst->olx_size             = info.olx_size;
 
 		/*
@@ -551,7 +553,7 @@ static void make_patch_olx(struct patch_struct *patch)
 
 	if (patch->tp.post_probe) {
 		if (is_patch_fentry(patch)) {
-			olx_k = cast(uptr, &fentry_post_handler);
+			olx_k = patch_end(patch);
 		} else if (is_patch_leaf(patch)) {
 			olx_k = cast(uptr, &leaf_post_handler);
 		} else {

@@ -154,6 +154,7 @@
   (test-assert "Patch fentry"
     (patch!
      #:fentry? #t
+     #:expected-hit 2
      #:target (libtest-addr "patch_me")))
 
   (test-assert "Patch with post-probe"

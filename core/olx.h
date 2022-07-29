@@ -9,9 +9,16 @@
 
 #include "libpatch/patch.h"
 
+struct ret_handler_info {
+	uptr         original_pc;
+	void        *user_data;
+	patch_probe  ret_probe;
+};
+
 struct olx_tls_buffers {
 	void *write_buf;
 	void *execute_buf;
+	struct ret_handler_info *ret_stack;
 };
 
 extern patch_err init_olx(void);

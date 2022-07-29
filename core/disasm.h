@@ -19,7 +19,7 @@
  */
 struct dfunc {
 	struct cds_hlist_node hnode;
-	const char           *sym;
+	char                 *sym;
 	cs_insn              *insns;
 	size_t                insns_cnt;
 	u64                   size;

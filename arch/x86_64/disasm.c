@@ -44,6 +44,7 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 
 	dfunca->is_leaf           = 1;
 	dfunca->has_indirect_jump = 0;
+	dfunca->has_ret           = 0;
 
 	for (size_t i=0; i<dfunc->insns_cnt; ++i) {
 
@@ -82,6 +83,9 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 							 insn->address +
 							 insn->size);
 				break;
+			case CS_GRP_RET:
+				dfunca->has_ret = 1;
+				break;
 			}
 		}
 	}
@@ -101,6 +105,10 @@ patch_err found_fentry_arch(const struct dfunc *dfunc, size_t *insn_offset)
 {
 	u8 endbr64[] = { 0xf3, 0x0f, 0x1e, 0xfa };
 
+	if (!dfunc->arch.has_ret) {
+		goto fail;
+	}
+
 	for (size_t i=0; i<dfunc->insns_cnt; ++i) {
 
 		if (dfunc->insns[i].size != sizeof(endbr64) ||
@@ -109,6 +117,6 @@ patch_err found_fentry_arch(const struct dfunc *dfunc, size_t *insn_offset)
 			return PATCH_OK;
 		}
 	}
-
+fail:
 	return PATCH_EFAIL;
 }

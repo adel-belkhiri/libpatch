@@ -23,7 +23,7 @@ static struct dfunc *make_dfunc(const char *sym, size_t fsize,
 
 	dfunc = xmalloc(sizeof(*dfunc));
 
-	dfunc->sym       = sym;
+	dfunc->sym       = strdup(sym);
 	dfunc->insns     = insns;
 	dfunc->insns_cnt = insns_cnt;
 	dfunc->size      = fsize;
@@ -49,6 +49,7 @@ static void drop_dfunc(struct dfunc *dfunc)
 
 	cs_free(dfunc->insns, dfunc->insns_cnt);
 
+	xfree(dfunc->sym);
 	xfree(dfunc);
 }
 

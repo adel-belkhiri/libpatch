@@ -133,13 +133,14 @@ static inline uptr patch_end(const struct patch_struct *patch)
  * NOTE!  Do not re-order members of this struct!
  */
 struct trampoline_info {
+	u8            olx_size;
+	s16           real_pc_off;
 	s16           post_probe_pc_offset;
-	u16           olx_size;
-	uptr          tag;
 	patch_probe   probe;
 	patch_probe   post_probe;
 	void         *user_data;
 	uptr          olx_addr;
+	uptr          tag;
 } __packed;
 
 #define for_each_orig_patch_insn(it, patch)			\

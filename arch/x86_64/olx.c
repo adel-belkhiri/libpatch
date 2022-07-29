@@ -85,13 +85,13 @@ skip_k:
 	*pilist = push_bytevector(*pilist, &popf, 1);
 }
 
-static void push_cond_jump(bv_t **pilist, u8 *opcode, u32 rel)
+static void push_cond_jump(bv_t **pilist, cs_x86 *x86, s32 rel)
 {
-	for (size_t i=0; 0 != opcode[i]; ++i) {
-		*pilist = push_bytevector(*pilist, &opcode[i], 1);
+	for (size_t i=0; i<x86->encoding.imm_offset; ++i) {
+		*pilist = push_bytevector(*pilist, &x86->opcode[i], 1);
 	}
 
-	*pilist = push_bytevector(*pilist, &rel, sizeof(rel));
+	*pilist = push_bytevector(*pilist, &rel, x86->encoding.imm_size);
 }
 
 static void push_call(bv_t **pdisps, bv_t **pilist, bv_t **pdlist, uptr from, uptr to)
@@ -319,7 +319,7 @@ static void phase1(bool redzone_skipped,
 
 				alternative = insns[i].address + insns[i].size;
 
-				push_cond_jump(&ilist, x86->opcode, ABS_JMP_SIZE);
+				push_cond_jump(&ilist, x86, ABS_JMP_SIZE);
 				push_abs_jump(&disps, &ilist, &dlist, alternative);
 
 			non_conditional:
@@ -445,6 +445,8 @@ static void merge(bv_t *ilist, bv_t *dlist, struct olx_entry *entry)
 
 	memcpy(buf, ilist->bytes, ilist->cnt);
 	memcpy(buf + ilist->cnt, dlist->bytes, dlist->cnt);
+
+	memset(buf + ilist->cnt + dlist->cnt, 0xcc, padding);
 }
 
 void make_olx(bool redzone_skipped,

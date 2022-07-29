@@ -90,7 +90,11 @@ typedef struct patch_op {
 	patch_op_type type;	  /*< What's the operation.                                  */
 	patch_addr    addr;	  /*< Address where to apply the operation.                  */
 	patch_probe   probe;      /*< Probe executed before the execution of the OLX buffer. */
-	patch_probe   post_probe; /*< Probe executed after the execution of the OLX buffer.  */
+	union {
+		patch_probe   post_probe;
+		patch_probe   ret_probe;
+	};                        /*< Probe executed after the execution of the OLX buffer
+				   *  or after function returned. */
 	void	     *user_data;  /*< User data for @probe and @post_probe.                  */
 	uint64_t      cookie;	  /*< Unique cookie for referencing the operation.           */
 } patch_op;

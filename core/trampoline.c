@@ -437,23 +437,39 @@ patch_err acquire_pool_trampoline(struct pool *pool,
 		bits = pool->bitmap[i];
 		rest = 0;
 
+		/*
+		 * Double shift because k can be 64.  It's undefined behavior to
+		 * shift 64 bits of a u64.  On my system it modulo so it's the
+		 * same as shifting by 0.  This break the logic.  Since we know
+		 * that k can't be 0, we shift by k - 1 at first then by 1.
+		 */
 		for (int k=__builtin_ffsll(cast(long long, bits)); k != 0;
-		     bits >>= k, k=__builtin_ffsll(cast(long long, bits))) {
+		     bits =  (bits >> (k - 1)) >> 1,
+			     k=__builtin_ffsll(cast(long long, bits))) {
 
-			target = pool->exec + (i * system_page_size) + 64 * (k + rest - 1);
+			target = pool->exec + (i * system_page_size) + 64ul * (k + rest - 1ul);
 			offset = target - base;
-
-			rest += k;
 
 			assert(offset >= MAX_NEG_JMP_REL);
 			assert(offset < MAX_POS_JMP_REL);
 
 			if (match(pat, offset)) {
-				pool->bitmap[i] &= ~(1 << (k - 1));
+
+				u64 mask;
+
+				mask = ~(1ul << (k + rest - 1ul));
+				assert(k + rest - 1ul ==
+				       ((target - (pool->exec + i * system_page_size))) / 64ul);
+				assert(pool->bitmap[i] != (pool->bitmap[i] & mask));
+				pool->bitmap[i] &= mask;
+
 				*ex = cast(uptr, target);
 				*wr = cast(uptr, pool->write + (target - pool->exec));
+
 				return PATCH_OK;
 			}
+
+			rest += k;
 		}
 	}
 out:
@@ -482,6 +498,8 @@ patch_err acquire_trampoline(void *base, struct jmp_pattern *pat,
 static patch_err release_pool_trampoline(struct pool *pool, void *at_ex)
 {
 	ptrdiff_t dist;
+	ptrdiff_t rest;
+	u64 mask;
 	size_t i;
 	int k;
 
@@ -491,10 +509,13 @@ static patch_err release_pool_trampoline(struct pool *pool, void *at_ex)
 		return PATCH_ETRAMP;
 	}
 
-	i = dist / system_page_size;
-	k = ((dist & (system_page_size - 1)) / 64) + 1;
+	i    = dist / system_page_size;
+	rest = dist - i * system_page_size;
+	k    = rest / 64ul;
 
-	pool->bitmap[i] |= (1 << (k - 1));
+	mask = (1ul << k);
+	assert(pool->bitmap[i] != (pool->bitmap[i] | mask));
+	pool->bitmap[i] |=mask;
 
 	return PATCH_OK;
 }

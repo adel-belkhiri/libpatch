@@ -61,16 +61,25 @@ static void fini_membarriers(void)
 
 static bool init_sigtrap(void)
 {
-	struct sigaction act;
 	int err;
+	int signals[] = {
+		trap_sig,
+		SIGILL,
+	};
 
-	act.sa_sigaction = on_trap;
-	act.sa_flags     = SA_SIGINFO;
+	for (size_t i=0; i<array_size(signals); ++i) {
 
-	err = sigaction(trap_sig, &act, NULL);
+		struct sigaction act;
 
-	if (0 != err) {
-		err_push("sigaction(%d): %m", trap_sig);
+		act.sa_sigaction = on_trap;
+		act.sa_flags     = SA_SIGINFO;
+
+		err = sigaction(signals[i], &act, NULL);
+
+		if (0 != err) {
+			err_push("sigaction(%d): %m", trap_sig);
+			break;
+		}
 	}
 
 	return 0 == err;

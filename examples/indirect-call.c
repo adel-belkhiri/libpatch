@@ -83,5 +83,5 @@ int main(void)
 
 	func(&bar);
 
-	return exit_value == 1 ? EXIT_SUCCESS : EXIT_FAILURE;
+	return exit_value == 2 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

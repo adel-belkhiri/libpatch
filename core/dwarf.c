@@ -4,8 +4,9 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
-#include <unistd.h>
+#include <limits.h>
 #include <regex.h>
+#include <unistd.h>
 
 #include <elfutils/libdwfl.h>
 
@@ -108,6 +109,7 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **userdata,
 	table = buf_alloc(symbols_tables);
 
 	table->name    = strdup(modname);
+	table->holes   = NULL;
 	table->symbols = xcalloc(hash_table_bucket_count,
 				 sizeof(struct cds_hlist_head));
 
@@ -157,14 +159,58 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **userdata,
 		buf_del(regions);
 		regions = NULL;
 	} else {
+
 		for (size_t i=0, j=buf_cnt(regions); i<j - 1; ++i) {
+
+			size_t max_size;
+			const u8 *bytes;
+			size_t bi;
+
 			regions[i].begin += regions[i].size;
-			regions[i].size   = regions[i + 1].begin - regions[i].begin;
+			max_size = regions[i + 1].begin - regions[i].begin;
+
+			bytes = cast(const u8*, regions[i].begin);
+			for (bi=0; bi<max_size;) {
+
+#define TEST_NOP_PRIMITIVE(ID, PATTERN...)				\
+				({					\
+					u8 ID[] = { PATTERN };		\
+					size_t max_n;			\
+									\
+					max_n = sizeof(ID);		\
+									\
+					if (max_n <= max_size - bi) {	\
+									\
+						if (0 == memcmp(bytes + bi, ID, max_n)) { \
+							bi        += max_n; \
+							continue;	\
+						}			\
+					}				\
+				})
+
+#define TEST_NOP(PATTERN...) TEST_NOP_PRIMITIVE(MAKE_ID(nop_pattern), PATTERN)
+
+				TEST_NOP(0x90); /* nop */
+				TEST_NOP(0x66, 0x90); /* xchg %ax, %ax */
+				TEST_NOP(0x0f, 0x1f, 0x00); /* nopl(%rax) */
+				TEST_NOP(0x0f, 0x1f, 0x40, 0x00); /* nopl 0x0(%rax) */
+				TEST_NOP(0x0f, 0x1f, 0x44, 0x00, 0x00); /* nopl 0x0(%rax, %rax, 1) */
+				TEST_NOP(0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00); /* nopw (%rax, %rax, 1) */
+				TEST_NOP(0x0f, 0x1f, 0x80, 0x00, 0x00, 0x00, 0x00); /* nopl 0x0(%rax) */
+				TEST_NOP(0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00); /* nopl 0x0(%rax, %rax, 1) */
+				TEST_NOP(0x66, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00); /* nopw 0x0(%rax, %rax, 1q) */
+				TEST_NOP(0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00); /* nopw %cs:0x0(%rax, %rax, 1) */
+
+#undef TEST_NOP
+#undef TEST_NOP_PRIMITIVE
+				break;
+			}
+
+			regions[i].size = bi;
 		}
 	}
 
 	table->holes = regions;
-
 out:
 	return DWARF_CB_OK;
 }
@@ -235,8 +281,15 @@ patch_err init_dwarf(char **dpaths, const char *filter_module)
 	if (filter_module) {
 		regcomp(&preg, filter_module, REG_EXTENDED | REG_NOSUB);
 	} else {
-		char *exe = get_exe();
-		regcomp(&preg, exe, REG_NOSUB);
+		char *exe;
+		char path[PATH_MAX];
+
+		exe = get_exe();
+
+		snprintf(path, sizeof(path), "^%s$", exe);
+
+		regcomp(&preg, path, REG_NOSUB);
+
 		xfree(exe);
 	}
 

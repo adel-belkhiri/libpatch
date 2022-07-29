@@ -46,6 +46,8 @@ extern void func(int x);
 
 #define array_size(ARR) ((sizeof(ARR)) / (sizeof(ARR[0])))
 
+static int exit_value = 0;
+
 static void install_probe(void)
 {
 	patch_result *results;
@@ -55,6 +57,7 @@ static void install_probe(void)
 		.type           = PATCH_OP_INSTALL,
 		.addr.func_sym = "func",
 		.probe          = probe,
+		.user_data      = &exit_value,
 	};
 	const patch_opt opts[] = {
 		{
@@ -77,14 +80,16 @@ static void install_probe(void)
 	ensure_patch(patch_drop_results, results);
 }
 
-static int exit_value = EXIT_FAILURE;
-
 static void probe(struct patch_probe_context *ctx)
 {
+	int *e;
+
 	printf("probe:\tx=%d\n",
 	       (int)ctx->gregs[PATCH_X86_64_RDI]);
 
-	exit_value ^= EXIT_FAILURE;
+	e = ctx->user_data;
+
+	(*e)++;
 }
 
 void func(int x)
@@ -108,5 +113,5 @@ int main(void)
 
 	func(x);
 
-	return exit_value;
+	return exit_value == 2 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

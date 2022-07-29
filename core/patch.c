@@ -124,8 +124,15 @@ struct patch_struct_ref *find_patch(uptr at, struct cds_hlist_head *map)
 	}
 
 	cds_hlist_for_each_entry_2(ref, head, hnode) {
-		if (patch_origin(ref->patch) == at) {
-			return ref;
+
+		struct patch_struct *patch;
+
+		patch = ref->patch;
+
+		for (size_t i=0; i<patch->region_insns_cnt; ++i) {
+			if (patch_insn(patch, i)->address == at) {
+				return ref;
+			}
 		}
 	}
 
@@ -327,6 +334,10 @@ patch_err patch_queue(u64 flags, patch_op *op)
 			err_push("Probe is NULL");
 			ret = PATCH_EINVAL;
 			goto bad_probe;
+		}
+
+		if ((flags & PATCH_FENTRY) && !op->post_probe) {
+			op->post_probe = op->probe;
 		}
 
 		Q = &to_patch;
@@ -688,9 +699,9 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 	init_or_oops(init_rseq, rseq_oops);
 	init_or_oops(init_trampoline, trampoline_oops);
 	init_or_oops(init_olx, olx_oops);
+	init_or_oops(init_disasm, disasm_oops);
 	init_or_oops(init_dwarf, dwarf_oops, debug_paths, filter_module);
 	init_or_oops(init_wxe, wxe_oops);
-	init_or_oops(init_disasm, disasm_oops);
 	init_or_oops(patch_init_arch, arch_oops, opts, opts_cnt);
 
 #undef init_or_oops
@@ -699,12 +710,12 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 	goto out;
 
 arch_oops:
-	fini_disasm();
-disasm_oops:
 	fini_wxe();
 wxe_oops:
 	fini_dwarf();
 dwarf_oops:
+	fini_disasm();
+disasm_oops:
 	fini_olx();
 olx_oops:
 	fini_trampoline();

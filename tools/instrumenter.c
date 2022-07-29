@@ -222,31 +222,81 @@ static void do_instrumentation(struct function *functions, size_t *functions_cnt
 	patch_uninstall_all();
 }
 
-static uint64_t do_fentry_instrumentation(const struct function *functions,
-					  size_t functions_cnt)
+static uint64_t do_fentry_instrumentation(struct function *functions,
+					  size_t functions_cnt,
+					  size_t *fentry_total)
 {
 	patch_result *results;
 	size_t results_cnt;
+	size_t total;
+	size_t failure;
 
+	total = 0;
 	for (size_t i=0; i<functions_cnt; ++i) {
 
 		patch_op op = {
 			.type             = PATCH_OP_INSTALL,
 			.addr.func_sym    = functions[i].symbol,
-			.addr.insn_offset = 0,
 			.probe            = dummy_probe,
 		};
 
-		if (PATCH_OK != patch_queue(PATCH_FENTRY, &op)) {
+		switch (patch_queue(PATCH_FENTRY, &op)) {
+		case PATCH_OK:
+			functions[i].cookie = op.cookie;
+			++total;
+			break;
+		case PATCH_EFAIL:
+			/* Can't be instrumented with FENTRY (no return). */
+			functions[i].cookie = -1;
+			break;
+		case PATCH_EDWARF:
 			die("Can't resolve %s", functions[i].symbol);
+			break;
+		default:
+			die("Unknown error %s", patch_error_string());
+			break;
 		}
 	}
 
 	patch_commit(&results, &results_cnt);
-	patch_drop_results(results);
 	patch_uninstall_all();
 
-	return results_cnt;
+	*fentry_total = total;
+
+	failure = 0;
+	for (size_t ri=0; ri<results_cnt; ++ri) {
+		if (PATCH_ETRAMP == results[ri].error) {
+
+			for (size_t fi=0; fi<functions_cnt; ++fi) {
+				if (functions[fi].cookie == results[ri].cookie) {
+
+					patch_op op = {
+						.type          = PATCH_OP_INSTALL,
+						.addr.func_sym = functions[fi].symbol,
+						.probe         = dummy_probe,
+					};
+					patch_result *tmp_result;
+					size_t        tmp_result_cnt;
+
+					ensure_patch(patch_queue, PATCH_FENTRY, &op);
+
+					if (PATCH_OK != patch_commit(&tmp_result, &tmp_result_cnt)) {
+						++failure;
+					} else {
+						patch_uninstall_all();
+					}
+
+					break;
+				}
+			}
+		} else {
+			++failure;
+		}
+	}
+
+	patch_drop_results(results);
+
+	return failure;
 }
 
 __attribute__((constructor))
@@ -265,6 +315,7 @@ static void init(void)
 			.str  = getenv("GWL_SYMBOL_OF")
 		}
 	};
+	uint64_t fentry_total;
 	uint64_t fentry_failure;
 	uint64_t total;
 	uint64_t failure;
@@ -282,7 +333,9 @@ static void init(void)
 	total               = 0;
 	saved_functions_cnt = functions_cnt;
 
-	fentry_failure = do_fentry_instrumentation(functions, functions_cnt);
+	fentry_failure = do_fentry_instrumentation(functions,
+						   functions_cnt,
+						   &fentry_total);
 
 	while (functions_cnt) {
 		do_instrumentation(functions, &functions_cnt, &total, &failure);
@@ -295,7 +348,7 @@ static void init(void)
 		total,
 		(total - failure) / (float)total,
 		saved_functions_cnt,
-		(saved_functions_cnt - fentry_failure) / (float)saved_functions_cnt);
+		(fentry_total - fentry_failure) / (float)fentry_total);
 
 	assert(PATCH_OK == patch_fini());
 

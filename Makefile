@@ -51,6 +51,9 @@ STRESS_GTESTS=$(wildcard tests/stress/test-*.scm)
 # Example tests
 EXAMPLES=$(patsubst %.c,%,$(wildcard examples/*.c))
 
+# Tools
+TOOLS=tools/libinstrumenter.so tools/libftrace.so
+
 CPPFLAGS=-I. -Iinclude -iprefix include/libpatch -Iarch/$(ARCH) -include include/.libpatch/def.h
 CFLAGS+=-Wall -Wextra $(GCC_WARNINGS) -fvisibility=hidden
 
@@ -65,7 +68,7 @@ else ifeq ($(CC), clang)
 CFLAGS += -Wno-unknown-warning-option -Wno-cast-align
 endif
 
-all: libpatch.so tools/libinstrumenter.so $(GOBJECTS) $(DOCUMENTATION)
+all: libpatch.so $(TOOLS) $(GOBJECTS) $(DOCUMENTATION)
 
 check: all tests/libtest.so $(EXAMPLES)
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
@@ -83,6 +86,9 @@ print-%:
 
 tools/libinstrumenter.so: tools/instrumenter.c libpatch.so
 	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^
+
+tools/libftrace.so: tools/libftrace.c libpatch.so
+	$(QUIET_LINK) $(CC) -I include -O0 -ggdb3 -L . -Wl,-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^
 
 libpatch.so: $(OBJECTS)
 	$(QUIET_LINK) $(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -shared -o $@ $^ $(LIBS)

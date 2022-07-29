@@ -1,0 +1,45 @@
+#!/usr/bin/env -S guile --no-auto-compile -e main -s
+-*-Scheme-*-
+!#
+
+(use-modules
+ (ice-9 match))
+
+(define-syntax-rule (maybe-setenv name form)
+  (unless (getenv name)
+    (setenv name form)))
+
+(define (print-usage)
+  (format #t "Usage: ~a COMMAND [ARGS]..."
+          (car (program-arguments))))
+
+(define* (run-command cmd args #:key debug?)
+  (maybe-setenv "FTRACE_SYMBOLS" "symbols.txt")
+  (maybe-setenv "FTRACE_SYMBOL_OF" cmd)
+  (maybe-setenv "FTRACE_DEBUG_PATH"
+                (string-append (getenv "GUIX_ENVIRONMENT") "/lib/debug"))
+  (cond
+   (debug?
+    (apply
+     system*
+     "gdb"
+     "--eval-command" "handle SIGPWR noprint pass"
+     "--eval-command" "handle SIGXCPU noprint pass"
+     "--eval-command" "handle SIGILL noprint pass"
+     "--eval-command" "set exec-wrapper env 'LD_PRELOAD=./tools/libftrace.so'"
+     "--args"
+     cmd
+     args))
+   (else
+    (apply
+     system*
+     "env"
+     "LD_PRELOAD=./tools/libftrace.so"
+     cmd
+     args))))
+
+(define (main args)
+  (match (cdr args)
+    (("debug!" cmd args ...) (run-command cmd args #:debug? #t))
+    ((cmd args ...) (run-command cmd args))
+    (_ (print-usage) (exit EXIT_FAILURE))))

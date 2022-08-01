@@ -13,7 +13,7 @@
 
 #include <libpatch/patch.h>
 
-static void probe(struct patch_probe_context *ctx);
+static void probe(struct patch_probe_context *ctx, void **tls);
 extern void func(int x);
 
 #define die()						\
@@ -61,8 +61,9 @@ static void install_probe(void)
 	ensure_patch(patch_drop_results, results);
 }
 
-static void probe(struct patch_probe_context *ctx)
+static void probe(struct patch_probe_context *ctx, void **tls)
 {
+	(void)tls;
 	int *e;
 
 	printf("probe:\tx=%d\n",

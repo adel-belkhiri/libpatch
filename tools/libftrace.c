@@ -52,8 +52,6 @@ struct ret_stack {
 static FILE *fout;
 static FILE *fsymbols;
 
-static __thread struct ret_stack *ret_stack;
-
 static struct ret_stack *make_ret_stack(size_t len)
 {
 	struct ret_stack *stack = malloc(sizeof(struct ret_stack) +
@@ -90,12 +88,16 @@ static uint64_t gettime(void)
 }
 
 __attribute__((flatten))
-static void mcount_entry(struct patch_probe_context *ctx)
+static void mcount_entry(struct patch_probe_context *ctx, void **tls)
 {
 	struct ret_info *info;
+	struct ret_stack *ret_stack;
+
+	ret_stack = *tls;
 
 	if (NULL == ret_stack) {
 		ret_stack = make_ret_stack(128);
+		*tls      = ret_stack;
 	} else if (ret_stack->cnt == ret_stack->len) {
 		expand_ret_stack(&ret_stack);
 	}
@@ -112,11 +114,14 @@ static void mcount_entry(struct patch_probe_context *ctx)
 		ctx->user_data);
 }
 
-static void mcount_exit(struct patch_probe_context *ctx)
+static void mcount_exit(struct patch_probe_context *ctx, void **tls)
 {
 	struct ret_info *info;
+	struct ret_stack *ret_stack;
 
 	(void)ctx;
+
+	ret_stack = *tls;
 
 	if (NULL == ret_stack || ret_stack->cnt < 1) {
 		die("mcount_exit before mcount_entry!");

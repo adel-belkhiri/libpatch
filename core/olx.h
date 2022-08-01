@@ -19,6 +19,7 @@ struct olx_tls_buffers {
 	void *write_buf;
 	void *execute_buf;
 	struct ret_handler_info *ret_stack;
+	void *user_tls;
 };
 
 extern patch_err init_olx(void);

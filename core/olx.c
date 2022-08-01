@@ -75,6 +75,8 @@ struct olx_tls_buffers *get_tls_olx(void)
 		assert(MAP_FAILED != olx->write_buf);
 		assert(MAP_FAILED != olx->execute_buf);
 
+		olx->user_tls = NULL;
+
 		pthread_setspecific(olx_key, olx);
 	}
 

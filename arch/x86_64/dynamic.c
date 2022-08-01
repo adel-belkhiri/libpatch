@@ -213,7 +213,7 @@ static uptr do_dynamic_tp_entry(struct trampoline_info *tinfo,
 
 	ctx->user_data = linfo->user_data;
 
-	linfo->probe(ctx);
+	linfo->probe(ctx, &local_olx->user_tls);
 
 	ret = cast(uptr, local_olx->execute_buf + sizeof(post_info));
 
@@ -239,7 +239,7 @@ static uptr do_dynamic_post_tp_entry(struct patch_probe_context *ctx,
 	ctx->pc        = info->caller;
 	ctx->user_data = info->user_data;
 
-	info->post_probe(ctx);
+	info->post_probe(ctx, &local_olx->user_tls);
 
 	return info->k;
 }
@@ -316,7 +316,7 @@ uptr dynamic_tp_fentry_exit(struct patch_probe_context *ctx)
 	ctx->pc        = info->original_pc;
 	ctx->user_data = info->user_data;
 
-	info->ret_probe(ctx);
+	info->ret_probe(ctx, &local_olx->user_tls);
 
 	return info->original_pc;
 }
@@ -357,7 +357,7 @@ static uptr do_dynamic_tp_leaf_entry(struct trampoline_info *tinfo,
 	       cast(void*, tinfo->olx_addr),
 	       8 * tinfo->olx_size);
 
-	probe(ctx);
+	probe(ctx, &local_olx->user_tls);
 
 	errno = saved_errno;
 
@@ -390,7 +390,7 @@ static uptr do_dynamic_post_tp_leaf_entry(struct patch_probe_context *ctx)
 	memcpy(local_olx->write_buf + sizeof(*info) + sizeof(abs_jmp),
 	       &info->k, sizeof(uptr));
 
-	info->post_probe(ctx);
+	info->post_probe(ctx, &local_olx->user_tls);
 
 	return cast(uptr, local_olx->execute_buf + sizeof(*info));
 }

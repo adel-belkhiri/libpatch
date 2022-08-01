@@ -44,7 +44,7 @@ struct patch_probe_context {
 	patch_reg status;			   /*< Flags register.		  */
 };
 
-typedef void (*patch_probe)(struct patch_probe_context *ctx);
+typedef void (*patch_probe)(struct patch_probe_context *ctx, void **tls);
 
 typedef enum patch_opt_choice {
 	PATCH_OPT_HASHMAP_POW2_SIZE, /*< Power of two for the size of hashmaps.           */

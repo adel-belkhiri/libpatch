@@ -97,9 +97,10 @@ static struct function *get_functions(size_t *pcnt)
 	return realloc(functions, cnt * sizeof(*functions));
 }
 
-static void dummy_probe(struct patch_probe_context *ctx)
+static void dummy_probe(struct patch_probe_context *ctx, void **tls)
 {
-	(void) ctx;
+	(void)ctx;
+	(void)tls;
 }
 
 #define MAX_PENDING 50000

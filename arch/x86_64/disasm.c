@@ -63,7 +63,7 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 			switch (detail->groups[gi]) {
 			case CS_GRP_CALL:
 				dfunca->is_leaf = 0;
-				/* fallthrough! */
+				break;
 			case CS_GRP_JUMP:
 				for (size_t oi=0; oi<x86->op_count; ++oi) {
 					if (X86_OP_IMM != x86->operands[oi].type) {

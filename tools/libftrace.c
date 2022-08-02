@@ -93,7 +93,7 @@ static void mcount_entry(struct patch_probe_context *ctx, void **tls)
 	struct ret_info *info;
 	struct ret_stack *ret_stack;
 
-	ret_stack = *tls;
+	ret_stack   = *tls;
 
 	if (NULL == ret_stack) {
 		ret_stack = make_ret_stack(128);
@@ -106,12 +106,14 @@ static void mcount_entry(struct patch_probe_context *ctx, void **tls)
 
 	info->start_time = gettime();
 
+	#if 0
 	for (size_t i=0; i<2*(ret_stack->cnt - 1); ++i) {
 		fputc(' ', fout);
 	}
 
 	fprintf(fout, "%s() {\n",
 		ctx->user_data);
+	#endif
 }
 
 static void mcount_exit(struct patch_probe_context *ctx, void **tls)
@@ -129,12 +131,14 @@ static void mcount_exit(struct patch_probe_context *ctx, void **tls)
 
 	info = &ret_stack->infos[--ret_stack->cnt];
 
+	#if 0
 	for (size_t i=0; i<2*ret_stack->cnt; ++i) {
 		fputc(' ', fout);
 	}
 
 	fprintf(fout, "} [%llu ns]\n",
 		gettime() - info->start_time);
+	#endif
 }
 
 static void init(void)
@@ -167,7 +171,10 @@ static void init(void)
 
 	fsymbols = fopen(getenv("FTRACE_SYMBOLS"), "r");
 
-	assert(fsymbols);
+	if (!fsymbols) {
+		die("%m - %s", getenv("FTRACE_SYMBOLS"));
+	}
+
 	assert(fout);
 
 	ensure_patch(patch_init, options, array_size(options));

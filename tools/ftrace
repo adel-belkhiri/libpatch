@@ -13,7 +13,7 @@
   (format #t "Usage: ~a COMMAND [ARGS]..."
           (car (program-arguments))))
 
-(define* (run-command cmd args #:key debug?)
+(define* (run-command cmd args #:key debug? perf?)
   (maybe-setenv "FTRACE_SYMBOLS" "symbols.txt")
   (maybe-setenv "FTRACE_SYMBOL_OF" cmd)
   (maybe-setenv "FTRACE_DEBUG_PATH"
@@ -30,6 +30,16 @@
      "--args"
      cmd
      args))
+   (perf?
+    (apply
+     system*
+     "perf"
+     "record"
+     "--"
+     "env"
+     "LD_PRELOAD=./tools/libftrace.so"
+     cmd
+     args))
    (else
     (apply
      system*
@@ -39,7 +49,9 @@
      args))))
 
 (define (main args)
-  (match (cdr args)
-    (("debug!" cmd args ...) (run-command cmd args #:debug? #t))
-    ((cmd args ...) (run-command cmd args))
-    (_ (print-usage) (exit EXIT_FAILURE))))
+  (exit
+   (match (cdr args)
+     (("debug!" cmd args ...) (run-command cmd args #:debug? #t))
+     (("perf!" cmd args ...) (run-command cmd args #:perf? #t))
+     ((cmd args ...) (zero? (run-command cmd args)))
+     (_ (print-usage) EXIT_FAILURE))))

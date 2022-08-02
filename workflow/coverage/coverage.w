@@ -39,7 +39,7 @@ process list-symbols (with package
   DEBUG-FILE."
   packages "coreutils" "elfutils:bin" "findutils" "gawk"
       string-append package ":debug"
-  inputs : file "list-symbol.awk"
+  inputs : file "filter-symbols.awk"
   outputs
     . list:
     file work-dir / "symbol-list.txt"
@@ -53,7 +53,7 @@ process list-symbols (with package
       echo $(basename --suffix=.debug $debug_info) > {{outputs:of}}
 
       eu-nm --format=sysv $debug_info | \
-      awk --field-separator='|' --file=list-symbol.awk | \
+      awk --field-separator='|' --file=filter-symbols.awk | \
       sort | uniq > {{outputs:list}}
   }
 

@@ -1,0 +1,1 @@
+../../tools/filter-symbols.awk

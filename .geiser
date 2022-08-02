@@ -1,2 +1,3 @@
 ;; -*-Scheme-*-
-((@@ (system foreign-library) guile-extensions-path) '("."))
+((@@ (system foreign-library) guile-extensions-path) (list (getcwd)))
+(add-to-load-path (getcwd))

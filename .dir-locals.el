@@ -1,5 +1,6 @@
 ((nil
-  . ((eval . (defvar geiser-guile-init-file ".geiser"))
+  . ((eval . (defvar geiser-guile-init-file "./.geiser"))
+     (geiser-guile-binary . "./.geiser-guile")
      (projectile-project-compilation-cmd . "./tools/compile")
      (projectile-project-test-cmd . "./tools/run-all-tests")))))
  (scheme-mode

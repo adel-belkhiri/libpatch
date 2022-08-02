@@ -1,0 +1,2 @@
+#!/bin/sh
+exec guix shell --pure --development --file=.guix/libpatch.scm -- guile $@

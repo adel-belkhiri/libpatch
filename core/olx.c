@@ -26,6 +26,8 @@ static void drop_tls_olx(void *olx_raw)
 		munmap(olx->execute_buf, system_page_size);
 	}
 
+	buf_del(olx->ret_stack);
+
 	xfree(olx);
 }
 

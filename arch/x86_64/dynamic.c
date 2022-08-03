@@ -135,7 +135,7 @@ abort:
 		"movq %%rax, (%[write_buf], %[index], 8)\n\t"
 		"add $1, %[index]\n\t"
 		"cmp %[io_olx_size], %[index]\n\t"
-		"jb next_qword\n\t"
+		"jne next_qword\n\t"
 		"2:\n\t"
 		RSEQ_ASM_DEFINE_ABORT(4, "", abort)
 
@@ -324,7 +324,7 @@ uptr dynamic_tp_fentry_exit(struct patch_probe_context *ctx)
 static uptr do_dynamic_tp_leaf_entry(struct trampoline_info *tinfo,
 				     struct patch_probe_context *ctx)
 {
-	struct post_handler_info info;
+	struct post_handler_info *info;
 	uptr ret;
 	int saved_errno;
 	patch_probe probe;
@@ -336,7 +336,7 @@ static uptr do_dynamic_tp_leaf_entry(struct trampoline_info *tinfo,
 	ctx->user_data = tinfo->user_data;
 	probe          = tinfo->probe;
 	local_olx      = get_tls_olx();
-	ret            = cast(uptr, local_olx->execute_buf + sizeof(info));
+	ret            = cast(uptr, local_olx->execute_buf + sizeof(*info));
 
 	/*
 	 * To avoid multiple thread local storages, we use a little bit
@@ -345,15 +345,14 @@ static uptr do_dynamic_tp_leaf_entry(struct trampoline_info *tinfo,
 	 */
 	if (tinfo->post_probe) {
 
-		info.post_probe = tinfo->post_probe;
-		info.k          = ctx->pc + tinfo->post_probe_pc_offset;
-		info.caller     = ctx->pc;
-		info.user_data  = ctx->user_data;
-
-		memcpy(local_olx->write_buf, &info, sizeof(info));
+		info = local_olx->write_buf;
+		info->post_probe = tinfo->post_probe;
+		info->k          = ctx->pc + tinfo->post_probe_pc_offset;
+		info->caller     = ctx->pc;
+		info->user_data  = ctx->user_data;
 	}
 
-	memcpy(local_olx->write_buf + sizeof(info),
+	memcpy(local_olx->write_buf + sizeof(*info),
 	       cast(void*, tinfo->olx_addr),
 	       8 * tinfo->olx_size);
 

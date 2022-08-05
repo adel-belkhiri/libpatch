@@ -186,13 +186,13 @@ static uptr do_dynamic_tp_entry(struct trampoline_info *tinfo,
 				struct patch_probe_context *ctx,
 				struct olx_tls_buffers *local_olx)
 {
-	struct post_handler_info post_info;
+	struct post_handler_info *post_info;
 	void *write_buf;
 	uptr tag;
 	uptr ret;
 
 	tag       = ctx->pc;
-	write_buf = local_olx->write_buf + sizeof(post_info);
+	write_buf = local_olx->write_buf + sizeof(*post_info);
 
 	if (!copy_trampoline_info(tinfo, linfo, tag, write_buf)) {
 		/*
@@ -215,15 +215,16 @@ static uptr do_dynamic_tp_entry(struct trampoline_info *tinfo,
 
 	linfo->probe(ctx, &local_olx->user_tls);
 
-	ret = cast(uptr, local_olx->execute_buf + sizeof(post_info));
+	ret = cast(uptr, local_olx->execute_buf + sizeof(*post_info));
 
 	if (linfo->post_probe) {
-		post_info.post_probe = linfo->post_probe;
-		post_info.caller     = ctx->pc;
-		post_info.k          = ctx->pc + linfo->post_probe_pc_offset;
-		post_info.user_data  = ctx->user_data;
 
-		memcpy(local_olx->write_buf, &post_info, sizeof(post_info));
+		post_info = local_olx->write_buf;
+
+		post_info->post_probe = linfo->post_probe;
+		post_info->caller     = ctx->pc;
+		post_info->k          = ctx->pc + linfo->post_probe_pc_offset;
+		post_info->user_data  = ctx->user_data;
 	}
 out:
 	return ret;

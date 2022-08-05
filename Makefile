@@ -52,7 +52,7 @@ STRESS_GTESTS=$(wildcard tests/stress/test-*.scm)
 EXAMPLES=$(patsubst %.c,%,$(wildcard examples/*.c))
 
 # Tools
-TOOLS=tools/libinstrumenter.so tools/libftrace.so
+TOOLS=tools/libinstrumenter.so tools/libftrace.so tools/benchmark
 
 CPPFLAGS=-I. -Iinclude -iprefix include/libpatch -Iarch/$(ARCH) -include include/.libpatch/def.h
 CFLAGS+=-Wall -Wextra $(GCC_WARNINGS) -fvisibility=hidden
@@ -86,6 +86,9 @@ check-everything: check-fuzz check-stress
 
 print-%:
 	@echo $* = $($*)
+
+tools/benchmark: tools/benchmark.c libpatch.so
+	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -o $@ $^ -pthread
 
 tools/libinstrumenter.so: tools/instrumenter.c libpatch.so
 	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^

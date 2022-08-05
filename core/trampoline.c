@@ -70,6 +70,7 @@ static void add_pool(const char *name, size_t size,
 		pool->exec  = ex;
 	} else {
 		uint flags;
+		char map_name[128];
 
 		if (enable_wxe) {
 			flags = ALLOC_PAGE_WXORX;
@@ -77,7 +78,13 @@ static void add_pool(const char *name, size_t size,
 			flags = 0;
 		}
 
-		pool->write = alloc_page(flags, page_cnt, 0, &pool->exec);
+		snprintf(map_name, sizeof(map_name), "%s-trampoline", name);
+
+		pool->write = alloc_page(map_name,
+					 flags,
+					 page_cnt,
+					 0,
+					 &pool->exec);
 	}
 
 	pool->handlers.wr = pool->write + size - system_page_size;
@@ -135,7 +142,8 @@ static void add_after_null_pool(void)
 		flags |= ALLOC_PAGE_WXORX;
 	}
 
-	pool_write = alloc_page(flags,
+	pool_write = alloc_page("null-trampoline",
+				flags,
 				pool_size / system_page_size,
 				cast(uptr, begin),
 				&pool_exec);
@@ -164,7 +172,8 @@ static void add_heap_pool(void)
 	assert(0 == (pool_size & (system_page_size - 1)));
 
 	if (enable_wxe) {
-		pool_write = alloc_page(ALLOC_PAGE_WXORX | ALLOC_PAGE_HIJACK | ALLOC_PAGE_FIXED,
+		pool_write = alloc_page("heap-trampoline",
+					ALLOC_PAGE_WXORX | ALLOC_PAGE_HIJACK | ALLOC_PAGE_FIXED,
 					pool_size / system_page_size,
 					cast(uptr, pool_exec),
 					&pool_exec);
@@ -242,7 +251,8 @@ static void add_stack_pool(void)
 				flags |= ALLOC_PAGE_WXORX;
 			}
 
-			pool_write = alloc_page(flags,
+			pool_write = alloc_page("stack-trampoline",
+						flags,
 						pool_size / system_page_size,
 						cast(uptr, end),
 						&pool_exec);

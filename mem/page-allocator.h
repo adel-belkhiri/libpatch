@@ -11,6 +11,6 @@
 #define ALLOC_PAGE_WXORX  (1u << 0x1)
 #define ALLOC_PAGE_HIJACK (1u << 0x2)
 
-extern void *alloc_page(uint flags, size_t page_cnt, uptr at, void **execute_only);
+extern void *alloc_page(const char *name, uint flags, size_t page_cnt, uptr at, void **execute_only);
 
 #endif

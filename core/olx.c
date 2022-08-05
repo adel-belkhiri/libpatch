@@ -69,7 +69,8 @@ struct olx_tls_buffers *get_tls_olx(void)
 		/* TODO: Embed structure in page. */
 		olx = xmalloc(sizeof(*olx));
 
-		olx->write_buf = alloc_page(ALLOC_PAGE_WXORX, 1, 0,
+		olx->write_buf = alloc_page("tls-olx",
+					    ALLOC_PAGE_WXORX, 1, 0,
 					    &olx->execute_buf);
 
 		buf_new(olx->ret_stack);

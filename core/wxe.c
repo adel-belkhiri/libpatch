@@ -32,11 +32,15 @@ static void make_map(void *executable, u64 size,
 		     off_t offset, char *hijacked)
 {
 	struct map *map;
+	char name[128];
 
-	map   = xmalloc(sizeof(struct map));
+	map = xmalloc(sizeof(struct map));
+
+	snprintf(name, sizeof(name), "wxe:%p", executable);
 
 	if (enable_wxe) {
-		map->writable = alloc_page(ALLOC_PAGE_FLAGS,
+		map->writable = alloc_page(name,
+					   ALLOC_PAGE_FLAGS,
 					   size / system_page_size,
 					   cast(uptr, executable),
 					   &map->executable);

@@ -4,11 +4,19 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
+#include <limits.h>
+#include <stdio.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
 #include "core/const.h"
 #include "mem/page-allocator.h"
+
+static void fill_memfd_name(char *buf, size_t buf_size, const char *name)
+{
+	snprintf(buf, buf_size, "libpatch:%s", name);
+}
+#define fill_memfd_name(BUF, NAME) fill_memfd_name(BUF, sizeof(BUF), NAME)
 
 static void *fmap(size_t size, int prot, int flags, int fd)
 {
@@ -20,12 +28,15 @@ static void *fmap_fixed(void *at, size_t size, int prot, int flags, int fd)
 	return mmap(at, size, prot, flags | MAP_FIXED_NOREPLACE, fd, 0);
 }
 
-static void *vmap(size_t size, int prot, int flags)
+static void *vmap(const char *name, size_t size, int prot, int flags)
 {
 	int fd;
 	void *ret;
+	char memfd_name[PATH_MAX];
 
-	fd = memfd_create("libpatch", 0);
+	fill_memfd_name(memfd_name, name);
+
+	fd = memfd_create(memfd_name, 0);
 
 	if (fd < 0) {
 		ret = MAP_FAILED;
@@ -38,12 +49,16 @@ static void *vmap(size_t size, int prot, int flags)
 	return ret;
 }
 
-static void *vmap_fixed(void *at, size_t size, int prot, int flags)
+static void *vmap_fixed(const char *name, void *at,
+			size_t size, int prot, int flags)
 {
 	int fd;
 	void *ret;
+	char memfd_name[PATH_MAX];
 
-	fd = memfd_create("libpatch", 0);
+	fill_memfd_name(memfd_name, name);
+
+	fd = memfd_create(memfd_name, 0);
 
 	if (fd < 0) {
 		ret = MAP_FAILED;
@@ -62,13 +77,18 @@ static void *fmap_hijack(void *at, size_t size, int prot, int flags, int fd)
 	return mmap(at, size, prot, flags | MAP_FIXED, fd, 0);
 }
 
-static void *alloc_page_wxorx(uint flags, size_t size, uptr at, void **execute_only)
+static void *alloc_page_wxorx(const char *name,
+			      uint flags, size_t size, uptr at,
+			      void **execute_only)
 {
 	int fd;
 	void *wr_only;
 	void *ex_only;
+	char memfd_name[PATH_MAX];
 
-	fd      = memfd_create("libpatch", 0);
+	fill_memfd_name(memfd_name, name);
+
+	fd      = memfd_create(memfd_name, 0);
 	wr_only = MAP_FAILED;
 
 	if (unlikely(fd < 0)) {
@@ -113,7 +133,7 @@ out:
 	return wr_only;
 }
 
-void *alloc_page(uint flags, size_t page_cnt, uptr at, void **execute_only)
+void *alloc_page(const char *name, uint flags, size_t page_cnt, uptr at, void **execute_only)
 {
 	int prot;
 	void *ret;
@@ -122,7 +142,7 @@ void *alloc_page(uint flags, size_t page_cnt, uptr at, void **execute_only)
 	size = page_cnt * system_page_size;
 
 	if (flags & ALLOC_PAGE_WXORX) {
-		return alloc_page_wxorx(flags, size, at, execute_only);
+		return alloc_page_wxorx(name, flags, size, at, execute_only);
 	}
 
 	prot = PROT_READ | PROT_WRITE;
@@ -132,9 +152,9 @@ void *alloc_page(uint flags, size_t page_cnt, uptr at, void **execute_only)
 	}
 
 	if (flags & ALLOC_PAGE_FIXED) {
-		ret = vmap_fixed(cast(void*, at), size, prot, MAP_PRIVATE);
+		ret = vmap_fixed(name, cast(void*, at), size, prot, MAP_PRIVATE);
 	} else {
-		ret = vmap(size, prot, MAP_PRIVATE);
+		ret = vmap(name, size, prot, MAP_PRIVATE);
 	}
 
 	if (execute_only) {

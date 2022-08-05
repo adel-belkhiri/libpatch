@@ -25,7 +25,13 @@
   #:use-module (guix gexp)
   #:use-module ((guix licenses) #:prefix licenses:)
   #:use-module (guix packages)
-  #:use-module (guix utils))
+  #:use-module (guix utils)
+  #:use-module (srfi srfi-1)
+  #:use-module (workflow))
+
+(define (debug-inputs-for-tests)
+  (append-map (lambda (pkg) (list pkg (list pkg "debug")))
+              (list coreutils git-wf guile-3.0 gnu-make)))
 
 (define* (make-libpatch-package toolchain #:optional (name "libpatch"))
   (package
@@ -54,7 +60,8 @@
                             "tools/run-tests"
                             "tools/run-fuzz-tests"
                             "tools/test-driver"
-                            "tools/compile-scheme")
+                            "tools/compile-scheme"
+                            "tools/ftrace")
                (("/usr/bin/env") (which "env")))))
          (replace 'configure
            (lambda* _
@@ -64,15 +71,18 @@
     (inputs (list capstone elfutils librseq liburcu))
     (outputs '("out" "debug"))
     (native-inputs
-     (list
-      coreutils
-      toolchain
-      guile-3.0
-      pkg-config
-      texinfo
-      texi2html
-      texlive
-      zlib))
+     (append
+      (list
+       coreutils
+       (list elfutils "bin")
+       toolchain
+       guile-3.0
+       pkg-config
+       texinfo
+       texi2html
+       texlive
+       zlib)
+      (debug-inputs-for-tests)))
     (native-search-paths
      (list (search-path-specification
             (variable "GUILE_EXTENSIONS_PATH")

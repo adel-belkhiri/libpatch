@@ -1,2 +1,2 @@
 #!/bin/sh
-guix shell --pure guix gdb lcov guile-quickcheck perf -D -f .guix/libpatch.scm -- $@
+guix shell --load-path=.guix --pure gdb lcov guile-quickcheck perf -D -f .guix/libpatch.scm -- $@

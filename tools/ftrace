@@ -2,8 +2,12 @@
 -*-Scheme-*-
 !#
 
+(include "common.scm")
+
 (use-modules
- (ice-9 match))
+ (ice-9 match)
+ (srfi srfi-1)
+ (srfi srfi-26))
 
 (define-syntax-rule (maybe-setenv name form)
   (unless (getenv name)
@@ -13,11 +17,26 @@
   (format #t "Usage: ~a COMMAND [ARGS]..."
           (car (program-arguments))))
 
+(define (get-lib-debug-paths)
+  (string-join
+   (filter file-exists?
+           (or (and=> (getenv "LIBRARY_PATH")
+                      (lambda (paths)
+                        (map (cut string-append <> "/debug")
+                             (string-split paths #\:))))
+               '()))
+   ":" 'infix))
+
+(define (get-ldpreload)
+  (let ((asan (get-libasan-path)))
+    (if asan
+        (format #f "LD_PRELOAD=~a:./tools/libftrace" asan)
+        "LD_PRELOAD=./tools/libftrace")))
+
 (define* (run-command cmd args #:key debug? perf?)
   (maybe-setenv "FTRACE_SYMBOLS" "symbols.txt")
   (maybe-setenv "FTRACE_SYMBOL_OF" cmd)
-  (maybe-setenv "FTRACE_DEBUG_PATH"
-                (string-append (getenv "GUIX_ENVIRONMENT") "/lib/debug"))
+  (maybe-setenv "FTRACE_DEBUG_PATH" (get-lib-debug-paths))
   (cond
    (debug?
     (apply
@@ -26,7 +45,7 @@
      "--eval-command" "handle SIGPWR noprint pass"
      "--eval-command" "handle SIGXCPU noprint pass"
      "--eval-command" "handle SIGILL noprint pass"
-     "--eval-command" "set exec-wrapper env 'LD_PRELOAD=./tools/libftrace.so'"
+     "--eval-command" (format #f "set exec-wrapper env '~a'" (get-ldpreload))
      "--args"
      cmd
      args))
@@ -37,14 +56,14 @@
      "record"
      "--"
      "env"
-     "LD_PRELOAD=./tools/libftrace.so"
+     (get-ldpreload)
      cmd
      args))
    (else
     (apply
      system*
      "env"
-     "LD_PRELOAD=./tools/libftrace.so"
+     (get-ldpreload)
      cmd
      args))))
 

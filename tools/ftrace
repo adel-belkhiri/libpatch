@@ -30,8 +30,8 @@
 (define (get-ldpreload)
   (let ((asan (get-libasan-path)))
     (if asan
-        (format #f "LD_PRELOAD=~a:./tools/libftrace" asan)
-        "LD_PRELOAD=./tools/libftrace")))
+        (format #f "LD_PRELOAD=~a:./tools/libftrace.so" asan)
+        "LD_PRELOAD=./tools/libftrace.so")))
 
 (define* (run-command cmd args #:key debug? perf?)
   (maybe-setenv "FTRACE_SYMBOLS" "symbols.txt")

@@ -13,3 +13,4 @@
 #include ".libpatch/panic.h"
 #include ".libpatch/assert.h"
 #include ".libpatch/memory.h"
+#include ".libpatch/utils.h"

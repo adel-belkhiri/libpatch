@@ -1,8 +1,14 @@
 ((nil
-  . ((eval . (defvar geiser-guile-init-file "./.geiser"))
-     (geiser-guile-binary . "./.geiser-guile")
-     (projectile-project-compilation-cmd . "./tools/compile")
-     (projectile-project-test-cmd . "./tools/run-all-tests")))))
+  . ((eval .
+      (let ((root (locate-dominating-file
+                   default-directory ".dir-locals.el")))
+        (when root
+          (let ((real-root (directory-file-name (expand-file-name root))))
+            (setq-local geiser-guile-binary (concat real-root "/.geiser-guile"))
+            (setq-local projectile-project-compilation-cmd
+                        (concat real-root "/.projectile-compile"))
+            (setq-local projectile-project-test-cmd
+                        (concat real-root "/.projectile-test"))))))))
  (scheme-mode
   .
   ((indent-tabs-mode . nil)
@@ -123,3 +129,4 @@
    (eval . (modify-syntax-entry ?~ "'"))
    (eval . (modify-syntax-entry ?$ "'"))
    (eval . (modify-syntax-entry ?+ "'")))))
+

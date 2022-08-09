@@ -1,2 +1,0 @@
-#!/bin/sh
-./dev-env env NOCOLOR=1 make -j $(nproc) check

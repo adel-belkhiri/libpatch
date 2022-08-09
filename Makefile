@@ -73,6 +73,9 @@ all: libpatch.so $(TOOLS) $(GOBJECTS) $(DOCUMENTATION)
 check: all tests/libtest.so $(EXAMPLES)
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
 
+check-nocolor: all
+	$(QUIET_TESTS) NOCOLOR=1 ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
+
 check-fuzz: all tests/libtest.so $(EXAMPLES)
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-fuzz-tests $(SIMPLE_GTESTS)
 

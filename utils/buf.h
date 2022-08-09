@@ -39,7 +39,9 @@
 #ifdef DEBUG
 #  define BUF_DEFAULT_SIZE 1
 #else
-#  define BUF_DEFAULT_SIZE 16
+#  ifndef BUF_DEFAULT_SIZE
+#    define BUF_DEFAULT_SIZE 128
+#  endif
 #endif
 
 struct buf {

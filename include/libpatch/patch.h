@@ -7,6 +7,7 @@
 #ifndef LIBPATCH_PATCH_H
 #define LIBPATCH_PATCH_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #if __x86_64__

@@ -1,3 +1,9 @@
 # Guile related
 leak:libguile
 leak:iconv
+
+# In test-ftrace, some program leak data.  Try to LD_PRELOAD asan with date(3)
+# and you will see.
+leak:coreutils*
+leak:git
+leak:make

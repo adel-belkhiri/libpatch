@@ -49,7 +49,7 @@ static void drop_dfunc(struct dfunc *dfunc)
 
 	cs_free(dfunc->insns, dfunc->insns_cnt);
 
-	xfree(dfunc->sym);
+	free(dfunc->sym);
 	xfree(dfunc);
 }
 

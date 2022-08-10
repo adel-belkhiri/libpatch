@@ -233,7 +233,7 @@ static void drop_module_symbols_table(struct mod_sym_table *table)
 	}
 
 	xfree(table->symbols);
-	xfree(table->name);
+	free(table->name);
 }
 
 static char *get_exe(void)
@@ -290,7 +290,7 @@ patch_err init_dwarf(char **dpaths, const char *filter_module)
 
 		regcomp(&preg, path, REG_NOSUB);
 
-		xfree(exe);
+		free(exe);
 	}
 
 	dwfl_getmodules(handle, make_module_symbols_table, &preg, 0);

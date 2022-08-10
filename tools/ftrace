@@ -29,9 +29,10 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
    ":" 'infix))
 
 (define (get-ldpreload)
-  (let ((asan (get-libasan-path)))
-    (if asan
-        (format #f "LD_PRELOAD=~a:./tools/libftrace.so" asan)
+  (let ((preload (or (getenv "LD_PRELOAD")
+                     (get-libasan-path))))
+    (if preload
+        (format #f "LD_PRELOAD=~a:./tools/libftrace.so" preload)
         "LD_PRELOAD=./tools/libftrace.so")))
 
 (define* (run-command cmd args #:key debug? perf?)

@@ -73,7 +73,7 @@ all: libpatch.so $(TOOLS) $(GOBJECTS) $(DOCUMENTATION)
 check: all tests/libtest.so $(EXAMPLES)
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
 
-check-nocolor: all
+check-nocolor: all tests/libtest.so $(EXAMPLES)
 	$(QUIET_TESTS) NOCOLOR=1 ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
 
 check-fuzz: all tests/libtest.so $(EXAMPLES)
@@ -193,4 +193,4 @@ html: doc/libpatch.html
 %.html: %.texi $(wildcard doc/*.texi)
 	texi2any --html --output $@ --css-ref=https://dthompson.us/css/dthompson.css --css-include=doc/manual.css $<
 
-.PHONY: all check check-everything check-fuzz check-stress clean html info install install-cov pdf
+.PHONY: all check check-nocolor check-everything check-fuzz check-stress clean html info install install-cov pdf

@@ -9,6 +9,12 @@
                         (concat real-root "/.projectile-compile"))
             (setq-local projectile-project-test-cmd
                         (concat real-root "/.projectile-test"))))))))
+ (c-mode
+  . ((eval .
+     (font-lock-add-keywords nil
+                        '(("\\(cast\\)(\\([a-zA-Z_$][a-zA-Z0-9_$*]*\\),"
+                           (1 font-lock-keyword-face)
+                           (2 font-lock-type-face)))))))
  (scheme-mode
   .
   ((indent-tabs-mode . nil)

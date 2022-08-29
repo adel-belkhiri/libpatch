@@ -1,9 +1,10 @@
-#!/usr/bin/env -S guile --no-auto-compile -e main -s
--*-Scheme-*-
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (define (prepend-to-env name value)
-  (let ([old (getenv name)])
+  (let ((old (getenv name)))
     (if old
         (setenv name (format #f "~a:~a" value old))
         (setenv name value))))

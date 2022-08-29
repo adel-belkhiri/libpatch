@@ -57,15 +57,6 @@
     (arguments
      `(#:phases
        (modify-phases %standard-phases
-         (add-after 'unpack 'more-patch-source-shebangs
-           (lambda _
-             (substitute* '("pre-inst-env"
-                            "tools/run-tests"
-                            "tools/run-fuzz-tests"
-                            "tools/test-driver"
-                            "tools/compile-scheme"
-                            "tools/ftrace")
-               (("/usr/bin/env") (which "env")))))
          (replace 'configure
            (lambda* _
              (call-with-output-file ".config.mk"

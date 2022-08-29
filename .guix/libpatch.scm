@@ -26,12 +26,15 @@
   #:use-module ((guix licenses) #:prefix licenses:)
   #:use-module (guix packages)
   #:use-module (guix utils)
-  #:use-module (srfi srfi-1)
-  #:use-module (workflow))
+  #:use-module (srfi srfi-1))
 
 (define (debug-inputs-for-tests)
-  (append-map (lambda (pkg) (list pkg (list pkg "debug")))
-              (list coreutils git-wf guile-3.0 gnu-make)))
+  (append-map (lambda (pkg)
+                (list pkg (list pkg "debug")))
+              (list
+               coreutils
+               gnu-make
+               guile-3.0)))
 
 (define* (make-libpatch-package toolchain #:optional (name "libpatch"))
   (package

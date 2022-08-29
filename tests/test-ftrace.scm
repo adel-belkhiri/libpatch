@@ -73,6 +73,8 @@ sort | uniq | tee ~a"
       (delete-file (port-filename symbols-file))
       (close-port symbols-file))))
 
+(when (getenv "LIBPATCH_SKIP_INTEGRATION_TESTS")
+  (test-skip "ftrace"))
 (test-group "ftrace"
 
   (define-syntax-rule (test-ftrace name rest ...)
@@ -81,9 +83,6 @@ sort | uniq | tee ~a"
 
   (test-ftrace "make"
                #:command '("make" "--always-make" "--dry-run"))
-
-  (test-ftrace "git"
-               #:command '("git" "--help"))
 
   (test-ftrace "guile"
                #:debuginfo "libguile-3.0.so*.debug"

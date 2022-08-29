@@ -1,0 +1,28 @@
+image: guix
+packages:
+    - capstone
+    - coreutils
+    - coreutils:debug
+    - elfutils
+    - gcc-toolchain
+    - guile
+    - guile:debug
+    - make
+    - make:debug
+    - pkg-config
+    - liburcu
+    - librseq
+    - xz
+    - zlib
+sources:
+    - https://git.sr.ht/~old/libpatch
+tasks:
+    - configure: |
+        cd libpatch
+        echo "CC=gcc" > .config.mk
+    - build: |
+        cd libpatch
+        make
+    - check: |
+        cd libpatch
+        make check

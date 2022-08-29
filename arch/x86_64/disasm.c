@@ -63,6 +63,8 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 			switch (detail->groups[gi]) {
 			case CS_GRP_CALL:
 				dfunca->is_leaf = 0;
+				bb_entries = annotate_bb(bb_entries, dfunc,
+							 insn->address + insn->size);
 				break;
 			case CS_GRP_JUMP:
 				for (size_t oi=0; oi<x86->op_count; ++oi) {

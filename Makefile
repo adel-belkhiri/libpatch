@@ -30,6 +30,7 @@ guilescmdir?=$(datarootdir)/guile/site/3.0/libpatch
 ARCH?=$(shell uname --machine)
 CC?=gcc
 CFLAGS?=-Werror -O2 -g
+DEFS?=
 
 SOURCES=$(wildcard core/*.c mem/*.c utils/*.c arch/$(ARCH)/*.c)
 ASM_SOURCES=$(wildcard arch/$(ARCH)/*.S)
@@ -54,7 +55,14 @@ EXAMPLES=$(patsubst %.c,%,$(wildcard examples/*.c))
 # Tools
 TOOLS=tools/libinstrumenter.so tools/libftrace.so tools/benchmark
 
-CPPFLAGS=-I. -Iinclude -iprefix include/libpatch -Iarch/$(ARCH) -include include/.libpatch/def.h
+# Optional
+ifdef ENABLE_TRACEPOINTS
+DEPS += lttng-ust
+DEFS += -DENABLE_TRACEPOINTS
+endif
+
+# Flags
+CPPFLAGS= $(DEFS) -I. -Iinclude -iprefix include/libpatch -Iarch/$(ARCH) -include include/.libpatch/def.h
 CFLAGS+=-Wall -Wextra $(GCC_WARNINGS) -fvisibility=hidden
 
 CPPFLAGS+=$(shell pkg-config --cflags-only-I $(DEPS))

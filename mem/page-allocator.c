@@ -11,6 +11,7 @@
 
 #include "core/const.h"
 #include "mem/page-allocator.h"
+#include "utils/io.h"
 
 static void fill_memfd_name(char *buf, size_t buf_size, const char *name)
 {
@@ -34,18 +35,24 @@ static void *vmap(const char *name, size_t size, int prot, int flags)
 	void *ret;
 	char memfd_name[PATH_MAX];
 
+	ret = MAP_FAILED;
+
 	fill_memfd_name(memfd_name, name);
 
 	fd = memfd_create(memfd_name, 0);
 
 	if (fd < 0) {
-		ret = MAP_FAILED;
-	} else {
-		ftruncate(fd, size);
-		ret = fmap(size, prot, flags, fd);
-		close(fd);
+		goto failed_memfd;
 	}
 
+	if (safe_ftruncate(fd, size) < 0) {
+		goto out;
+	}
+
+	ret = fmap(size, prot, flags, fd);
+out:
+	close(fd);
+failed_memfd:
 	return ret;
 }
 
@@ -56,24 +63,30 @@ static void *vmap_fixed(const char *name, void *at,
 	void *ret;
 	char memfd_name[PATH_MAX];
 
+	ret = MAP_FAILED;
+
 	fill_memfd_name(memfd_name, name);
 
 	fd = memfd_create(memfd_name, 0);
 
 	if (fd < 0) {
-		ret = MAP_FAILED;
-	} else {
-		ftruncate(fd, size);
-		ret = fmap_fixed(at, size, prot, flags, fd);
-		close(fd);
+		goto failed_memfd;
 	}
 
+	if (safe_ftruncate(fd, size) < 0) {
+		goto out;
+	}
+
+	ret = fmap_fixed(at, size, prot, flags, fd);
+out:
+	close(fd);
+failed_memfd:
 	return ret;
 }
 
 static void *fmap_hijack(void *at, size_t size, int prot, int flags, int fd)
 {
-	write(fd, at, size);
+	full_write(fd, at, size);
 	return mmap(at, size, prot, flags | MAP_FIXED, fd, 0);
 }
 
@@ -95,7 +108,7 @@ static void *alloc_page_wxorx(const char *name,
 		goto out;
 	}
 
-	if (ftruncate(fd, size) < 0) {
+	if (safe_ftruncate(fd, size) < 0) {
 		goto bad_truncate;
 	}
 

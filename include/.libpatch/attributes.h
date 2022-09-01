@@ -22,6 +22,8 @@
 #  define __alloc __attribute__((__malloc__))
 #  ifdef __clang__
 #    define __malloc(...) __attribute__((__malloc__))
+#  elif __GNUC__ < 11
+#    define __malloc(...) __attribute__((__malloc__))
 #  else
 #    define __malloc(...) __attribute__((__malloc__, __malloc__(__VA_ARGS__)))
 #  endif

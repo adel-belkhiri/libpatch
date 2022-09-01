@@ -1,0 +1,26 @@
+image: debian/sid
+packages:
+    - coreutils
+    - findutils
+    - gcc
+    - guile-3.0-dev
+    - libcapstone-dev
+    - libdw-dev
+    - libunwind-dev
+    - liburcu-dev
+    - make
+    - pkg-config
+sources:
+    - https://git.sr.ht/~old/libpatch
+environment:
+    LIBPATCH_SKIP_INTEGRATION_TESTS: true
+tasks:
+    - configure: |
+        cd libpatch
+        echo "CC=gcc" > .config.mk
+    - build: |
+        cd libpatch
+        make
+    - check: |
+        cd libpatch
+        make check

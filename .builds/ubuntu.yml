@@ -1,21 +1,19 @@
-image: guix
+image: ubuntu/lts
 packages:
-    - capstone
     - coreutils
-    - coreutils:debug
-    - elfutils
-    - gcc-toolchain
-    - guile
-    - guile:debug
+    - findutils
+    - gcc
+    - guile-3.0-dev
+    - libcapstone-dev
+    - libdw-dev
+    - libunwind-dev
+    - liburcu-dev
     - make
-    - make:debug
     - pkg-config
-    - liburcu
-    - librseq
-    - xz
-    - zlib
 sources:
     - https://git.sr.ht/~old/libpatch
+environment:
+    LIBPATCH_SKIP_INTEGRATION_TESTS: true
 tasks:
     - configure: |
         cd libpatch
@@ -26,3 +24,4 @@ tasks:
     - check: |
         cd libpatch
         make check
+

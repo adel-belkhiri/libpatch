@@ -11,7 +11,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (srfi srfi-26))
 
 (define (run-test name)
-  (format #t ">>>>> Begin test-suite: ~a\n" name)
+  (format #t ">>>>> Begin test-suite: ~a\n~!" name)
   (define ret
     (success-value
      (system* "./tools/test-driver"
@@ -24,7 +24,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                (if (getenv "NOCOLOR")
                    "no"
                    "yes")))))
-  (format #t "<<<<< End test-suite: ~a [~a]\n" name ret)
+  (format #t "<<<<< End test-suite: ~a [~a]\n~!" name ret)
   ret)
 
 (define (main args)

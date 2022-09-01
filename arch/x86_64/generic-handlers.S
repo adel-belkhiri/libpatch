@@ -13,18 +13,21 @@ generic_post_handler:
 	 * We're coming from the OLX buffer.  We need to simulate a call to
 	 * change the return value.
 	 */
-	push %rax
 	push %rdi
+	push %rax
 	xor %rdi, %rdi
 generic_handler:
+	.cfi_startproc
 	/*
-	 * [ctx...]:  <- SP
-	 * 0x90(%rsp): flags <- SP
-	 * 0x98(%rsp): %rdi
-	 * 0xa0(%rsp): PC
+	 * [ctx...]:   <- SP
+	 * 0x90(%rsp): flags
+	 * 0x98(%rsp): PC (trampoline)
+	 * 0xa0(%rsp): %rdi
 	 */
 	pushf
+	.cfi_adjust_cfa_offset 0x8
 	sub $0x90, %rsp
+	.cfi_adjust_cfa_offset 0x90
 
 	/* gregs */
 	movq %rax,   16(%rsp)
@@ -33,9 +36,9 @@ generic_handler:
 	movq %rdx,   40(%rsp)
 	movq %rsi,   48(%rsp)
 
-	/* Real %rdi is on the stack already. */
-	movq 0x98(%rsp), %rsi
-	movq %rsi,   56(%rsp)
+	/* Real %rdi is on the stack. */
+	movq 0xa0(%rsp), %rsi
+	movq %rsi, 56(%rsp)
 
 	movq %rbp,   64(%rsp)
 	movq %r8,    72(%rsp)
@@ -47,50 +50,35 @@ generic_handler:
 	movq %r14,   120(%rsp)
 	movq %r15,   128(%rsp)
 
-	/* pc:
-	 *
-	 * 152 (ctx) + 8 (%rdi).
-	 *
-	 * Minus 5 which is the size of the call.
-	 */
-	movq 0xa0(%rsp), %rsi
-	subq $5, %rsi
-	movq %rsi, 0(%rsp)
-
-	/* sp:
-	 *
-	 * 152 (ctx) + 8 (%rdi) + 8 (caller).
-	 */
-	movq %rsp, %rsi
-	addq $0xa8, %rsi
+	/* Stack pointer. */
+	lea 0xa8(%rsp), %rsi
 	movq %rsi, 8(%rsp)
-
-	/* user_data 136(%rsp) */
 
 	/* Pass context as second parameter. */
 	movq %rsp, %rsi
 
+	/* Use preserved register as base. */
+	movq %rsp, %rbp
+	.cfi_def_cfa_register %rbp
+
 	/*
 	 * Save original stack pointer.
 	 *
-	 * NOTE!  This double push %rdi is not a bug!  It's required to keep
+	 * NOTE!  This double push %rbp is not a bug!  It's required to keep
 	 * alignment with 16-byte as demanded by System V ABI.
-	 */
+	*/
 	andq $0xfffffffffffffff0, %rsp
-	push %rsi
-	push %rsi
+	push %rbp
+	push %rbp
 
 	call dynamic_tp_entry
 
 	/* Restore original stack pointer. */
 	pop %rsp
+	.cfi_def_cfa_register %rsp
 
-	/* Store continuation (OLX).
-	 *
-	 * 152 (ctx) + 8 (%rdi)
-	 */
-	movq %rax, 0xa0(%rsp)
-
+	/* Store continuation (OLX). */
+	movq %rax, 0x98(%rsp)
 
 	/* Restore gregs. */
 	movq 16(%rsp),	%rax
@@ -98,8 +86,8 @@ generic_handler:
 	movq 32(%rsp),	%rcx
 	movq 40(%rsp),	%rdx
 	movq 48(%rsp),	%rsi
-	/* movq 56(%rsp), %rdi Already on the stack. */
-	movq 64(%rsp),	%rbp
+	/* movq 56(%rsp), %rdi ; Restored by OLX buffer. */
+	movq 64(%rsp), %rbp
 	movq 72(%rsp),	%r8
 	movq 80(%rsp),	%r9
 	movq 88(%rsp),	%r10
@@ -111,9 +99,9 @@ generic_handler:
 
 	/* Restore stack and flags. */
 	add $0x90, %rsp
+	.cfi_adjust_cfa_offset -0x90
 	popf
-
-	/* Restore original %rdi. */
-	pop %rdi
+	.cfi_adjust_cfa_offset -0x8
 
 	retq
+	.cfi_endproc

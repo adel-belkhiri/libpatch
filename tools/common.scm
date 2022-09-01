@@ -23,5 +23,5 @@
     (when path
       (setenv*
        ("LD_PRELOAD" path)
-       ("LSAN_OPTIONS" (format #f "suppressions=~a/.lsan-suppress.txt:"
+       ("LSAN_OPTIONS" (format #f "suppressions=~a/.lsan-suppress.txt"
                                (getcwd)))))))

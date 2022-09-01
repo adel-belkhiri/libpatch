@@ -40,8 +40,8 @@ void patch_panic(const char *file, int linum, const char *func_name, const char 
 	va_end(ap);
 
 	fprintf(stderr,
-		"Thread `%s` panicked at [%s:%d] in %s(): %s\n",
-		thread_name, file, linum, func_name, buf);
+		"Thread [%d] `%s` panicked at [%s:%d] in %s(): %s\n",
+		gettid(), thread_name, file, linum, func_name, buf);
 
 	fprintf(stderr, "Backtrace:\n%s", bar);
 	size = backtrace(bt, array_size(bt));

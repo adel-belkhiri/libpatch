@@ -8,19 +8,28 @@
 	.type leaf_handler, %function
 	.global leaf_post_handler
 	.type leaf_post_handler, %function
+
+	/*
+	 * We're coming from the OLX buffer.  We need to simulate a call to
+	 * change the return value.
+	 */
 leaf_post_handler:
 	lea -128(%rsp), %rsp
 	push %rdi
+	push %rax
 	xor %rdi, %rdi
 leaf_handler:
-	pushf
-
+	.cfi_startproc
 	/*
-	 * 144 (ctx - flags)
+	 * [ctx...]:   <- SP
+	 * 0x90(%rsp): flags
+	 * 0x98(%rsp): PC (trampoline)
+	 * 0xa0(%rsp): %rdi
 	 */
+	pushf
+	.cfi_adjust_cfa_offset 0x8
 	sub $0x90, %rsp
-
-	/* status 0(%rsp) */
+	.cfi_adjust_cfa_offset 0x90
 
 	/* gregs */
 	movq %rax,   16(%rsp)
@@ -30,8 +39,8 @@ leaf_handler:
 	movq %rsi,   48(%rsp)
 
 	/* Real %rdi is on the stack. */
-	movq 0x98(%rsp), %rsi
-	movq %rsi,   56(%rsp)
+	movq 0xa0(%rsp), %rsi
+	movq %rsi, 56(%rsp)
 
 	movq %rbp,   64(%rsp)
 	movq %r8,    72(%rsp)
@@ -43,45 +52,34 @@ leaf_handler:
 	movq %r14,   120(%rsp)
 	movq %r15,   128(%rsp)
 
-	/* pc:
-	 *
-	 * Since we're coming from a leaf function, the program counter
-	 * is the trampoline tag.
-	 *
-	 * 0(%rsp)
-	 */
-
-	/* sp:
-	 *
-	 * 128 (red-zone) + 152 (ctx) + 8 (%rdi).
-	 */
-	movq %rsp, %rsi
-	addq $0x120, %rsi
+	/* Stack pointer. (0x8 + 128 [redzone]) */
+	lea 0x128(%rsp), %rsi
 	movq %rsi, 8(%rsp)
-
-	/* user_data 144(%rsp) */
 
 	/* Pass context as second parameter. */
 	movq %rsp, %rsi
 
+	/* Use preserved register as base. */
+	movq %rsp, %rbp
+	.cfi_def_cfa_register %rbp
+
 	/*
 	 * Save original stack pointer.
 	 *
-	 * NOTE!  This double push %rdi is not a bug!  It's required to keep
+	 * NOTE!  This double push %rbp is not a bug!  It's required to keep
 	 * alignment with 16-byte as demanded by System V ABI.
-	 */
+	*/
 	andq $0xfffffffffffffff0, %rsp
-	push %rsi
-	push %rsi
+	push %rbp
+	push %rbp
 
 	call dynamic_tp_leaf_entry
 
+	/* Restore original stack pointer. */
 	pop %rsp
+	.cfi_def_cfa_register %rsp
 
-	/*
-	 * Store continuation (OLX)
-	 * into where %rdi is currently saved.
-	 */
+	/* Store continuation (OLX). */
 	movq %rax, 0x98(%rsp)
 
 	/* Restore gregs. */
@@ -90,8 +88,8 @@ leaf_handler:
 	movq 32(%rsp),	%rcx
 	movq 40(%rsp),	%rdx
 	movq 48(%rsp),	%rsi
-	movq 56(%rsp),	%rdi
-	movq 64(%rsp),	%rbp
+	/* movq 56(%rsp), %rdi ; Restored by OLX buffer. */
+	movq 64(%rsp), %rbp
 	movq 72(%rsp),	%r8
 	movq 80(%rsp),	%r9
 	movq 88(%rsp),	%r10
@@ -101,7 +99,11 @@ leaf_handler:
 	movq 120(%rsp), %r14
 	movq 128(%rsp), %r15
 
+	/* Restore stack and flags. */
 	add $0x90, %rsp
+	.cfi_adjust_cfa_offset -0x90
 	popf
+	.cfi_adjust_cfa_offset -0x8
 
-	ret
+	retq
+	.cfi_endproc

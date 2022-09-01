@@ -92,7 +92,7 @@
 (define* (queue type probe addr
                 #:key
                 fentry?
-                (post-probe %null-pointer)
+                post-probe?
                 (user-data %null-pointer))
   (let* ((type (case type
                  ((install) ffi:PATCH_OP_INSTALL)
@@ -102,10 +102,11 @@
                             (list type
                                   (ffi:make-patch-addr addr)
                                   probe
-                                  post-probe
                                   user-data
+                                  %null-pointer
                                   0)))
-         (flags (or (and fentry? ffi:PATCH_FENTRY) 0)))
+         (flags (logior (if fentry? ffi:PATCH_FENTRY 0)
+                        (if post-probe? ffi:PATCH_POST_PROBE 0))))
     (if (apply queue% (list flags op))
         (last (parse-c-struct op ffi:<patch-struct/operation>))
         (raise-exception (&bad-op! type probe addr)))))
@@ -140,7 +141,8 @@
                            (1+ k)))
                      vec))))))
       (lambda ()
-        (ffi:drop-results (dereference-pointer presults))))))
+        (ffi:drop-results (dereference-pointer presults)
+                          (car (parse-c-struct pcount (list size_t))))))))
 
 (define (configure what value)
   (configure%

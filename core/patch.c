@@ -18,6 +18,13 @@
 
 static CDS_LIST_HEAD(patches_list);
 
+static void drop_patch_userdata(struct patch_struct *patch)
+{
+	if (patch->tp.free_user) {
+		patch->tp.free_user(patch->tp.user_data);
+	}
+}
+
 static patch_err make_patch(const struct patch_tp *tp, struct patch_struct **ppatch)
 {
 	struct patch_struct *patch;
@@ -31,6 +38,7 @@ static patch_err make_patch(const struct patch_tp *tp, struct patch_struct **ppa
 
 	if (PATCH_OK != err) {
 		err_push("make_patch at <%s+%zu>", tp->dfunc->sym, tp->func_off);
+		drop_patch_userdata(patch);
 		xfree(patch);
 		*ppatch = NULL;
 	} else {
@@ -46,6 +54,7 @@ static void drop_patch(struct patch_struct *patch)
 {
 	drop_patch_arch(patch);
 	cds_list_del(&patch->node);
+	drop_patch_userdata(patch);
 	xfree(patch);
 }
 
@@ -117,11 +126,14 @@ struct patch_struct_ref *find_patch(uptr at, struct cds_hlist_head *map)
 
 	index = at & (hash_table_bucket_count - 1);
 
-	if (map) {
-		head = &map[index];
-	} else {
-		head = &current_patches_map[index];
+	if (!map) {
+		map = current_patches_map;
+		if (!map) {
+			return NULL;
+		}
 	}
+
+	head = &map[index];
 
 	cds_hlist_for_each_entry_2(ref, head, hnode) {
 
@@ -189,7 +201,7 @@ static patch_err add_patch(struct patch_tp *tp,
 
 	INIT_ERR(ret, "add_patch");
 
-	ret  = make_patch(tp, &patch);
+	ret = make_patch(tp, &patch);
 
 	if (PATCH_OK != ret) {
 		goto no_patch;
@@ -336,10 +348,6 @@ patch_err patch_queue(u64 flags, patch_op *op)
 			goto bad_probe;
 		}
 
-		if ((flags & PATCH_FENTRY) && !op->post_probe) {
-			op->post_probe = op->probe;
-		}
-
 		Q = &to_patch;
 
 		break;
@@ -351,6 +359,10 @@ patch_err patch_queue(u64 flags, patch_op *op)
 		err_push("Invalid operation type");
 		ret = PATCH_EINVAL;
 		goto bad_op_type;
+	}
+
+	if (flags & PATCH_FENTRY) {
+		flags |= PATCH_POST_PROBE;
 	}
 
 	/* Symbol + insn offset. */
@@ -376,8 +388,8 @@ patch_err patch_queue(u64 flags, patch_op *op)
 	pop->type          = op->type;
 	pop->tp.flags      = flags;
 	pop->tp.probe      = op->probe;
-	pop->tp.post_probe = op->post_probe;
 	pop->tp.user_data  = op->user_data;
+	pop->tp.free_user  = op->free_user;
 	pop->tp.dfunc      = dfunc;
 	pop->tp.func_off   = func_insn_offset;
 	pop->err           = false;
@@ -419,7 +431,7 @@ patch_err patch_uninstall_all(void)
 		ret = PATCH_EFINI;
 	}
 
-	patch_drop_results(results);
+	patch_drop_results(results, results_count);
 
 	return ret;
 }
@@ -620,7 +632,7 @@ no_op:
 }
 
 __public
-patch_err patch_drop_results(patch_result *results)
+patch_err patch_drop_results(patch_result *results, size_t results_cnt)
 {
 	patch_err ret;
 
@@ -629,7 +641,10 @@ patch_err patch_drop_results(patch_result *results)
 
 	ret = PATCH_OK;
 
-	free(results->details);
+	for (size_t i=0; i<results_cnt; ++i) {
+		free(results[i].details);
+	}
+
 	xfree(results);
 
 	RETURN_ERR(ret);
@@ -696,9 +711,9 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 
 
 	init_or_oops(init_const, const_oops);
-	init_or_oops(init_rseq, rseq_oops);
+	init_or_oops(init_gc, gc_oops);
 	init_or_oops(init_trampoline, trampoline_oops);
-	init_or_oops(init_olx, olx_oops);
+	init_or_oops(init_tls, tls_oops);
 	init_or_oops(init_disasm, disasm_oops);
 	init_or_oops(init_dwarf, dwarf_oops, debug_paths, filter_module);
 	init_or_oops(init_wxe, wxe_oops);
@@ -716,12 +731,12 @@ wxe_oops:
 dwarf_oops:
 	fini_disasm();
 disasm_oops:
-	fini_olx();
-olx_oops:
+	fini_tls();
+tls_oops:
 	fini_trampoline();
 trampoline_oops:
-	fini_rseq();
-rseq_oops:
+	fini_gc();
+gc_oops:
 const_oops:
 	drop_patches_map(current_patches_map);
 	current_patches_map = NULL;
@@ -743,18 +758,17 @@ patch_err patch_fini(void)
 
 	ret = patch_uninstall_all();
 
-	drop_patches_map(current_patches_map);
-	current_patches_map = NULL;
+	synchronize_maps(NULL);
 
 	patch_fini_arch();
+	fini_wxe();
 
 	(void)fini_disasm();
 	(void)fini_dwarf();
 
-	fini_olx();
+	fini_tls();
 	fini_trampoline();
-	fini_rseq();
-	fini_wxe();
+	(void)fini_gc;
 
 	fini_err();
 not_initialized:

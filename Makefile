@@ -35,7 +35,7 @@ DEFS?=
 SOURCES=$(wildcard core/*.c mem/*.c utils/*.c arch/$(ARCH)/*.c)
 ASM_SOURCES=$(wildcard arch/$(ARCH)/*.S)
 OBJECTS=$(SOURCES:%.c=%.o) $(ASM_SOURCES:%.S=%.o)
-DEPS=capstone libdw librseq liburcu-bp
+DEPS=capstone libdw libunwind-ptrace liburcu-bp
 
 # Test library
 TSOURCES=$(wildcard tests/libtest/*.S tests/libtest/$(ARCH)/*.S)
@@ -51,6 +51,9 @@ STRESS_GTESTS=$(wildcard tests/stress/test-*.scm)
 
 # Example tests
 EXAMPLES=$(patsubst %.c,%,$(wildcard examples/*.c))
+
+# Native tests
+NATIVES=$(patsubst %.c,%,$(wildcard tests/natives/*.c))
 
 # Tools
 TOOLS=tools/libinstrumenter.so tools/libftrace.so tools/benchmark
@@ -78,13 +81,13 @@ endif
 
 all: libpatch.so $(TOOLS) $(GOBJECTS) $(DOCUMENTATION)
 
-check: all tests/libtest.so $(EXAMPLES)
+check: all tests/libtest.so $(EXAMPLES) $(NATIVES)
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
 
-check-nocolor: all tests/libtest.so $(EXAMPLES)
+check-nocolor: all tests/libtest.so $(EXAMPLES) $(NATIVES)
 	$(QUIET_TESTS) NOCOLOR=1 ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
 
-check-fuzz: all tests/libtest.so $(EXAMPLES)
+check-fuzz: all tests/libtest.so $(EXAMPLES) $(NATIVES)
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-fuzz-tests $(SIMPLE_GTESTS)
 
 check-stress: all $(GOBJECTS) tests/libtest.so
@@ -126,6 +129,9 @@ tests/%.o: tests/%.S
 
 examples/%: examples/%.c libpatch.so
 	$(QUIET_CC) $(CC) -O0 -falign-functions -falign-jumps -falign-labels -falign-loops -g -Wl,-rpath=$(shell pwd) -L. -I include/ -o $@ $< -lpatch
+
+tests/natives/%: tests/natives/%.c libpatch.so
+	$(QUIET_CC) $(CC) -O0 -falign-functions -falign-jumps -falign-labels -falign-loops -g -Wl,-rpath=$(shell pwd) -L. -I include/ -o $@ $< -lpatch -pthread
 
 LCOV=lcov --rc lcov_branch_coverage=1
 

@@ -1,0 +1,148 @@
+/*
+ * SPDX-License-Identifier: LGPL-2.1-only
+ *
+ * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+ */
+
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/ptrace.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <stdio.h>
+
+#include "core/internal.h"
+
+static void apply_to_thread(pid_t tid, int task_dir_fd, const char *pathname,
+			    int (*proc)(void *data, pid_t), void *data)
+{
+	int task_fd;
+	int err;
+	int status;
+	int sig;
+
+	err = ptrace(PTRACE_ATTACH, tid, NULL, NULL);
+
+	if (err < 0) {
+		return;
+	}
+
+	while (1) {
+
+		waitpid(tid, &status, 0);
+
+		/* Dead? */
+		if (!WIFSTOPPED(status)) {
+			goto detach;
+
+		}
+
+		sig = WSTOPSIG(status);
+
+		if (SIGSTOP == sig) {
+			break;
+		}
+
+		ptrace(PTRACE_CONT, tid, NULL, sig);
+	}
+
+	task_fd = openat(task_dir_fd, pathname, O_PATH);
+
+	if (task_fd < 0) {
+		/*
+		 * Thread is probably dead at that point.  We can still try to
+		 * detach from it.  Not sure if doing otherwise would prevent
+		 * from reaping it.  Anyway, the call will simply fail if it's
+		 * the wrong thread.
+		 */
+		goto detach;
+	}
+
+	proc(data, tid);
+
+	close(task_fd);
+detach:
+	ptrace(PTRACE_DETACH, tid, NULL, 0);
+}
+
+static patch_err do_apply_to_all_threads(pid_t skip, int task_dir_fd,
+					 int (*proc)(void *data, pid_t),
+					 void *data)
+{
+	DIR *dirp;
+	patch_err err;
+	struct dirent *dirent;
+
+	err = PATCH_EFAIL;
+
+	dirp = fdopendir(task_dir_fd);
+
+	if (!dirp) {
+		goto out;
+	}
+
+	while (NULL != (dirent = readdir(dirp))) {
+
+		pid_t tid;
+		int rd;
+
+		rd = sscanf(dirent->d_name, "%d", &tid);
+
+		if (1 != rd) {
+			continue;
+		}
+
+		/* Don't apply to the thread that fork us to avoid deadlock! */
+		if (tid == skip) {
+			continue;
+		}
+
+		apply_to_thread(tid, task_dir_fd, dirent->d_name, proc, data);
+	}
+
+	closedir(dirp);
+
+	err = PATCH_OK;
+out:
+	return err;
+}
+
+patch_err apply_to_all_threads(int (*proc)(void *data, pid_t),
+			       void *data)
+{
+	int status;
+	int task_dir_fd;
+	patch_err err;
+	pid_t me;
+	pid_t tracer;
+
+	task_dir_fd = open("/proc/self/task", O_DIRECTORY | O_RDONLY);
+
+	if (task_dir_fd < 0) {
+		err = PATCH_ESYS;
+		err_push("Can't open /proc/self/task: %m");
+		goto out;
+	}
+
+	me     = gettid();
+	tracer = fork();
+
+	switch (tracer) {
+	case -1:
+		panic("Could not fork() - %m");
+	case 0:
+		_exit(do_apply_to_all_threads(me, task_dir_fd, proc, data));
+	default:
+		waitpid(tracer, &status, 0);
+	}
+
+	if (WIFEXITED(status)) {
+		err = status;
+	} else {
+		err = PATCH_ESYS;
+	}
+
+	close(task_dir_fd);
+out:
+	return err;
+}

@@ -14,6 +14,8 @@
   #:use-module (gnu packages gdb)
   #:use-module (gnu packages guile)
   #:use-module (gnu packages guile-xyz)
+  #:use-module (gnu packages instrumentation)
+  #:use-module (gnu packages libunwind)
   #:use-module (gnu packages llvm)
   #:use-module (gnu packages package-management)
   #:use-module (gnu packages pkg-config)
@@ -28,15 +30,7 @@
   #:use-module (guix utils)
   #:use-module (srfi srfi-1))
 
-(define (debug-inputs-for-tests)
-  (append-map (lambda (pkg)
-                (list pkg (list pkg "debug")))
-              (list
-               coreutils
-               gnu-make
-               guile-3.0)))
-
-(define* (make-libpatch-package toolchain #:optional (name "libpatch"))
+(define (make-libpatch-package% name)
   (package
     (name name)
     (version "1.2.0")
@@ -62,21 +56,29 @@
              (call-with-output-file ".config.mk"
                (lambda (port)
                  (format port "prefix=~a\n" %output))))))))
-    (inputs (list capstone elfutils librseq liburcu))
+    (propagated-inputs
+     (list
+      capstone
+      elfutils
+      lttng-ust
+      libunwind
+      liburcu))
     (outputs '("out" "debug"))
     (native-inputs
      (append
       (list
        coreutils
-       (list elfutils "bin")
-       toolchain
+       (list coreutils "debug") ;; test-ftrace.scm
+       (list elfutils "bin") ;; For eu-nm in test-ftrace.scm
        guile-3.0
+       (list guile-3.0 "debug") ;; test-ftrace.scm
+       gnu-make
+       (list gnu-make "debug") ;; test-ftrace.scm
        pkg-config
        texinfo
        texi2html
        texlive
-       zlib)
-      (debug-inputs-for-tests)))
+       zlib)))
     (native-search-paths
      (list (search-path-specification
             (variable "GUILE_EXTENSIONS_PATH")
@@ -89,11 +91,24 @@ possible coverage.  the library support many popular hardware architecture.")
     (home-page "https://gitlab.com/oldiob/libpatch")
     (license (list licenses:lgpl2.1 licenses:expat licenses:gpl3+))))
 
-(define-public libpatch-gcc-12
-  (make-libpatch-package gcc-toolchain-12 "libpatch-gcc-12"))
+(define* (make-libpatch-package toolchain name)
+  (package-with-c-toolchain (make-libpatch-package% name)
+                            `(("toolchain" ,toolchain))))
 
 (define-public libpatch
-  (make-libpatch-package gcc-toolchain-11))
+  (make-libpatch-package gcc-toolchain-12 "libpatch"))
+
+(define-public libpatch-gcc-11
+  (make-libpatch-package gcc-toolchain-11 "libpatch-gcc-11"))
+
+(define-public libpatch-gcc-10
+  (make-libpatch-package gcc-toolchain-10 "libpatch-gcc-10"))
+
+(define-public libpatch-gcc-9
+  (make-libpatch-package gcc-toolchain-9 "libpatch-gcc-9"))
+
+(define-public libpatch-gcc-8
+  (make-libpatch-package gcc-toolchain-8 "libpatch-gcc-8"))
 
 ;;; Note that this build is not deterministic because of ASAN.
 (define-public libpatch/asan

@@ -10,14 +10,14 @@
 (define* (queue% type
                  #:key
                  fentry?
+                 post-probe?
                  (target default-target)
-                 (handler null-handler)
-                 (post-probe %null-pointer))
+                 (handler null-handler))
   (apply queue
          (list type
                handler
                target
-               #:post-probe post-probe
+               #:post-probe? post-probe?
                #:fentry? fentry?)))
 
 (define (bad-commit? queue-command)
@@ -133,7 +133,7 @@
                        (queue% 'install
                                #:target target
                                #:handler handler
-                               #:post-probe handler)))
+                               #:post-probe? #t)))
        (patch-me-leaf 0)
        (good-commit? (lambda () (queue% 'uninstall #:target target)))
        (= cnt 2)))))
@@ -166,7 +166,7 @@
        (good-commit? (lambda ()
                        (queue% 'install
                                #:handler handler
-                               #:post-probe handler)))
+                               #:post-probe? #t)))
        (trigger-probe)
        (good-commit? (lambda () (queue% 'uninstall)))
        (= cnt 2))))

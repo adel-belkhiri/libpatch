@@ -4,8 +4,10 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
+#define _GNU_SOURCE
 #include <assert.h>
 #include <limits.h>
+#include <setjmp.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -15,7 +17,12 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <dlfcn.h>
+
 #include <libpatch/patch.h>
+
+#define likely(x)   __builtin_expect(!!(x), 1)
+#define unlikely(x) __builtin_expect(!!(x), 0)
 
 #define array_size(arr) ((sizeof(arr) / sizeof(arr[0])))
 
@@ -37,8 +44,6 @@
 		}						\
 	})
 
-#define INFO(FMT, ARGS...) printf(FMT "\n", ##ARGS); fflush(stdout)
-
 struct ret_info {
 	uint64_t start_time;
 };
@@ -49,8 +54,17 @@ struct ret_stack {
 	struct ret_info infos[];
 };
 
+struct jmp_entry {
+	struct jmp_entry *next;
+	void *env;
+	size_t index;
+};
+
 static FILE *fout;
 static FILE *fsymbols;
+
+static __thread struct ret_stack *ret_stack;
+static __thread struct jmp_entry *jmp_list;
 
 static struct ret_stack *make_ret_stack(size_t len)
 {
@@ -78,6 +92,76 @@ static void expand_ret_stack(struct ret_stack **stack)
 	*stack = new;
 }
 
+static struct jmp_entry *find_jmp_entry(void *env)
+{
+	for (struct jmp_entry *entry=jmp_list; entry; entry=entry->next) {
+		if (entry->env == env) {
+			return entry;
+		}
+	}
+
+	return NULL;
+}
+
+static struct jmp_entry *make_jmp_entry(void *env)
+{
+	struct jmp_entry *entry;
+
+	entry      = malloc(sizeof(*entry));
+	entry->env = env;
+
+	entry->next = jmp_list;
+	jmp_list    = entry;
+
+	return entry;
+}
+
+static void mark_jmpbuf_index(void *env)
+{
+	size_t i;
+	struct jmp_entry *entry;
+
+	if (!ret_stack) {
+		return;
+	}
+
+	entry = find_jmp_entry(env);
+
+	if (!entry) {
+		entry = make_jmp_entry(env);
+	}
+
+	entry->index = ret_stack->cnt;
+}
+
+static void unwind_to_index(void *env)
+{
+	struct jmp_entry *entry;
+	size_t current_cnt;
+
+	if (!ret_stack) {
+		return;
+	}
+
+	entry = find_jmp_entry(env);
+
+	if (unlikely(!entry)) {
+		die("Unwinding to unknown location");
+	}
+
+	current_cnt = ret_stack->cnt;
+
+	if (unlikely(current_cnt < entry->index)) {
+		die("Bad unwinding index");
+	}
+
+	if (unlikely(PATCH_OK != patch_unwind(entry->index))) {
+		die("Bad synchronization of stack with libpatch");
+	}
+
+	ret_stack->cnt = entry->index;
+}
+
 /* From uftrace. */
 #define NSEC_PER_SEC  1000000000
 static uint64_t gettime(void)
@@ -87,17 +171,12 @@ static uint64_t gettime(void)
 	return (uint64_t)ts.tv_sec * NSEC_PER_SEC + ts.tv_nsec;
 }
 
-__attribute__((flatten))
-static void mcount_entry(struct patch_probe_context *ctx, void **tls)
+static void mcount_entry(struct patch_probe_context *ctx)
 {
 	struct ret_info *info;
-	struct ret_stack *ret_stack;
-
-	ret_stack   = *tls;
 
 	if (NULL == ret_stack) {
 		ret_stack = make_ret_stack(128);
-		*tls      = ret_stack;
 	} else if (ret_stack->cnt == ret_stack->len) {
 		expand_ret_stack(&ret_stack);
 	}
@@ -106,41 +185,43 @@ static void mcount_entry(struct patch_probe_context *ctx, void **tls)
 
 	info->start_time = gettime();
 
-	#if 0
 	for (size_t i=0; i<2*(ret_stack->cnt - 1); ++i) {
 		fputc(' ', fout);
 	}
 
 	fprintf(fout, "%s() {\n",
-		ctx->user_data);
-	#endif
+		(char*)ctx->user_data);
 }
 
-static void mcount_exit(struct patch_probe_context *ctx, void **tls)
+static void mcount_exit(struct patch_probe_context *ctx)
 {
-	struct ret_info *info;
-	struct ret_stack *ret_stack;
-
 	(void)ctx;
 
-	ret_stack = *tls;
+	struct ret_info *info;
 
-	if (NULL == ret_stack || ret_stack->cnt < 1) {
+	if (unlikely(NULL == ret_stack || ret_stack->cnt < 1)) {
 		die("mcount_exit before mcount_entry!");
 	}
 
 	info = &ret_stack->infos[--ret_stack->cnt];
 
-	#if 0
 	for (size_t i=0; i<2*ret_stack->cnt; ++i) {
 		fputc(' ', fout);
 	}
 
-	fprintf(fout, "} [%llu ns]\n",
+	fprintf(fout, "} [%lu ns]\n",
 		gettime() - info->start_time);
-	#endif
 }
 
+__attribute__((flatten))
+static void mcount(struct patch_probe_context *ctx, bool post)
+{
+	if (post) {
+		mcount_exit(ctx);
+	} else {
+		mcount_entry(ctx);
+	}
+}
 static void init(void)
 {
 	patch_opt options[] = {
@@ -158,7 +239,7 @@ static void init(void)
 
 	out_path = getenv("FTRACE_OUT");
 
-	snprintf(symbol_of, sizeof(symbol_of), ".+/%s$",
+	snprintf(symbol_of, sizeof(symbol_of), ".+/(%s|libc.+)$",
 		 getenv("FTRACE_SYMBOL_OF"));
 
 	options[1].str = symbol_of;
@@ -180,6 +261,66 @@ static void init(void)
 	ensure_patch(patch_init, options, array_size(options));
 }
 
+static void on_setjmp(struct patch_probe_context *ctx, bool entry)
+{
+	(void)entry;
+	mark_jmpbuf_index((void*)ctx->gregs[PATCH_X86_64_RDI]);
+}
+
+static void on_longjmp(struct patch_probe_context *ctx, bool entry)
+{
+	(void)entry;
+	unwind_to_index((void*)ctx->gregs[PATCH_X86_64_RDI]);
+}
+
+static void install_setjmp(void)
+{
+	char *setjmps[] = {
+		"setjmp",
+		"__sigsetjmp"
+	};
+
+	char *longjmps[] = {
+		"longjmp",
+		"siglongjmp"
+	};
+
+	patch_result *results;
+	size_t results_cnt;
+
+	for (size_t i=0; i<array_size(setjmps); ++i) {
+		patch_op op = {
+			.type          = PATCH_OP_INSTALL,
+			.probe         = on_setjmp,
+			.addr.func_sym = setjmps[i],
+			.addr.insn_offset = 0,
+		};
+
+		ensure_patch(patch_queue, 0, &op);
+	}
+
+	for (size_t i=0; i<array_size(longjmps); ++i) {
+		patch_op op = {
+			.type          = PATCH_OP_INSTALL,
+			.probe         = on_longjmp,
+			.addr.func_sym = longjmps[i],
+			.addr.insn_offset = 0,
+		};
+
+		if (longjmp == siglongjmp && i == 1) {
+			break;
+		}
+
+		ensure_patch(patch_queue, 0, &op);
+	}
+
+	patch_commit(&results, &results_cnt);
+
+	assert(0 == results_cnt);
+
+	patch_drop_results(results, results_cnt);
+}
+
 static void install(void)
 {
 	char *func;
@@ -189,6 +330,8 @@ static void install(void)
 	size_t results_cnt;
 	size_t total, failure;
 
+	install_setjmp();
+
 	func = NULL;
 	n    = 0;
 
@@ -197,8 +340,7 @@ static void install(void)
 
 		patch_op op = {
 			.type          = PATCH_OP_INSTALL,
-			.probe         = mcount_entry,
-			.ret_probe     = mcount_exit,
+			.probe         = mcount,
 		};
 
 		m = getline(&func, &n, fsymbols);
@@ -215,6 +357,7 @@ static void install(void)
 
 		op.addr.func_sym = func;
 		op.user_data     = strdup(func);
+		op.free_user     = free;
 
 		switch (patch_queue(PATCH_FENTRY, &op)) {
 		case PATCH_OK:
@@ -222,6 +365,7 @@ static void install(void)
 			break;
 		case PATCH_EFAIL:
 			/* Can't be instrumented because no return. */
+			free(op.user_data);
 			break;
 		case PATCH_EDWARF:
 			die("Can't resolve %s", func);
@@ -233,7 +377,7 @@ static void install(void)
 	}
 
 	patch_commit(&results, &results_cnt);
-	patch_drop_results(results);
+	patch_drop_results(results, results_cnt);
 
 	failure = results_cnt;
 
@@ -246,6 +390,7 @@ static void install(void)
 		(total - failure) / (float)total);
 }
 
+__attribute__((destructor))
 static void fini(void)
 {
 	fclose(fout);
@@ -253,12 +398,11 @@ static void fini(void)
 }
 
 __attribute__((constructor))
-static void entrypoinpt(void)
+static void entrypoint(void)
 {
 	unsetenv("LD_PRELOAD");
 
 	init();
 	install();
-	atexit(fini);
 	fflush(fout);
 }

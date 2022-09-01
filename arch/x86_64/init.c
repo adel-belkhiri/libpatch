@@ -8,7 +8,6 @@
 
 #include "core/internal.h"
 
-/* int3 by default */
 u8 trap_byte = 0xcc;
 int trap_sig = SIGTRAP;
 
@@ -16,7 +15,6 @@ static bool init_membarriers(void)
 {
 	int commands[] = {
 		MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE,
-		MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_RSEQ,
 	};
 
 	int requirements;
@@ -62,10 +60,13 @@ static void fini_membarriers(void)
 static bool init_sigtrap(void)
 {
 	int err;
+	sigset_t sa_mask;
 	int signals[] = {
 		trap_sig,
 		SIGILL,
 	};
+
+	sigfillset(&sa_mask);
 
 	for (size_t i=0; i<array_size(signals); ++i) {
 
@@ -73,6 +74,7 @@ static bool init_sigtrap(void)
 
 		act.sa_sigaction = on_trap;
 		act.sa_flags     = SA_SIGINFO;
+		act.sa_mask      = sa_mask;
 
 		err = sigaction(signals[i], &act, NULL);
 
@@ -92,6 +94,7 @@ static void fini_sigtrap(void)
 	act.sa_flags = 0;
 	act.sa_handler = SIG_DFL;
 
+	// FIXME: After GC
 	sigaction(trap_sig, &act, NULL);
 }
 

@@ -73,6 +73,7 @@ sort | uniq | tee ~a"
       (delete-file (port-filename symbols-file))
       (close-port symbols-file))))
 
+
 (when (getenv "LIBPATCH_SKIP_INTEGRATION_TESTS")
   (test-skip "ftrace"))
 (test-group "ftrace"

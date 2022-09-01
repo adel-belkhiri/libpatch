@@ -97,10 +97,10 @@ static struct function *get_functions(size_t *pcnt)
 	return realloc(functions, cnt * sizeof(*functions));
 }
 
-static void dummy_probe(struct patch_probe_context *ctx, void **tls)
+static void dummy_probe(struct patch_probe_context *ctx, bool post_or_ret)
 {
 	(void)ctx;
-	(void)tls;
+	(void)post_or_ret;
 }
 
 #define MAX_PENDING 50000
@@ -137,7 +137,7 @@ static void do_delayed_instrumentation(uint64_t *failure)
 			fputs(results[i].details, stderr);
 		}
 
-		ensure_patch(patch_drop_results, results);
+		ensure_patch(patch_drop_results, results, results_cnt);
 		ensure_patch(patch_uninstall_all);
 	}
 }
@@ -152,7 +152,7 @@ static void do_instrumentation(struct function *functions, size_t *functions_cnt
 
 	for (size_t i=0; i<(*functions_cnt) && pending < MAX_PENDING; ++i) {
 
-	again:
+	again: { }
 		struct function *fn = &functions[i];
 		patch_op op = {
 			.type             = PATCH_OP_INSTALL,
@@ -218,7 +218,7 @@ static void do_instrumentation(struct function *functions, size_t *functions_cnt
 		}
 	}
 
-	ensure_patch(patch_drop_results, results);
+	ensure_patch(patch_drop_results, results, results_cnt);
 
 	patch_uninstall_all();
 }
@@ -295,7 +295,7 @@ static uint64_t do_fentry_instrumentation(struct function *functions,
 		}
 	}
 
-	patch_drop_results(results);
+	patch_drop_results(results, results_cnt);
 
 	return failure;
 }

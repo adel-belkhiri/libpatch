@@ -71,22 +71,29 @@ static uint64_t gettime(void)
 	return (uint64_t)ts.tv_sec * NSEC_PER_SEC + ts.tv_nsec;
 }
 
-static void empty_probe(struct patch_probe_context *ctx, void **tls)
+static void empty_probe(struct patch_probe_context *ctx, bool ret_or_probe)
 {
 	(void)ctx;
-	(void)tls;
+	(void)ret_or_probe;
 }
 
-static void mcount_entry(struct patch_probe_context *ctx, void **tls)
+static void mcount_entry(struct patch_probe_context *ctx)
 {
 	(void)ctx;
-	(void)tls;
 }
 
-static void mcount_exit(struct patch_probe_context *ctx, void **tls)
+static void mcount_exit(struct patch_probe_context *ctx)
 {
 	(void)ctx;
-	(void)tls;
+}
+
+static void mcount(struct patch_probe_context *ctx, bool post)
+{
+	if (post) {
+		mcount_exit(ctx);
+	} else {
+		mcount_entry(ctx);
+	}
 }
 
 static double run_benchmark(size_t loop)
@@ -120,7 +127,7 @@ static void init(uint64_t flags)
 {
 	patch_op op = {
 		.type            = PATCH_OP_INSTALL,
-		.probe           = mcount_entry,
+		.probe           = mcount,
 		.addr.patch_addr = (uintptr_t)&powmod,
 	};
 
@@ -130,11 +137,9 @@ static void init(uint64_t flags)
 	bool do_init;
 
 	if (PATCH_FENTRY & flags) {
-		op.probe     = mcount_entry;
-		op.ret_probe = mcount_exit;
+		op.probe = mcount;
 	} else {
 		op.probe = empty_probe;
-		op.post_probe = empty_probe;
 	}
 
 	expected = false;
@@ -150,7 +155,7 @@ static void init(uint64_t flags)
 		ensure_patch(patch_init, NULL, 0);
 		ensure_patch(patch_queue, flags, &op);
 		ensure_patch(patch_commit, &results, &results_cnt);
-		ensure_patch(patch_drop_results, results);
+		ensure_patch(patch_drop_results, results, results_cnt);
 	}
 }
 

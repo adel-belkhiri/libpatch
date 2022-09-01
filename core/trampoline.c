@@ -92,10 +92,16 @@ static void add_pool(const char *name, size_t size,
 	pool->handlers.handler_cnt = system_page_size / sizeof(uptr);
 
 	memset(pool->bitmap, 0xff, (page_cnt - 1) * sizeof(pool->bitmap[0]));
-	memset(&pool->bitmap[page_cnt - 1], '\0', sizeof(pool->bitmap[0]));
+	memset(&pool->bitmap[page_cnt - 1], 0x00, sizeof(pool->bitmap[0]));
 
 	pool->next = pools;
 	pools      = pool;
+
+	assert(pool->handlers.ex + pool->handlers.handler_cnt * sizeof(uptr) ==
+	       pool->exec + pool->size);
+
+	assert(pool->exec + size - system_page_size ==
+	       pool->handlers.ex);
 }
 
 static void add_after_null_pool(void)
@@ -121,9 +127,10 @@ static void add_after_null_pool(void)
 
 	static_assert(sizeof(long unsigned) == sizeof(begin),
 		      "Invalid sizeof begin");
-	fscanf(min_addr, "%lu", cast(long unsigned*, &begin));
 
-	if ((nread = fscanf(maps, "%p", &end)) == -1) {
+	nread = fscanf(min_addr, "%lu", cast(long unsigned*, &begin));
+
+	if (1 == nread && (nread = fscanf(maps, "%p", &end)) == -1) {
 		goto bad_maps;
 	}
 

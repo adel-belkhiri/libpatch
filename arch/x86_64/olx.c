@@ -8,6 +8,7 @@
 
 #include "core/internal.h"
 #include "mem/alloc.h"
+#include "mem/page-allocator.h"
 #include "utils/bv.h"
 
 static void push_abs_jump(bv_t **pdisps, bv_t **pilist, bv_t **pdlist, uptr to)
@@ -61,7 +62,8 @@ static void push_loop(bv_t **pdisps, bv_t **pilist, bv_t **pdlist,
 	push_abs_jump(pdisps, pilist, pdlist, k);
 
 skip_loop:
-skip_k:
+skip_k: { }
+
 	u8 simulate_loop[] = {
 
 		/* pushf */
@@ -75,6 +77,7 @@ skip_k:
 
 		popf,
 	};
+
 
 	*pilist = push_bytevector(*pilist, &simulate_loop, sizeof(simulate_loop));
 
@@ -217,6 +220,15 @@ static void restore_redzone(bv_t **pilist)
 	*pilist = push_bytevector(*pilist, &lea, sizeof(lea));
 }
 
+static void pop_rdi(bv_t **pilist)
+{
+	u8 pop[] = {
+		0x5f
+	};
+
+	*pilist = push_bytevector(*pilist, &pop, sizeof(pop));
+}
+
 static void phase1(bool redzone_skipped,
 		   cs_insn *insns, size_t insns_cnt, uptr k,
 		   u16 *offsets,
@@ -227,6 +239,8 @@ static void phase1(bool redzone_skipped,
 	disps = make_bytevector(16 * sizeof(size_t));
 	ilist = make_bytevector(16);
 	dlist = make_bytevector(16);
+
+	pop_rdi(&ilist);
 
 	if (redzone_skipped) {
 		restore_redzone(&ilist);
@@ -431,21 +445,24 @@ static void merge(bv_t *ilist, bv_t *dlist, struct olx_entry *entry)
 {
 	u8 *buf;
 	size_t size, padding;
+	void *exec;
 
 	size    = ilist->cnt + dlist->cnt;
-	padding = 8 - (size % 8);
-	size    += padding;
+	padding = pow2_padding(size, system_page_size);
 
-	assert(0 == (size % 8));
+	assert(0 == ((size + padding) % system_page_size));
 
-	entry->begin     = cast(uptr, xmalloc(size));
-	entry->qword_cnt = size / 8;
+	entry->begin     = cast(uptr, alloc_page("olx", 0, (size + padding) / system_page_size, 0, &exec));
+	entry->qword_cnt = size;
+
+	if (MAP_FAILED == cast(void*, entry->begin)) {
+		panic("alloc olx page: %m");
+	}
 
 	buf = cast(u8*, entry->begin);
 
 	memcpy(buf, ilist->bytes, ilist->cnt);
 	memcpy(buf + ilist->cnt, dlist->bytes, dlist->cnt);
-
 	memset(buf + ilist->cnt + dlist->cnt, 0xcc, padding);
 }
 
@@ -472,4 +489,9 @@ void make_olx(bool redzone_skipped,
 	xfree(displacements);
 	xfree(instruction_list);
 	xfree(data_list);
+}
+
+void drop_olx(void *ptr, size_t size)
+{
+	munmap(ptr, size);
 }

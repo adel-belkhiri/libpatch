@@ -14,9 +14,11 @@
 #include "core/disasm.h"
 #include "core/dwarf.h"
 #include "core/err.h"
+#include "core/gc.h"
 #include "core/global.h"
-#include "core/olx.h"
-#include "core/rseq.h"
+#include "core/thread.h"
+#include "core/tls.h"
+#include "core/tracepoint.h"
 #include "core/trampoline.h"
 #include "core/wxe.h"
 #include "mem/alloc.h"
@@ -55,11 +57,11 @@ struct region {
 
 struct patch_tp {
 	u64             flags;
-	void           *user_data;  /*< User data passed to context.              */
-	patch_probe     probe;	    /*< Probe to be call at tracepoint.           */
-	patch_probe     post_probe; /*< Probe to call after olx.                  */
-	struct dfunc   *dfunc;      /*< Disassembled function.                    */
-	size_t          func_off;   /*< Patch instruciton offset in function.     */
+	void           *user_data;
+	void          (*free_user)(void*);
+	patch_probe     probe;
+	struct dfunc   *dfunc;
+	size_t          func_off;
 };
 
 static inline uptr tp_origin(const struct patch_tp *tp)
@@ -75,8 +77,6 @@ struct patch_struct {
 
 	struct patch_struct_arch arch;
 
-	uptr post_probe_k;
-
 	struct olx_entry olx_entry;
 	struct wxe_addr patch_addr;
 
@@ -85,6 +85,7 @@ struct patch_struct {
 
 	struct patch_tp tp;
 	u16 olx_offsets[MAX_REGION_INSN];
+	u8 region[MAX_REGION_SIZE];
 	u8 region_insns_cnt;
 };
 
@@ -133,14 +134,12 @@ static inline uptr patch_end(const struct patch_struct *patch)
  * NOTE!  Do not re-order members of this struct!
  */
 struct trampoline_info {
-	u8            olx_size;
-	s16           real_pc_off;
-	s16           post_probe_pc_offset;
+	u8            has_post_probe:1;
+	uptr          k;
 	patch_probe   probe;
-	patch_probe   post_probe;
 	void         *user_data;
 	uptr          olx_addr;
-	uptr          tag;
+	uptr          real_pc;
 } __packed;
 
 #define for_each_orig_patch_insn(it, patch)			\

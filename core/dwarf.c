@@ -17,6 +17,7 @@
 #define DWLF_ERR dwfl_errmsg(0)
 
 struct mod_sym_table {
+	struct mod_sym_table  *next;
 	struct cds_hlist_head *symbols;
 	struct region         *holes;
 	char                  *name;
@@ -35,7 +36,7 @@ static Dwfl_Callbacks callbacks = {
 	.find_debuginfo = dwfl_standard_find_debuginfo
 };
 
-static struct mod_sym_table *symbols_tables;
+static struct mod_sym_table *symbols_tables = NULL;
 
 static void drop_callbacks(void)
 {
@@ -106,12 +107,15 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **userdata,
 		goto out;
 	}
 
-	table = buf_alloc(symbols_tables);
+	table = xmalloc(sizeof(*table));
 
 	table->name    = strdup(modname);
 	table->holes   = NULL;
 	table->symbols = xcalloc(hash_table_bucket_count,
 				 sizeof(struct cds_hlist_head));
+
+	table->next    = symbols_tables;
+	symbols_tables = table;
 
 	*userdata = table;
 
@@ -276,8 +280,6 @@ patch_err init_dwarf(char **dpaths, const char *filter_module)
 	/* FIXME:  What does this return? */
 	dwfl_report_end(handle, NULL, NULL);
 
-	buf_new(symbols_tables);
-
 	if (filter_module) {
 		regcomp(&preg, filter_module, REG_EXTENDED | REG_NOSUB);
 	} else {
@@ -311,13 +313,17 @@ out:
 
 patch_err fini_dwarf(void)
 {
-	struct mod_sym_table *table;
+	struct mod_sym_table *table, *next;
 
-	buf_for_each(table, symbols_tables) {
+	table = next = symbols_tables;
+
+	while (table) {
+		next = table->next;
 		drop_module_symbols_table(table);
+		table = next;
 	}
 
-	buf_del(symbols_tables);
+	symbols_tables = NULL;
 
 	dwfl_end(handle);
 	drop_callbacks();
@@ -394,7 +400,7 @@ patch_err dwarf_sym_info(const char *sym, uptr *faddr, size_t *fsize)
 	patch_err err;
 
 	err = PATCH_EDWARF;
-	buf_for_each(it, symbols_tables) {
+	for (it=symbols_tables; it; it=it->next) {
 		err = dwarf_sym_info_module(it, sym, faddr, fsize);
 		if (PATCH_OK == err) {
 			goto out;
@@ -451,6 +457,8 @@ static patch_err dwarf_acquire_module_hole(struct mod_sym_table *mod,
 		size_t real_size;
 
 		real_size = hole->size - (target - hole->begin);
+
+		assert(target >= hole->begin);
 
 		if (real_size >= require_size) {
 			*begin     = hole->begin;

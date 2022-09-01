@@ -29,6 +29,7 @@ typedef enum patch_err {
 	PATCH_EDWARF,		/*< Dwarf error.                */
 	PATCH_EINIT,		/*< Library is not initialiezd. */
 	PATCH_ETRAMP,           /*< Trampoline [de]allocation.  */
+	PATCH_EGC,		/*< Garbage collecot process.   */
 } patch_err;
 
 typedef struct patch_result {
@@ -45,7 +46,7 @@ struct patch_probe_context {
 	patch_reg status;			   /*< Flags register.		  */
 };
 
-typedef void (*patch_probe)(struct patch_probe_context *ctx, void **tls);
+typedef void (*patch_probe)(struct patch_probe_context *ctx, _Bool post_or_ret);
 
 typedef enum patch_opt_choice {
 	PATCH_OPT_HASHMAP_POW2_SIZE, /*< Power of two for the size of hashmaps.           */
@@ -91,19 +92,16 @@ typedef struct patch_op {
 	patch_op_type type;	  /*< What's the operation.                                  */
 	patch_addr    addr;	  /*< Address where to apply the operation.                  */
 	patch_probe   probe;      /*< Probe executed before the execution of the OLX buffer. */
-	union {
-		patch_probe   post_probe;
-		patch_probe   ret_probe;
-	};                        /*< Probe executed after the execution of the OLX buffer
-				   *  or after function returned. */
 	void	     *user_data;  /*< User data for @probe and @post_probe.                  */
+	void        (*free_user)(void*);
 	uint64_t      cookie;	  /*< Unique cookie for referencing the operation.           */
 } patch_op;
 
 /*
  * Operation flags.
  */
-#define PATCH_FENTRY (1 << 0x0)
+#define PATCH_FENTRY                 (1 << 0x0)
+#define PATCH_POST_PROBE             (1 << 0x1)
 
 /**
  * patch_init() - Initialize libpatch before doing anything else.
@@ -213,6 +211,43 @@ extern patch_err patch_commit(patch_result **results, size_t *results_count);
  *
  * Return: %PATCH_OK.
  */
-extern patch_err patch_drop_results(patch_result *results);
+extern patch_err patch_drop_results(patch_result *results, size_t results_cnt);
+
+/**
+ * patch_gc() -	Garbage collect memory used by patches.
+ *
+ * Return:
+ *
+ * %PATCH_OK: Garbage collection was correcty done.
+ *
+ * %PATCH_ESYS: System error while trying to garbage collect.
+ *
+ * %PATCH_EGC: Error in gabage collector process.
+ */
+extern patch_err patch_gc(void);
+
+
+/* The following functions act on the calling thread. */
+
+/**
+ * patch_unwind() - Unwind the current internal thread stack.
+ *
+ * @at: Index at which to unwind the stack.
+ *
+ * The index is zero based.  Zero being unwind everything.
+ *
+ * This function is intended to be used by instrumenters that hijack runtime
+ * unwinding of the stack.  Things such as setjmp/longjmp and throw/catch have
+ * to be wrapped by the instrumenter that should notify libpatch of the
+ * unwinding.  It's thus important to synchronize the instrumenter stack with
+ * the libpatch internal stack.
+ *
+ * Return:
+ *
+ * %PATCH_OK: If the unwinding was done.
+ *
+ * %PATCH_EFAI: If @at is too huge.
+ */
+extern patch_err patch_unwind(size_t at);
 
 #endif

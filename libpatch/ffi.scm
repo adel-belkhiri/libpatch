@@ -29,7 +29,7 @@
     (queue                   (int "patch_queue" uint64 '*))
     (cancel                  (int "patch_cancel" uint64))
     (commit                  (int "patch_commit" '* '*))
-    (drop-results            (int "patch_drop_results" '*))
+    (drop-results            (int "patch_drop_results" '* size_t))
     (error-string            ('*  "patch_error_string")))
 
   (load-and-link-interface <patch-public-api>
@@ -55,7 +55,8 @@
   PATCH_EDISASM
   PATCH_EDWARF
   PATCH_EINIT
-  PATCH_ETRAMP)
+  PATCH_ETRAMP
+  PATCH_EGC)
 
 (define-c-enum
   PATCH_OPT_HASHMAP_POW2_SIZE
@@ -76,9 +77,10 @@
 ;;; Constants
 (define PATCH_ARG_GREGS_COUNT
   (case arch
-    ([x86_64] 15)))
+    ((x86_64) 15)))
 
 (define-public PATCH_FENTRY (ash 1 0))
+(define-public PATCH_POST_PROBE (ash 1 1))
 
 ;;; Typedefs.
 (define <patch-type/probe> '*)
@@ -96,7 +98,7 @@
   (list uintptr_t uintptr_t))
 
 (define-public <patch-struct/operation>
-  (list unsigned-int <patch-struct/addr> <patch-type/probe> <patch-type/probe> '* uint64))
+  (list unsigned-int <patch-struct/addr> <patch-type/probe> '* '* uint64))
 
 (define-public <patch-struct/result> (list uint64 int '*))
 

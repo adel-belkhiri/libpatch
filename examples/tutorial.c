@@ -28,8 +28,8 @@
 
 #include <libpatch/patch.h>
 
-static void probe(struct patch_probe_context *ctx, void **tls);
-extern void func(int x);
+static void probe(struct patch_probe_context *ctx, bool ret);
+extern int func(int x);
 
 #define die()						\
 	({						\
@@ -77,12 +77,13 @@ static void install_probe(void)
 		exit(EXIT_FAILURE);
 	}
 
-	ensure_patch(patch_drop_results, results);
+	ensure_patch(patch_drop_results, results, results_count);
 }
 
-static void probe(struct patch_probe_context *ctx, void **tls)
+static void probe(struct patch_probe_context *ctx, bool ret)
 {
-	(void)tls;
+	(void)ret;
+
 	int *e;
 
 	printf("probe:\tx=%d\n",
@@ -93,9 +94,10 @@ static void probe(struct patch_probe_context *ctx, void **tls)
 	(*e)++;
 }
 
-void func(int x)
+int func(int x)
 {
 	printf("func:\tx=%d\n", x);
+	return x;
 }
 
 int main(void)
@@ -108,11 +110,11 @@ int main(void)
 
 	printf("main:\tx=%d\n", x);
 
-	func(x);
+	assert(x == func(x));
 
 	assert(PATCH_OK == patch_fini());
 
-	func(x);
+	assert(x == func(x));
 
 	return exit_value == 2 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

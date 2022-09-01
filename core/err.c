@@ -198,6 +198,7 @@ const char *err_map_str(patch_err err)
 		"EDWARF",
 		"EINIT",
 		"ETRAMP",
+		"EGC",
 	};
 
 	err += 1;

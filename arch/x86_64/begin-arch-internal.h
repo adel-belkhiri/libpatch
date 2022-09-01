@@ -8,6 +8,7 @@
 #define LIBPATCH_BEGIN_ARCH_INTERNAL_H
 
 #include <linux/membarrier.h>
+#include <signal.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -50,6 +51,7 @@ static inline int membarrier(int cmd, unsigned int flags, int cpu_id)
 
 extern void make_olx(bool redzone_skipped, cs_insn *insns, size_t insns_cnt, uptr k, u16 *offsets, struct olx_entry *entry);
 extern void drop_all_olx_buffers(void);
+extern void drop_olx(void *ptr, size_t size);
 
 extern void fentry_handler(void);
 extern void fentry_post_handler(void);

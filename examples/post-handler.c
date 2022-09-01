@@ -7,13 +7,14 @@
  */
 
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #include <libpatch/patch.h>
 
-static void probe(struct patch_probe_context *ctx, void **tls);
+static void probe(struct patch_probe_context *ctx, bool ret);
 extern void func(int x);
 
 #define die()						\
@@ -40,7 +41,6 @@ static void install_probe(void)
 		.type           = PATCH_OP_INSTALL,
 		.addr.func_sym = "func",
 		.probe          = probe,
-		.post_probe     = probe,
 		.user_data      = &exit_value
 	};
 
@@ -58,12 +58,13 @@ static void install_probe(void)
 		exit(EXIT_FAILURE);
 	}
 
-	ensure_patch(patch_drop_results, results);
+	ensure_patch(patch_drop_results, results, results_count);
 }
 
-static void probe(struct patch_probe_context *ctx, void **tls)
+static void probe(struct patch_probe_context *ctx, bool ret)
 {
-	(void)tls;
+	(void)ret;
+
 	int *e;
 
 	printf("probe:\tx=%d\n",

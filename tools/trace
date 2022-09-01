@@ -1,0 +1,62 @@
+#!/usr/bin/env -S guile --no-auto-compile -e main -s
+-*-Scheme-*-
+!#
+
+(use-modules
+ (srfi srfi-26))
+
+(define (create-lttng output)
+  (system* "sudo" "lttng-sessiond" "--daemonize")
+  (system* "lttng" "create" (string-append "--output=" output)))
+
+(define (start-lttng)
+  (system* "lttng" "start"))
+
+(define (stop-lttng)
+  (system* "lttng" "stop"))
+
+(define (destroy-lttng)
+  (system* "lttng" "destroy" "--no-wait"))
+
+(define (enable-kernel-events . events)
+  (for-each (cut system* "lttng" "enable-event" "--kernel" <>) events))
+
+(define (enable-userspace-events . events)
+  (for-each (cut system* "lttng" "enable-event" "--userspace" <>) events))
+
+(define (add-userspace-contexts . contexts)
+  (apply system*
+         "lttng"
+         "add-context"
+         "--userspace"
+         (map (cut string-append "--type=" <>) contexts)))
+
+(define (setup-lttng output)
+  (create-lttng output)
+  (enable-userspace-events "libpatch:*")
+  (enable-kernel-events "signal_generate"
+                        "sys_enter_mmap"
+                        "sys_enter_munmap")
+  (add-userspace-contexts "vpid" "vtid")
+  (start-lttng))
+
+(define (teardown-lttng)
+  (stop-lttng)
+  (destroy-lttng))
+
+(define (run-test output)
+  (dynamic-wind
+    (lambda () (or (setup-lttng output) (throw 'lttng-erroro)))
+    (lambda () (system* "./examples/multi-thread"))
+    (lambda () (teardown-lttng))))
+
+(define (main args)
+  (let lp ((i 0))
+    (let* ((trace-dir (mkdtemp "libpatch-lttng-XXXXXX"))
+           (result (run-test trace-dir)))
+      (cond
+       ((and=> (status:exit-val result) (cut eq? EXIT_FAILURE <>))
+        (format #t "Failure at test ~a: exit value ~a\n" i (status:exit-val result)))
+       (else
+        (system* "rm" "-rf" trace-dir)
+        (lp (1+ i)))))))

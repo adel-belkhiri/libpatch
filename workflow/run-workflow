@@ -33,7 +33,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 (define (usage)
   (format #t "Usage: ~a WORKFLOW\n" (car (program-arguments))))
 
-(define (entrypoint args)
+(define (main args)
   (if (getenv "GUIX_EXTENSIONS_PATH")
       (match (cdr args)
         (("coverage") (run-coverage))

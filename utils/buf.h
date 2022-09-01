@@ -192,6 +192,14 @@ static inline void buf_clear(struct buf *container)
 #define buf_clear(buf) buf_clear(buf_container(buf))
 
 __no_profile
+static inline void buf_truncate(struct buf *container, size_t at)
+{
+	assert(at <= container->count);
+	container->count = at;
+}
+#define buf_truncate(buf, at) buf_truncate(buf_container(buf), at)
+
+__no_profile
 static inline void *buf_fit(struct buf *container, size_t esize, size_t padding)
 {
 	container->len = container->count;

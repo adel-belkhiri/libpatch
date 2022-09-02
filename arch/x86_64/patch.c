@@ -267,7 +267,7 @@ void patch_end_arch(void)
 	struct patch_struct **it, *patch;
 
 	if (0 == buf_cnt(patches_list)) {
-		return;
+		goto out;
 	}
 
 	/* So we can see the locks on the regions. */
@@ -346,7 +346,7 @@ void patch_end_arch(void)
 	}
 
 	buf_del(patches_list);
-
+out:
 	sync_cores();
 }
 
@@ -367,7 +367,7 @@ void unpatch_end_arch(void)
 	struct patch_struct **it, *patch;
 
 	if (0 == buf_cnt(patches_list)) {
-		return;
+		goto out;
 	}
 
 	sync_cores();
@@ -426,7 +426,7 @@ void unpatch_end_arch(void)
 		patch = *it;
 		cast(u8*, patch_head(patch))[0] = patch_insn(patch, 0)->bytes[0];
 	}
-
+out:
 	buf_del(patches_list);
 }
 

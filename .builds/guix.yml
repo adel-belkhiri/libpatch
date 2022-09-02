@@ -1,0 +1,20 @@
+image: guix
+sources:
+    - https://git.sr.ht/~old/libpatch
+tasks:
+    - pull: |
+        guix pull --channels=libpatch/.channels.scm
+    - libpatch: |
+        guix build --with-source=libpatch libpatch
+    - libpatch-gcc-11: |
+        guix build --with-source=libpatch libpatch-gcc-11
+    - libpatch-gcc-10: |
+        guix build --with-source=libpatch libpatch-gcc-10
+    - libpatch-gcc-9: |
+        guix build --with-source=libpatch libpatch-gcc-9
+    - libpatch-gcc-8: |
+        guix build --with-source=libpatch libpatch-gcc-8
+    - libpatch-asan: |
+        guix build --with-source=libpatch libpatch-asan
+    - libpatch-coverage: |
+        guix build --with-source=libpatch libpatch-cov

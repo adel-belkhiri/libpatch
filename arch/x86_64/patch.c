@@ -426,6 +426,8 @@ void unpatch_end_arch(void)
 		patch = *it;
 		cast(u8*, patch_head(patch))[0] = patch_insn(patch, 0)->bytes[0];
 	}
+
+	sync_cores();
 out:
 	buf_del(patches_list);
 }

@@ -55,9 +55,7 @@ It's recommend to test your changes before opening a merge requests.  Your
 changes will be check by the CI under Guix for reproducibility for all Libpatch
 variants and its supported architecture.  Thus, if you're using Guix as a
 package manager, it's recommend to at least build the base version of Libpatch
-using the script `tools/guix-build`.  You can also test your changes under
-different variants of Libpatch by changing the last expression in the file
-`.guix/libpatch.scm`.
+using the script `tools/guix-build`.
 
 # Developer Certificate of Origin
 

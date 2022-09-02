@@ -1,4 +1,3 @@
 #!/bin/sh
 here=$(pwd)
-exec guix shell --load-path=.guix --pure --development --file=.guix/libpatch.scm -- \
-     guile -L $here -x $here $@
+./dev-env guile -L $here -x $here $@

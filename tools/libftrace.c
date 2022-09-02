@@ -307,16 +307,17 @@ static void install_setjmp(void)
 			.addr.insn_offset = 0,
 		};
 
-		if (longjmp == siglongjmp && i == 1) {
-			break;
-		}
-
 		ensure_patch(patch_queue, 0, &op);
 	}
 
 	patch_commit(&results, &results_cnt);
 
-	assert(0 == results_cnt);
+	for (size_t i=0; i<results_cnt; ++i) {
+		if (PATCH_EEXIST != results[i].error) {
+			die("Errow while patching setjmp/longjmp: %s",
+			    results[i].details);
+		}
+	}
 
 	patch_drop_results(results, results_cnt);
 }

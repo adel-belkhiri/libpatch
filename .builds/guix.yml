@@ -15,6 +15,6 @@ tasks:
     - libpatch-gcc-toolchain-8: |
         guix build --with-source=libpatch --with-c-toolchain=libpatch=gcc-toolchain@8 libpatch
     - libpatch-asan: |
-        guix build --with-source=libpatch libpatch-asan
+        guix build --with-source=libpatch-asan=libpatch libpatch-asan
     - libpatch-coverage: |
-        guix build --with-source=libpatch libpatch-cov
+        guix build --with-source=libpatch-cov=libpatch libpatch-cov

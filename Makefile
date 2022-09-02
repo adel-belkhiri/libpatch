@@ -90,11 +90,6 @@ check-nocolor: all tests/libtest.so $(EXAMPLES) $(NATIVES)
 check-fuzz: all tests/libtest.so $(EXAMPLES) $(NATIVES)
 	$(QUIET_TESTS) ./pre-inst-env ./tools/run-fuzz-tests $(SIMPLE_GTESTS)
 
-check-stress: all $(GOBJECTS) tests/libtest.so
-	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(STRESS_GTESTS)
-
-check-everything: check-fuzz check-stress
-
 print-%:
 	@echo $* = $($*)
 
@@ -207,4 +202,4 @@ html: doc/libpatch.html
 %.html: %.texi $(wildcard doc/*.texi)
 	texi2any --html --output $@ --css-ref=https://dthompson.us/css/dthompson.css --css-include=doc/manual.css $<
 
-.PHONY: all check check-nocolor check-everything check-fuzz check-stress clean html info install install-cov pdf
+.PHONY: all check check-nocolor check-fuzz clean html info install install-cov pdf

@@ -345,9 +345,9 @@ void patch_end_arch(void)
 		cast(u8*, patch_head(patch))[0] = patch->region[0];
 	}
 
-	buf_del(patches_list);
-out:
 	sync_cores();
+out:
+	buf_del(patches_list);
 }
 
 void unpatch_begin_arch(void)

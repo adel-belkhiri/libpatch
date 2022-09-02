@@ -7,13 +7,13 @@ tasks:
     - libpatch: |
         guix build --with-source=libpatch libpatch
     - libpatch-gcc-11: |
-        guix build --with-source=libpatch libpatch-gcc-11
+        guix build --with-source=libpatch --with-c-toolchain=libpatch=gcc-toolchain@11 libpatch
     - libpatch-gcc-10: |
-        guix build --with-source=libpatch libpatch-gcc-10
+        guix build --with-source=libpatch --with-c-toolchain=libpatch=gcc-toolchain@10 libpatch
     - libpatch-gcc-9: |
-        guix build --with-source=libpatch libpatch-gcc-9
-    - libpatch-gcc-8: |
-        guix build --with-source=libpatch libpatch-gcc-8
+        guix build --with-source=libpatch --with-c-toolchain=libpatch=gcc-toolchain@9 libpatch
+    - libpatch-gcc-toolchain-8: |
+        guix build --with-source=libpatch --with-c-toolchain=libpatch=gcc-toolchain@8 libpatch
     - libpatch-asan: |
         guix build --with-source=libpatch libpatch-asan
     - libpatch-coverage: |

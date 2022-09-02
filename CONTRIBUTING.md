@@ -9,7 +9,7 @@ Libpatch.
 The Libpatch project uses [Git](https://git-scm.com/) for version
 control. The upstream Git repository URL is:
 
-    https://gitlab.com/oldiob/libpatch
+    https://git.sr.ht/~old/libpatch
 
 ## Coding standard
 
@@ -23,9 +23,8 @@ strongly encouraged.
 
 ## Creating and sending a patch
 
-Libpatch does not have a mailing list yet.  Thus, for now the only way to
-contribue to the project is by a creating a merge request on
-[Gitlab](https://gitlab.com/oldiob/libpatch).
+Here's the [mailing list](https://lists.sr.ht/~old/libpatch-patches) for
+Libpatch.  Patches sent to it will automatically be build against the CI.
 
 The patch's subject (the commit message's first line) should:
 
@@ -37,8 +36,8 @@ The patch's subject (the commit message's first line) should:
   * be prefixed with the module name if touching multiple files of a module
 
 The commit message's body should be as detailed as possible and explain the
-reasons behind the proposed change. Gitlab issue should be referenced with their
-number such as `Gitlab: #19`.
+reasons behind the proposed change.  Tickets can be
+(created)[https://todo.sr.ht/~old/Libpatch] for issues and bug reports.
 
 Make sure to **sign-off** your submitted patches (the `-s` argument to Git's
 `commit` and `format-patch` commands).  By signing-off your commits, you're
@@ -51,11 +50,11 @@ part of the same patch.
 
 ## Testing a patch
 
-It's recommend to test your changes before opening a merge requests.  Your
-changes will be check by the CI under Guix for reproducibility for all Libpatch
-variants and its supported architecture.  Thus, if you're using Guix as a
-package manager, it's recommend to at least build the base version of Libpatch
-using the script `tools/guix-build`.
+It's recommend to test your changes before posting them.  Your changes will be
+checked by the CI -- see `.builds` -- for all Libpatch variants and its
+supported toolchain and architecture.  Thus, if you're using Guix as a package
+manager, it's recommended to at least build the base version of Libpatch with
+`make guix-build`.
 
 # Developer Certificate of Origin
 

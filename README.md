@@ -5,93 +5,102 @@ instrumentation and other usages.
 
 ## Quick usage
 
-The following program does not check for all errors.  It also might not work
-on your system depending on your toolchain.
+The following program does not check for all errors.
 
 ```c
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #include <libpatch/patch.h>
 
-static void probe(struct patch_probe_context *ctx);
-extern void func(int x);
+static void probe(struct patch_probe_context *ctx, bool ret);
+extern int func(int x);
 
-#define die()						\
-	({						\
-		fputs(patch_error_string(), stderr);	\
-		exit(EXIT_FAILURE);			\
-	})
+#define die()                                           \
+        ({                                              \
+                fputs(patch_error_string(), stderr);    \
+                exit(EXIT_FAILURE);                     \
+        })
 
-#define ensure_patch(FN, ARGS...)		\
-	({					\
-		if (PATCH_OK != FN(ARGS)) {	\
-			die();			\
-		}				\
-	})
+#define ensure_patch(FN, ARGS...)               \
+        ({                                      \
+                if (PATCH_OK != FN(ARGS)) {     \
+                        die();                  \
+                }                               \
+        })
+
+#define array_size(ARR) ((sizeof(ARR)) / (sizeof(ARR[0])))
+
+static int exit_value = 0;
 
 static void install_probe(void)
 {
-	patch_result *results;
-	size_t results_count;
-	patch_err err;
-	patch_op op = {
-		.type           = PATCH_OP_INSTALL,
-		.addr.func_sym = "func",
-		.probe          = probe,
-	};
+        patch_result *results;
+        size_t results_count;
+        patch_err err;
+        patch_op op = {
+                .type           = PATCH_OP_INSTALL,
+                .addr.func_sym = "func",
+                .probe          = probe,
+                .user_data      = &exit_value,
+        };
+        const patch_opt opts[] = {
+        };
 
-	/*
-	 * Configure nothing.
-	 */
-	ensure_patch(patch_init, NULL, 0);
+        ensure_patch(patch_init, opts, array_size(opts));
 
-	ensure_patch(patch_queue, PATCH_FENTRY, &op);
+        ensure_patch(patch_queue, PATCH_FENTRY, &op);
 
-	patch_commit(&results, &results_count);
+        patch_commit(&results, &results_count);
 
-	if (results_count > 0) {
-		puts(results[0].details);
-		exit(EXIT_FAILURE);
-	}
+        if (results_count > 0) {
+                puts(results[0].details);
+                exit(EXIT_FAILURE);
+        }
 
-	ensure_patch(patch_drop_results, results);
+        ensure_patch(patch_drop_results, results, results_count);
 }
 
-static int exit_value = EXIT_FAILURE;
-
-static void probe(struct patch_probe_context *ctx)
+static void probe(struct patch_probe_context *ctx, bool ret)
 {
-	printf("probe:\tx=%d\n",
-	       (int)ctx->gregs[PATCH_X86_64_RDI]);
+        (void)ret;
 
-	exit_value ^= EXIT_FAILURE;
+        int *e;
+
+        printf("probe:\tx=%d\n",
+               (int)ctx->gregs[PATCH_X86_64_RDI]);
+
+        e = ctx->user_data;
+
+        (*e)++;
 }
 
-void func(int x)
+int func(int x)
 {
-	printf("func:\tx=%d\n", x);
+        printf("func:\tx=%d\n", x);
+        return x;
 }
 
 int main(void)
 {
-	int x;
+        int x;
 
-	x = random();
+        x = random();
 
-	install_probe();
+        install_probe();
 
-	printf("main:\tx=%d\n", x);
+        printf("main:\tx=%d\n", x);
 
-	func(x);
+        assert(x == func(x));
 
-	assert(PATCH_OK == patch_fini());
+        assert(PATCH_OK == patch_fini());
 
-	func(x);
+        assert(x == func(x));
 
-	return exit_value;
+        return exit_value == 2 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 ```
 
@@ -105,10 +114,11 @@ then
 
 ```sh
 $ ./a.out
-main:   x=1804289383
-probe:  x=1804289383
-func:   x=1804289383
-func:   x=1804289383
+main:	x=1804289383
+probe:	x=1804289383
+func:	x=1804289383
+probe:	x=-855861856
+func:	x=1804289383
 ```
 
 ## Dependencies
@@ -126,19 +136,23 @@ to have a shell setup for development.
 
 - capstone
 - liburcu
-- libdwarf (elfutils)
+- libdw (elfutils)
+- libunwind
 
 ### Compilation
 
-- GCC v11
+- GCC >= 8
 - Guile 3.0.8 (for testing and Scheme's bindings)
-- Make
+- GNU Make
 - pkg-config
 
 ### Developments
 
-- GDB
+- gdb
+- git
+- guix
 - lcov
+- perf
 
 ## Workflow
 
@@ -155,6 +169,11 @@ make
 
 # Test
 make check
+make check-nocolor
+make check-fuzz
+
+# Reproducible build with Guix
+make guix-build
 
 # Coverage
 make coverage-html
@@ -162,6 +181,9 @@ make coverage-summary.txt
 
 # Clean whole project
 make clean
+
+# Installation
+make install
 
 # Documentation
 make pdf

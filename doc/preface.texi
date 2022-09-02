@@ -22,7 +22,7 @@ integrated as part of uftrace as a proof of concept, but it could also
 be used by other tracers or debuggers.
 
 The project can be found at
-@url{https://gitlab.com/oldiob/libpatch.git}.
+@url{https://git.sr.ht/~old/libpatch}.
 
 @node Libpatch License
 @section Libpatch License

@@ -12,4 +12,5 @@ coverage-*
 *.o
 *.d
 *.so
-
+*.tar.gz
+*.tgz

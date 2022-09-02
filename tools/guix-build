@@ -1,4 +1,0 @@
-#!/bin/sh
-here=$(pwd)
-guix time-machine --channels=.channels.scm -- \
-     build --keep-failed --rounds=2 --with-source="$here" libpatch

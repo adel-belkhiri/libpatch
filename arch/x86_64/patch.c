@@ -648,6 +648,7 @@ static patch_err do_try_nop_jmp_fit(struct patch_struct *patch)
 				 &nop_begin, &nop_size);
 
 	if (PATCH_OK != err) {
+		err = PATCH_EFAIL;
 		goto out;
 	}
 
@@ -757,6 +758,8 @@ static patch_err try_nop_jmp(struct patch_struct *patch)
 		goto fit;
 	}
 
+	err = PATCH_EFAIL;
+
 	goto out;
 fit:
 	for (off=-128; off<128; ++off) {
@@ -767,6 +770,8 @@ fit:
 			goto found_hole;
 		}
 	}
+
+	err = PATCH_EFAIL;
 
 	goto out;
 

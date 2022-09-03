@@ -11,7 +11,7 @@
 
 #else
 
-#  define tracef(...)                static_assert(1, "")
+#  define tracef(...) do { } while(0)
 
 #endif	/* ENABLE_TRACEPOINTS */
 

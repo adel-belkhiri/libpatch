@@ -26,8 +26,8 @@
 
 #else
 
-#  define tracepoint(...)            static_assert(1, "")
-#  define tracepoint_if_enabled(...) static_assert(1, "")
+#  define tracepoint(...)            do { } while(0)
+#  define tracepoint_if_enabled(...) do { } while(0)
 
 #endif	/* ENABLE_TRACEPOINTS */
 

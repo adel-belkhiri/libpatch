@@ -3,14 +3,14 @@
  *
  * Copyright (C) 2019 Olivier Dion <olivier.dion@polymtl.ca>
  *
- * utils/write.c - write wrapper
+ * sys/write.c - write(2) wrapper
  */
 
 #include <errno.h>
 #include <limits.h>
 #include <unistd.h>
 
-#include "utils/io.h"
+#include "sys/io.h"
 
 /* Took from libguile: sys-limits.h */
 #define SYS_BUFSIZE_MAX (INT_MAX >> 20 << 20)

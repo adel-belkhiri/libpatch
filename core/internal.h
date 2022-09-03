@@ -22,6 +22,7 @@
 #include "core/trampoline.h"
 #include "core/wxe.h"
 #include "mem/alloc.h"
+#include "sys/io.h"
 #include "utils/list.h"
 
 #include "begin-arch-internal.h"

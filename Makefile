@@ -32,7 +32,7 @@ CC?=gcc
 CFLAGS?=-Werror -O2 -g
 DEFS?=
 
-SOURCES=$(wildcard core/*.c mem/*.c utils/*.c arch/$(ARCH)/*.c)
+SOURCES=$(wildcard core/*.c mem/*.c sys/*.c utils/*.c arch/$(ARCH)/*.c)
 ASM_SOURCES=$(wildcard arch/$(ARCH)/*.S)
 OBJECTS=$(SOURCES:%.c=%.o) $(ASM_SOURCES:%.S=%.o)
 DEPS=capstone libdw libunwind-ptrace liburcu-bp

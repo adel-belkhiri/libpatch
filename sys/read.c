@@ -3,8 +3,8 @@
  *
  * Copyright (C) 2019 Olivier Dion <olivier.dion@polymtl.ca>
  *
- * utils/read.c - read wrapper
+ * sys/read.c - read(2) wrapper
  */
 
 #define CALL read
-#include "utils/write.c"
+#include "sys/write.c"

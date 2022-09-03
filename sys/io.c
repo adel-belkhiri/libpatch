@@ -3,13 +3,13 @@
  *
  * Copyright (C) 2019 Olivier Dion <olivier.dion@polymtl.ca>
  *
- * utils/io.c - I/O wrappers
+ * sys/io.c - I/O wrappers
  */
 
 #include <errno.h>
 #include <unistd.h>
 
-#include "utils/io.h"
+#include "sys/io.h"
 
 int safe_ftruncate(int fd, off_t length)
 {

@@ -44,7 +44,7 @@ operation.
 
 Note that this enumeration is not useful on its own for understanding
 the errors that you have.  It's rather intended to be used for checking
-if every went right.  To understand the errors see @ref{patch_error_string}.
+if every went right.  To understand the errors, check the trace log.
 
 @table @code
 @item PATCH_BUG
@@ -357,9 +357,6 @@ Unique cookie of the operation.  @xref{patch_queue}.
 @item .error
 Error during the operation.  @xref{patch_err}.
 
-@item .details
-Human readable errors of the operation.
-
 @end table
 
 @end deftp
@@ -383,13 +380,9 @@ If the library was succesfully initialized.
 
 @item PATCH_ECONF
 If an invalid configuration option was passed.  In that case, the
-library is not initialized but it's possible to call
-@code{patch_error_string} to understand which option failed.
+library is not initialized.
 
 @end table
-
-@strong{NOTE!}  It's not possible to call @code{patch_error_string}
-before the first @code{patch_init}!
 
 @end deftypefun
 
@@ -433,17 +426,6 @@ If option is not configurable at runtime.
 
 @end deftypefun
 
-@anchor{patch_error_string}
-@deftypefun @code{const char *} patch_error_string (void)
-Returns an human readable representation of the last error.
-
-You would typically call this function if other functions return
-something different than @code{PATCH_OK}.
-
-@strong{NOTE!}  The string is internal to the library and is only valid
-until you call a function excepts this one.  You probably want to
-duplicate it somewhere or print it.
-
 @end deftypefun
 
 @anchor{patch_queue}
@@ -464,8 +446,7 @@ filled with an unique cookie that can help reference the tracepoint by
 the application.  The cookie can also be used with @code{patch_cancel()}.
 
 @item Other
-Many error type can be returned.  To understand what was the error, use
-@code{patch_error_string()}.
+Many error type can be returned.
 
 @end table
 

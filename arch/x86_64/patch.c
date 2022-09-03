@@ -465,7 +465,7 @@ static patch_err try_acquire_trampoline(struct patch_struct *patch,
 	if (ret != PATCH_OK) {
 		patch->trampoline    = 0;
 		patch->wr_trampoline = 0;
-		err_push("Can't acquire trampoline");
+		tracef("Can't acquire trampoline");
 	}
 
 	return ret;
@@ -1009,7 +1009,7 @@ static patch_err do_make_patch_arch(struct patch_struct *patch)
 	}
 
 fail:
-	err_push("do_make_patch_arch [%s %s]",
+	tracef("do_make_patch_arch [%s %s]",
 		 patch_insn(patch, 0)->mnemonic,
 		 patch_insn(patch, 0)->op_str);
 out:
@@ -1036,7 +1036,7 @@ patch_err make_patch_arch(struct patch_struct *patch)
 	ret = PATCH_EFAIL;
 
 	if (PATCH_OK != check_head(patch)) {
-		err_push("Illegal instruction in patch: [%s %s]",
+		tracef("Illegal instruction in patch: [%s %s]",
 			 patch_insn(patch, 0)->mnemonic,
 			 patch_insn(patch, 0)->op_str);
 		goto out;
@@ -1051,7 +1051,7 @@ patch_err make_patch_arch(struct patch_struct *patch)
 		make_patch_olx(patch);
 		fill_trampoline(patch);
 	} else {
-		err_push("All patching algorithms failed");
+		tracef("All patching algorithms failed");
 	}
 out:
 	return ret;

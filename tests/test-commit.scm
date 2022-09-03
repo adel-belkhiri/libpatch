@@ -25,8 +25,7 @@
     (guard
         (exn
          ((patch-exception? exn)
-          (let ((result (vector-ref (exception-irritants exn) 0)))
-            (display (caddr result))
+          (let ((result (vector-ref (pk (exception-irritants exn)) 0)))
             (= cookie (car result))))
          (else (raise-exception exn)))
       (commit)
@@ -34,7 +33,12 @@
 
 (define (good-commit? queue-command)
   (guard (exn ((patch-exception? exn)
-               (display (caddr (vector-ref (exception-irritants exn) 0)))
+               (for-each (lambda (result)
+                           (format (current-error-port)
+                                   "Error: ~a -> ~a\n"
+                                   (car result)
+                                   (cadr result)))
+                         (vector->list (exception-irritants exn)))
                #f)
               (else (raise-exception exn)))
     (begin

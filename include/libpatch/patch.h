@@ -35,7 +35,6 @@ typedef enum patch_err {
 typedef struct patch_result {
 	uint64_t    cookie;
 	patch_err   error;
-	char       *details;
 } patch_result;
 
 struct patch_probe_context {
@@ -132,17 +131,6 @@ extern patch_err patch_init(const patch_opt *opts, size_t opts_cnt);
  * %PATCH_ECONF if @opt can not be changed at runtime.
  */
 extern patch_err patch_configure(const patch_opt *opt);
-
-/**
- * patch_error_string() - Return an human readable reprensation of last error.
- *
- * Return: Always return a valid string.
- *
- * Note: The returned string is reused internally by the library and thus must
- * be copied in some way by the caller before calling any other procedure of the
- * library.
- */
-extern const char *patch_error_string(void);
 
 /**
  * patch_fini() - Finish using libpatch.

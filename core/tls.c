@@ -78,7 +78,7 @@ patch_err init_tls(void)
 	if (0 == err) {
 		ret = PATCH_OK;
 	} else {
-		err_push("init_tls(): %s", strerror(err));
+		tracef("init_tls(): %s", strerror(err));
 		ret = PATCH_ESYS;
 	}
 
@@ -87,8 +87,5 @@ patch_err init_tls(void)
 
 void fini_tls(void)
 {
-	/*
-	 * FIXME: Make sure all threads are done instrumenting.
-	 */
 	pthread_key_delete(tls_infos_key);
 }

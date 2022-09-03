@@ -17,24 +17,19 @@
 
 #define array_size(arr) ((sizeof(arr) / sizeof(arr[0])))
 
-#define die(fmt, ARGS...)				\
+#define die(FMT, ARGS...)				\
 	({						\
-		fprintf(stderr, fmt "\n", ##ARGS);	\
-		fflush(NULL);				\
-		_Exit(EXIT_FAILURE);			\
+		fprintf(stderr, FMT "\n", ##ARGS);	\
+		exit(EXIT_FAILURE);			\
 	})
 
-#define ensure_patch(cmd, ARGS...)				\
-	({							\
-		patch_err err;					\
-								\
-		err = cmd(ARGS);				\
-								\
-		if (PATCH_OK != err) {				\
-			die("patch: %s", patch_error_string());	\
-		}						\
+#define ensure_patch(FN, ARGS...)		\
+	({					\
+		patch_err err = FN(ARGS);	\
+		if (PATCH_OK != err) {		\
+			die(#FN "(): %d", err); \
+		}				\
 	})
-
 
 static inline bool streq(const char *A, const char *B)
 {
@@ -133,10 +128,6 @@ static void do_delayed_instrumentation(uint64_t *failure)
 
 		*failure += results_cnt;
 
-		for (size_t i=0; i<results_cnt; ++i) {
-			fputs(results[i].details, stderr);
-		}
-
 		ensure_patch(patch_drop_results, results, results_cnt);
 		ensure_patch(patch_uninstall_all);
 	}
@@ -213,7 +204,6 @@ static void do_instrumentation(struct function *functions, size_t *functions_cnt
 			delayed_functions = dfunc;
 
 		} else {
-			fputs(results[r].details, stderr);
 			*failure += 1;
 		}
 	}
@@ -241,7 +231,11 @@ static uint64_t do_fentry_instrumentation(struct function *functions,
 			.probe            = dummy_probe,
 		};
 
-		switch (patch_queue(PATCH_FENTRY, &op)) {
+		patch_err err;
+
+		err = patch_queue(PATCH_FENTRY, &op);
+
+		switch (err) {
 		case PATCH_OK:
 			functions[i].cookie = op.cookie;
 			++total;
@@ -254,7 +248,7 @@ static uint64_t do_fentry_instrumentation(struct function *functions,
 			die("Can't resolve %s", functions[i].symbol);
 			break;
 		default:
-			die("Unknown error %s", patch_error_string());
+			die("Unknown error %d", err);
 			break;
 		}
 	}

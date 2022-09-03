@@ -120,7 +120,7 @@ patch_err apply_to_all_threads(int (*proc)(void *data, pid_t),
 
 	if (task_dir_fd < 0) {
 		err = PATCH_ESYS;
-		err_push("Can't open /proc/self/task: %m");
+		tracef("Can't open /proc/self/task: %m");
 		goto out;
 	}
 

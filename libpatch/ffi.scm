@@ -29,8 +29,7 @@
     (queue                   (int "patch_queue" uint64 '*))
     (cancel                  (int "patch_cancel" uint64))
     (commit                  (int "patch_commit" '* '*))
-    (drop-results            (int "patch_drop_results" '* size_t))
-    (error-string            ('*  "patch_error_string")))
+    (drop-results            (int "patch_drop_results" '* size_t)))
 
   (load-and-link-interface <patch-public-api>
                            "libpatch"
@@ -66,14 +65,6 @@
   PATCH_OPT_WXE_BOOLEAN
   PATCH_OPT_FILTER_MODULE_STR)
 
-(define-c-enum
-  PATCH_ADDR_FSYMA
-  PATCH_ADDR_FSYMI
-  PATCH_ADDR_FSYMB
-  PATCH_ADDR_FADDRA
-  PATCH_ADDR_FADDRI
-  PATCH_ADDR_FADDRB)
-
 ;;; Constants
 (define PATCH_ARG_GREGS_COUNT
   (case arch
@@ -100,7 +91,7 @@
 (define-public <patch-struct/operation>
   (list unsigned-int <patch-struct/addr> <patch-type/probe> '* '* uint64))
 
-(define-public <patch-struct/result> (list uint64 int '*))
+(define-public <patch-struct/result> (list uint64 int))
 
 (define-public <patch-struct/opt>
   (list unsigned-int uint64))

@@ -29,14 +29,13 @@ static bool init_membarriers(void)
 	err = membarrier(MEMBARRIER_CMD_QUERY, 0, 0);
 
 	if (err < 0 ) {
-		err_push("membarrier(QUERY): %m");
+		tracef("membarrier(QUERY): %m");
 		return false;
 	}
 
 	if ((err & requirements) != requirements) {
-		err_push("membarrier(QUERY): Missing requirements:  "
-			 "Got %d expected %d",
-			 err, requirements);
+		tracef("membarrier(QUERY): Missing requirements:  "
+		       "Got %d expected %d", err, requirements);
 		return false;
 	}
 
@@ -44,7 +43,7 @@ static bool init_membarriers(void)
 		err = membarrier(commands[i], 0, 0);
 
 		if (err < 0) {
-			err_push("membarrier(%d): %m", commands[i]);
+			tracef("membarrier(%d): %m", commands[i]);
 			return false;
 		}
 	}
@@ -79,7 +78,7 @@ static bool init_sigtrap(void)
 		err = sigaction(signals[i], &act, NULL);
 
 		if (0 != err) {
-			err_push("sigaction(%d): %m", trap_sig);
+			tracef("sigaction(%d): %m", trap_sig);
 			break;
 		}
 	}
@@ -94,7 +93,6 @@ static void fini_sigtrap(void)
 	act.sa_flags = 0;
 	act.sa_handler = SIG_DFL;
 
-	// FIXME: After GC
 	sigaction(trap_sig, &act, NULL);
 }
 

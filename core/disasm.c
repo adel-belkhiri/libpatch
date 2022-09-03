@@ -81,19 +81,18 @@ patch_err init_disasm(void)
 	};
 
 	cs_err err;
-	patch_err ret;
+
+	patch_err ret = PATCH_BUG;
 
 	struct opt opts[] = {
 		{ CS_OPT_DETAIL, CS_OPT_ON },
 		{ CS_OPT_SYNTAX, CS_OPT_SYNTAX_ATT }
 	};
 
-	INIT_ERR(ret, "init_disasm()");
-
 	err = cs_open(DISASSEMBLER_ARCH, DISASSEMBLER_MODE, &disassembler);
 
 	if (err) {
-		err_push("cs_open(): %s", cs_strerror(err));
+		tracef("cs_open(): %s", cs_strerror(err));
 		ret = PATCH_EDISASM;
 		goto open_err;
 	}
@@ -101,7 +100,7 @@ patch_err init_disasm(void)
 	for (size_t i=0; i<array_size(opts); ++i) {
 		err = cs_option(disassembler, opts[i].type, opts[i].value);
 		if (err) {
-			err_push("cs_option(%d, %zu): %s",
+			tracef("cs_option(%d, %zu): %s",
 				 opts[i].type, opts[i].value,
 				 cs_strerror(err));
 			ret = PATCH_EDISASM;
@@ -142,7 +141,7 @@ patch_err fini_disasm(void)
 	err = cs_close(&disassembler);
 
 	if (CS_ERR_OK != err) {
-		err_push("fini_disasm(): %s", cs_strerror(err));
+		tracef("fini_disasm(): %s", cs_strerror(err));
 		ret = PATCH_EFINI;
 	} else {
 		ret = PATCH_OK;
@@ -174,8 +173,8 @@ static patch_err disasm_func(const char *fsym, ulong faddr,
 			&insns);
 
 	if (cnt <= 0) {
-		err_push("disasm_func(%p, %zu): %s",
-			 cast(void*, faddr), fsize, CS_ERR);
+		tracef("failed to disassemble function <%s>: %p: %s",
+		       fsym, cast(void*, faddr), CS_ERR);
 		ret = PATCH_EDISASM;
 		goto out;
 	}
@@ -199,7 +198,7 @@ static patch_err found_offset(uptr addr, const struct dfunc *dfunc, size_t *insn
 		uptr insn_addr = dfunc->insns[i].address;
 
 		if (insn_addr > addr) {
-			err_push("Found %p in <%s> but address is not aligned on instruction boundary",
+			tracef("Found %p in <%s> but address is not aligned on instruction boundary",
 				 cast(void*, addr), dfunc->sym);
 			break;
 		}
@@ -219,14 +218,13 @@ static patch_err found_fentry(const struct dfunc *dfunc, size_t *insn_offset)
 	return found_fentry_arch(dfunc, insn_offset);
 }
 
-patch_err disasm_at(u64 flags, uptr addr, size_t *insn_offset, struct dfunc **pdfunc)
+patch_err disasm_at(u64 flags, uptr addr, size_t *insn_offset,
+		    struct dfunc **pdfunc)
 {
-	patch_err ret;
 	uptr faddr;
 	size_t fsize;
 	const char *fsym;
-
-	INIT_ERR(ret, "disasm_at(%p)", cast(void*, addr));
+	patch_err ret = PATCH_BUG;
 
 	ret = dwarf_addr_info(addr, &faddr, &fsize, &fsym);
 
@@ -252,13 +250,10 @@ out:
 patch_err disasm_at2(u64 flags, const char *fsym,
 		     size_t *insn_offset, struct dfunc **pdfunc)
 {
-	patch_err ret;
 	uptr faddr;
 	size_t fsize;
 	struct dfunc *dfunc;
-
-	INIT_ERR(ret, "disasm_at2(func_sym=\"%s\", insn_offset=%zu)",
-		 fsym, *insn_offset);
+	patch_err ret = PATCH_BUG;
 
 	ret = dwarf_sym_info(fsym, &faddr, &fsize);
 
@@ -277,8 +272,8 @@ patch_err disasm_at2(u64 flags, const char *fsym,
 	} else if (*insn_offset < dfunc->insns_cnt){
 		ret = PATCH_OK;
 	} else {
-		err_push("Instruction offset too large; max-offset=%zu",
-			 dfunc->insns_cnt);
+		tracef("Instruction offset too large; max-offset=%zu",
+		       dfunc->insns_cnt);
 		ret = PATCH_EDISASM;
 		goto out;
 	}

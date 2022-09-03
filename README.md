@@ -19,16 +19,17 @@ The following program does not check for all errors.
 static void probe(struct patch_probe_context *ctx, bool ret);
 extern int func(int x);
 
-#define die()                                           \
+#define die(FMT, ARGS...)                               \
         ({                                              \
-                fputs(patch_error_string(), stderr);    \
+                fprintf(stderr, FMT "\n", ##ARGS);      \
                 exit(EXIT_FAILURE);                     \
         })
 
 #define ensure_patch(FN, ARGS...)               \
         ({                                      \
-                if (PATCH_OK != FN(ARGS)) {     \
-                        die();                  \
+                patch_err err = FN(ARGS);       \
+                if (PATCH_OK != err) {          \
+                        die(#FN "(): %d", err); \
                 }                               \
         })
 
@@ -57,7 +58,6 @@ static void install_probe(void)
         patch_commit(&results, &results_count);
 
         if (results_count > 0) {
-                puts(results[0].details);
                 exit(EXIT_FAILURE);
         }
 

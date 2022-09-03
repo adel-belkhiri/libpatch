@@ -26,22 +26,18 @@
 
 #define array_size(arr) ((sizeof(arr) / sizeof(arr[0])))
 
-#define die(fmt, ARGS...)				\
+#define die(FMT, ARGS...)				\
 	({						\
-		fprintf(stderr, fmt "\n", ##ARGS);	\
-		fflush(NULL);				\
-		_Exit(EXIT_FAILURE);			\
+		fprintf(stderr, FMT "\n", ##ARGS);	\
+		exit(EXIT_FAILURE);			\
 	})
 
-#define ensure_patch(cmd, ARGS...)				\
-	({							\
-		patch_err err;					\
-								\
-		err = cmd(ARGS);				\
-								\
-		if (PATCH_OK != err) {				\
-			die("patch: %s", patch_error_string());	\
-		}						\
+#define ensure_patch(FN, ARGS...)		\
+	({					\
+		patch_err err = FN(ARGS);	\
+		if (PATCH_OK != err) {		\
+			die(#FN "(): %d", err); \
+		}				\
 	})
 
 struct ret_info {
@@ -314,8 +310,8 @@ static void install_setjmp(void)
 
 	for (size_t i=0; i<results_cnt; ++i) {
 		if (PATCH_EEXIST != results[i].error) {
-			die("Errow while patching setjmp/longjmp: %s",
-			    results[i].details);
+			die("Errow while patching setjmp/longjmp: %d",
+			    results[i].error);
 		}
 	}
 
@@ -344,6 +340,8 @@ static void install(void)
 			.probe         = mcount,
 		};
 
+		patch_err err;
+
 		m = getline(&func, &n, fsymbols);
 
 		if (m <= 0) {
@@ -360,7 +358,9 @@ static void install(void)
 		op.user_data     = strdup(func);
 		op.free_user     = free;
 
-		switch (patch_queue(PATCH_FENTRY, &op)) {
+		err = patch_queue(PATCH_FENTRY, &op);
+
+		switch (err) {
 		case PATCH_OK:
 			++total;
 			break;
@@ -372,7 +372,7 @@ static void install(void)
 			die("Can't resolve %s", func);
 			break;
 		default:
-			die("Unknown error %s", patch_error_string());
+			die("Unknown error %d", err);
 			break;
 		}
 	}

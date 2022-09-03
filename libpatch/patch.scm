@@ -12,7 +12,6 @@
   #:use-module ((libpatch ffi) #:prefix ffi:)
   #:use-module (libpatch module)
   #:export (configure
-            last-error-string
             init
             fini
             queue
@@ -21,33 +20,33 @@
             patch-exception?
             &patch-exception))
 
-(define-exception-type &patch-exception &message
+(define-exception-type &patch-exception &exception
   make-patch-exception
   patch-exception?)
 
 (define-public (&bad-trampoline! trampoline)
   (raise-exception
    (make-exception
-    (make-exception-with-irritants trampoline)
-    (make-patch-exception (last-error-string)))))
+    (make-patch-exception)
+    (make-exception-with-irritants trampoline))))
 
 (define-public (&bad-cookie! cookie)
   (raise-exception
    (make-exception
-    (make-exception-with-irritants cookie)
-    (make-patch-exception (last-error-string)))))
+    (make-patch-exception)
+    (make-exception-with-irritants cookie))))
 
 (define-public (&bad-op! . args)
   (raise-exception
    (make-exception
-    (make-exception-with-irritants args)
-    (make-patch-exception (last-error-string)))))
+    (make-patch-exception)
+    (make-exception-with-irritants args))))
 
 (define-public (&bad-commit! results)
   (raise-exception
    (make-exception
-    (make-exception-with-irritants results)
-    (make-patch-exception (last-error-string)))))
+    (make-patch-exception)
+    (make-exception-with-irritants results))))
 
 (define (wrap-ff ff)
   (lambda args
@@ -56,8 +55,8 @@
           #t
           (raise-exception
            (make-exception
-            (make-exception-with-irritants err)
-            (make-patch-exception (last-error-string))))))))
+            (make-patch-exception)
+            (make-exception-with-irritants err)))))))
 
 (define init% (wrap-ff ffi:init))
 (define fini  (wrap-ff ffi:fini))
@@ -116,22 +115,22 @@
 
 (define (parse-result result)
   (match (parse-c-struct result ffi:<patch-struct/result>)
-    ((cookie err err-str)
-     (list cookie err (pointer->string err-str)))))
+    ((cookie err)
+     (list cookie err))))
 
 (define (commit)
-  (let ([presults (make-c-struct (list '*) (list %null-pointer))]
-        [pcount (make-c-struct (list size_t) (list 0))])
+  (let ((presults (make-c-struct (list '*) (list %null-pointer)))
+        (pcount (make-c-struct (list size_t) (list 0))))
     (dynamic-wind
       (const #f)
       (lambda ()
         (if (= ffi:PATCH_OK (ffi:commit presults pcount))
             #t
             (&bad-commit!
-             (let ([count (car (parse-c-struct pcount (list size_t)))])
-               (let lp ([vec (make-vector count #f)]
-                        [ptr (dereference-pointer presults)]
-                        [k 0])
+             (let ((count (car (parse-c-struct pcount (list size_t)))))
+               (let lp ((vec (make-vector count #f))
+                        (ptr (dereference-pointer presults))
+                        (k 0))
                  (if (< k count)
                      (begin
                        (vector-set! vec k (parse-result ptr))
@@ -148,6 +147,3 @@
   (configure%
    (make-c-struct ffi:<patch-struct/opt>
                   (ffi:make-opt what value))))
-
-(define (last-error-string)
-  (pointer->string (ffi:error-string)))

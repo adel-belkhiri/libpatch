@@ -23,24 +23,19 @@
 
 #define array_size(arr) ((sizeof(arr) / sizeof(arr[0])))
 
-#define die(fmt, ARGS...)				\
+#define die(FMT, ARGS...)				\
 	({						\
-		fprintf(stderr, fmt "\n", ##ARGS);	\
-		fflush(NULL);				\
-		_Exit(EXIT_FAILURE);			\
+		fprintf(stderr, FMT "\n", ##ARGS);	\
+		exit(EXIT_FAILURE);			\
 	})
 
-#define ensure_patch(cmd, ARGS...)				\
-	({							\
-		patch_err err;					\
-								\
-		err = cmd(ARGS);				\
-								\
-		if (PATCH_OK != err) {				\
-			die("patch: %s", patch_error_string());	\
-		}						\
+#define ensure_patch(FN, ARGS...)		\
+	({					\
+		patch_err err = FN(ARGS);	\
+		if (PATCH_OK != err) {		\
+			die(#FN "(): %d", err); \
+		}				\
 	})
-
 
 static void not_a_leaf(void)
 {

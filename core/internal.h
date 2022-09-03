@@ -13,7 +13,6 @@
 #include "core/const.h"
 #include "core/disasm.h"
 #include "core/dwarf.h"
-#include "core/err.h"
 #include "core/gc.h"
 #include "core/global.h"
 #include "core/log.h"
@@ -27,26 +26,12 @@
 
 #include "begin-arch-internal.h"
 
-#define INIT_ERR(var, ...)			\
-	({					\
-		var = PATCH_BUG;		\
-		err_push(__VA_ARGS__);		\
-	})
-
-#define RESET_ERR(var, ...)			\
-	({					\
-		var = PATCH_BUG;		\
-		err_reset();			\
-		err_push(__VA_ARGS__);		\
-	})
-
-#define RETURN_ERR_PRIMITIVE(var, val)		\
-	({					\
-		typeof(val) var = val;		\
-		assert(var >= PATCH_OK);	\
-		last_err = var;			\
-		return var;			\
-	})
+#define RETURN_ERR_PRIMITIVE(var, val)         \
+       ({                                      \
+               typeof(val) var = val;          \
+               assert(var >= PATCH_OK);        \
+               return var;                     \
+       })
 #define RETURN_ERR(val) RETURN_ERR_PRIMITIVE(MAKE_ID(check_err_), val)
 
 #define MAX_INSN_SIZE 16

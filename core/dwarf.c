@@ -247,11 +247,11 @@ static char *get_exe(void)
 
 patch_err init_dwarf(char **dpaths, const char *filter_module)
 {
-	patch_err err;
 	pid_t pid;
 	regex_t preg;
+	patch_err err;
 
-	INIT_ERR(err, "init_dwarf()");
+	err = PATCH_BUG;
 
 	callbacks.debuginfo_path = dpaths;
 
@@ -263,7 +263,7 @@ patch_err init_dwarf(char **dpaths, const char *filter_module)
 	handle = dwfl_begin(&callbacks);
 
 	if (NULL == handle) {
-		err_push("dwfl_begin(): %s", DWLF_ERR);
+		tracef("dwfl_begin(): %s", DWLF_ERR);
 		goto fail_begin;
 	}
 
@@ -272,7 +272,7 @@ patch_err init_dwarf(char **dpaths, const char *filter_module)
 	pid = getpid();
 
 	if (0 != dwfl_linux_proc_report(handle, pid)) {
-		err_push("dwfl_linux_proc_report(pid=%d): %s",
+		tracef("dwfl_linux_proc_report(pid=%d): %s",
 			 pid, DWLF_ERR);
 		goto fail_report;
 	}
@@ -333,7 +333,8 @@ patch_err fini_dwarf(void)
 	return PATCH_OK;
 }
 
-patch_err dwarf_addr_info(uptr addr, uptr *faddr, size_t *size, const char **fsym)
+patch_err dwarf_addr_info(uptr addr, uptr *faddr, size_t *size,
+			  const char **fsym)
 {
 	patch_err err;
 	Dwfl_Module *mod;
@@ -341,13 +342,13 @@ patch_err dwarf_addr_info(uptr addr, uptr *faddr, size_t *size, const char **fsy
 	GElf_Sym sym;
 	const char *found;
 
-	err_push("dwarf_addr_info(addr=%zu)", addr);
+	tracef("dwarf_addr_info(addr=%zu)", addr);
 
 	err = PATCH_EDWARF;
 	mod = dwfl_addrmodule(handle, addr);
 
 	if (!mod) {
-		err_push("Could not found module with address: %s",
+		tracef("Could not found module with address: %s",
 			 DWLF_ERR);
 		goto out;
 	}
@@ -356,7 +357,7 @@ patch_err dwarf_addr_info(uptr addr, uptr *faddr, size_t *size, const char **fsy
 				     NULL, NULL, NULL);
 
 	if (!found) {
-		err_push("Could not find symbol with address in module: %s",
+		tracef("Could not find symbol with address in module: %s",
 			 DWLF_ERR);
 		goto out;
 	}
@@ -370,7 +371,8 @@ out:
 }
 
 static patch_err dwarf_sym_info_module(struct mod_sym_table *mod,
-				       const char *sym, uptr *faddr, size_t *fsize)
+				       const char *sym, uptr *faddr,
+				       size_t *fsize)
 {
 	ulong hash;
 	size_t index;
@@ -407,7 +409,7 @@ patch_err dwarf_sym_info(const char *sym, uptr *faddr, size_t *fsize)
 		}
 	}
 
-	err_push("dwarf_sym_info(%s): Could not resolve symbol", sym);
+	tracef("dwarf_sym_info(%s): Could not resolve symbol", sym);
 out:
 	return err;
 }
@@ -482,7 +484,8 @@ patch_err dwarf_acquire_hole(uptr target, size_t require_size,
 	err = PATCH_EDWARF;
 
 	if (!mod) {
-		err_push("Can't find module that contains address %p", target);
+		tracef("Can't find module that contains address %p",
+		       cast(void*, target));
 		goto out;
 	}
 
@@ -509,7 +512,7 @@ static patch_err dwarf_release_module_hole(struct mod_sym_table *mod,
 		return PATCH_OK;
 	}
 
-	err_push("Can't find matching hole [%p-%p] in module %s",
+	tracef("Can't find matching hole [%p-%p] in module %s",
 		 cast(void*, begin),
 		 cast(void*, begin + size),
 		 mod->name);
@@ -527,7 +530,8 @@ patch_err dwarf_release_hole(uptr begin, size_t size)
 	err = PATCH_EDWARF;
 
 	if (!mod) {
-		err_push("Can't find module that contains address %p", begin);
+		tracef("Can't find module that contains address %p",
+		       cast(void*, begin));
 		goto out;
 	}
 

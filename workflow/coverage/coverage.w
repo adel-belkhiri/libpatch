@@ -19,7 +19,7 @@ use-modules
 
 process instrumenter
   synopsis "Compile the instrumenter for coverage."
-  packages "gcc-toolchain" "libpatch" "pkg-config"
+  packages "gcc-toolchain" "libpatch-workflow" "pkg-config"
   inputs : file "instrumenter.c"
   outputs : file "instrumenter"
   # {

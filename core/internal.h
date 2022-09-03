@@ -16,6 +16,7 @@
 #include "core/err.h"
 #include "core/gc.h"
 #include "core/global.h"
+#include "core/log.h"
 #include "core/thread.h"
 #include "core/tls.h"
 #include "core/tracepoint.h"

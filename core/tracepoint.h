@@ -17,8 +17,7 @@
 #    define tracepoint_enabled(ARGS...) lttng_ust_tracepoint_enabled(ARGS)
 #  endif
 
-#  define TRACEPOINT(TP, ARGS...) tracepoint(libpatch, TP, ##ARGS)
-#  define TRACEPOINT_IF_ENABLED(TP, ARGS...)			\
+#  define tracepoint_if_enabled(TP, ARGS...)			\
 	do {							\
 		if (tracepoint_enabled(libpatch, TP)) {		\
 			do_tracepoint(libpatch, TP, ##ARGS);	\
@@ -27,8 +26,8 @@
 
 #else
 
-#  define TRACEPOINT(...)            static_assert(1, "")
-#  define TRACEPOINT_IF_ENABLED(...) static_assert(1, "")
+#  define tracepoint(...)            static_assert(1, "")
+#  define tracepoint_if_enabled(...) static_assert(1, "")
 
 #endif	/* ENABLE_TRACEPOINTS */
 

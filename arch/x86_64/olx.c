@@ -187,6 +187,7 @@ static void push_relative_generic(bv_t **pilist, const cs_insn *insn, enum x86_r
 		dest   = 0xba;
 		break;
 	default:
+		/* FIXME: Maybe add more registers? */
 		panic("Logic error on free register for OLX");
 		break;
 	}
@@ -347,6 +348,7 @@ static void phase1(bool redzone_skipped,
 			relative_operand = -1;
 			free_reg         = X86_REG_RBX;
 
+			/* Check operands. */
 			for (size_t opi=0; opi<x86->op_count; ++opi) {
 
 				cs_x86_op *op = &x86->operands[opi];
@@ -377,6 +379,19 @@ static void phase1(bool redzone_skipped,
 					break;
 				default:
 					break;
+				}
+			}
+
+			/* Check implicites. */
+			for (size_t ri=0; ri<detail->regs_read_count; ++ri) {
+				if (detail->regs_read[ri] == free_reg) {
+					++free_reg;
+				}
+			}
+
+			for (size_t wi=0; wi<detail->regs_write_count; ++wi) {
+				if (detail->regs_write[wi] == free_reg) {
+					++free_reg;
 				}
 			}
 

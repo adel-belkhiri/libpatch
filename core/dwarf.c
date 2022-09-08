@@ -37,6 +37,7 @@ static Dwfl_Callbacks callbacks = {
 };
 
 static struct mod_sym_table *symbols_tables = NULL;
+static gc_mod dwarf_gc;
 
 static void drop_callbacks(void)
 {
@@ -87,6 +88,31 @@ static struct region *uniq_regions(struct region *regions)
 	return new_regions;
 }
 
+static struct region *trim_zeroes(struct region *regions)
+{
+	size_t rd, wr, len;
+
+	len = buf_cnt(regions);
+
+	wr = 0;
+	for (rd=0; rd<len; ++rd) {
+		if (regions[rd].size > 0) {
+			if (rd != wr) {
+				memcpy(&regions[wr], &regions[rd],
+				       sizeof(struct region));
+			}
+			++wr;
+		}
+	}
+
+	assert(wr <= rd);
+
+	buf_truncate(regions, wr);
+	buf_fit(regions);
+
+	return regions;
+}
+
 static int make_module_symbols_table(Dwfl_Module *mod, void **userdata,
 				     const char *modname, Dwarf_Addr start,
 				     void *preg_raw)
@@ -96,6 +122,8 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **userdata,
 	int symbols_cnt;
 	struct mod_sym_table *table;
 	struct region *regions;
+	Dwarf_Addr end;
+	size_t size;
 
 	if (REG_NOMATCH == regexec(preg_raw, modname, 0, NULL, 0)) {
 		goto out;
@@ -106,6 +134,14 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **userdata,
 	if (symbols_cnt <= 0) {
 		goto out;
 	}
+
+	dwfl_module_info(mod, NULL, NULL, &end, NULL, NULL, NULL, NULL);
+
+	assert(end > start);
+
+	size = end - start;
+
+	gc_add_pool(dwarf_gc, start, size);
 
 	table = xmalloc(sizeof(*table));
 
@@ -164,7 +200,7 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **userdata,
 		regions = NULL;
 	} else {
 
-		for (size_t i=0, j=buf_cnt(regions); i<j - 1; ++i) {
+		for (size_t i=0; i<buf_cnt(regions) - 1; ++i) {
 
 			size_t max_size;
 			const u8 *bytes;
@@ -214,7 +250,11 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **userdata,
 		}
 	}
 
-	table->holes = regions;
+	if (regions) {
+		table->holes = trim_zeroes(regions);
+	} else {
+		table->holes = NULL;
+	}
 out:
 	return DWARF_CB_OK;
 }
@@ -233,6 +273,13 @@ static void drop_module_symbols_table(struct mod_sym_table *table)
 	}
 
 	if (table->holes) {
+
+		struct region *hole;
+
+		buf_for_each(hole, table->holes) {
+			assert(hole->size > 0);
+		}
+
 		buf_del(table->holes);
 	}
 
@@ -245,6 +292,13 @@ static char *get_exe(void)
 	return realpath("/proc/self/exe", NULL);
 }
 
+static void reclaim_holes(struct mod_region *regions, size_t regions_cnt)
+{
+	for (size_t i=0; i<regions_cnt; ++i) {
+		dwarf_release_hole(regions[i].begin, regions[i].size);
+	}
+}
+
 patch_err init_dwarf(char **dpaths, const char *filter_module)
 {
 	pid_t pid;
@@ -252,6 +306,8 @@ patch_err init_dwarf(char **dpaths, const char *filter_module)
 	patch_err err;
 
 	err = PATCH_BUG;
+
+	dwarf_gc = gc_register_module("core/dwarf", reclaim_holes);
 
 	callbacks.debuginfo_path = dpaths;
 

@@ -9,9 +9,26 @@
 
 #include "libpatch/patch.h"
 
+typedef u32 gc_mod;
+
+struct pflow;
+
+struct mod_region {
+	uptr           begin;
+	size_t         size;
+	struct pflow  *pflow;
+};
+
+extern struct pflow *make_pflow(void);
+extern void drop_pflow(struct pflow *pflow);
+extern void chain_pflow(struct pflow *pflow, uptr begin, size_t size);
+
 extern patch_err init_gc(void);
 extern patch_err fini_gc(void);
 
-extern void mark_region_for_gc(uptr begin, size_t size, void (*after_gc)(uptr, size_t));
+extern gc_mod gc_register_module(const char *name, void (*reclaim)(struct mod_region *, size_t));
+extern void gc_add_pool(gc_mod mod, uptr begin, size_t size);
+
+extern void gc_mark(struct pflow *pflow);
 
 #endif

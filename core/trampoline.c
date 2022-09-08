@@ -199,6 +199,11 @@ static void add_lib_pool(void)
 
 static void drop_pool(struct pool *pool)
 {
+	/* Don't check handlers. */
+	for (size_t i=0; i<bitmap_cnt(pool) - 1; ++i) {
+		assert(0xffffffffffffffff == pool->bitmap[i]);
+	}
+
 	if (pool->mmaped) {
 		munmap(pool->exec, pool->size);
 	} else {
@@ -286,6 +291,15 @@ static void add_stack_pool(void)
 	fclose(fmaps);
 }
 
+static void reclaim_trampolines(struct mod_region *regions, size_t regions_cnt)
+{
+	for (size_t i=0; i<regions_cnt; ++i) {
+		release_trampoline(cast(void*, regions[i].begin));
+	}
+}
+
+static gc_mod trampoline_gc;
+
 patch_err init_trampoline(void)
 {
 	add_after_null_pool();
@@ -293,25 +307,18 @@ patch_err init_trampoline(void)
 	add_lib_pool();
 	add_stack_pool();
 
+	trampoline_gc = gc_register_module("core/trampoline",
+					   reclaim_trampolines);
+
+	for (struct pool *pool=pools; pool; pool=pool->next) {
+		gc_add_pool(trampoline_gc, cast(uptr, pool->exec), pool->size);
+	}
+
 	return PATCH_OK;
 }
 
 void fini_trampoline(void)
 {
-	/*
-	 * FIXME: Things are much more complex than that.
-	 *
-	 * We need to make sure that no thread is running in any trampoline.
-	 * Since we know that all threads can not enter any trampoline, we could
-	 * just wait a period of time for all of them that are in one to get
-	 * out.  This is of course an ad-hoc solution.
-	 *
-	 * A more robust solution would be to use ptrace(2) to synchronize the
-	 * threads in some way and check if they are in a trampoline by looking
-	 * at their program counter.  Checking of the program counter is not
-	 * enough, we must also make sure that a thread is a not currently in a
-	 * signal handler that will return to a trampoline.
-	 */
 	for (struct pool *pool=pools; pool;) {
 		struct pool *next = pool->next;
 		drop_pool(pool);

@@ -8,7 +8,6 @@
 
 #include "core/internal.h"
 #include "mem/alloc.h"
-#include "mem/page-allocator.h"
 #include "utils/bv.h"
 
 static void push_abs_jump(bv_t **pdisps, bv_t **pilist, bv_t **pdlist, uptr to)
@@ -456,25 +455,20 @@ static void phase2(bv_t *dispsbv, bv_t *ilist)
 	}
 }
 
-static void merge(bv_t *ilist, bv_t *dlist, struct olx_entry *entry)
+static void merge(bv_t *ilist, bv_t *dlist, struct region *olx)
 {
 	u8 *buf;
 	size_t size, padding;
-	void *exec;
 
 	size    = ilist->cnt + dlist->cnt;
-	padding = pow2_padding(size, system_page_size);
+	padding = pow2_padding(size, cache_l1_size);
 
-	assert(0 == ((size + padding) % system_page_size));
+	size += padding;
 
-	entry->begin     = cast(uptr, alloc_page("olx", 0, (size + padding) / system_page_size, 0, &exec));
-	entry->qword_cnt = size;
+	olx->begin = cast(uptr, make_olx_buffer(&size));
+	olx->size  = size;
 
-	if (MAP_FAILED == cast(void*, entry->begin)) {
-		panic("alloc olx page: %m");
-	}
-
-	buf = cast(u8*, entry->begin);
+	buf = cast(u8*, olx->begin);
 
 	memcpy(buf, ilist->bytes, ilist->cnt);
 	memcpy(buf + ilist->cnt, dlist->bytes, dlist->cnt);
@@ -484,7 +478,7 @@ static void merge(bv_t *ilist, bv_t *dlist, struct olx_entry *entry)
 void make_olx(bool redzone_skipped,
 	      cs_insn *insns, size_t insns_cnt, uptr k,
 	      u16 *offsets,
-	      struct olx_entry *entry)
+	      struct region *olx)
 {
 	bv_t *displacements;
 	bv_t *instruction_list;
@@ -499,7 +493,7 @@ void make_olx(bool redzone_skipped,
 
 	phase2(displacements, instruction_list);
 
-	merge(instruction_list, data_list, entry);
+	merge(instruction_list, data_list, olx);
 
 	xfree(displacements);
 	xfree(instruction_list);

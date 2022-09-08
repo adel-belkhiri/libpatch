@@ -34,12 +34,8 @@ struct patch_struct_arch {
 	size_t               nop_size;
 };
 
-struct olx_entry {
-	uptr begin;
-	u16  qword_cnt;
-};
-
 struct patch_struct;
+struct region;
 
 extern u8 trap_byte;
 extern int tap_sig;
@@ -49,7 +45,7 @@ static inline int membarrier(int cmd, unsigned int flags, int cpu_id)
 	return syscall(SYS_membarrier, cmd, flags, cpu_id);
 }
 
-extern void make_olx(bool redzone_skipped, cs_insn *insns, size_t insns_cnt, uptr k, u16 *offsets, struct olx_entry *entry);
+extern void make_olx(bool redzone_skipped, cs_insn *insns, size_t insns_cnt, uptr k, u16 *offsets, struct region *olx);
 extern void drop_all_olx_buffers(void);
 extern void drop_olx(void *ptr, size_t size);
 

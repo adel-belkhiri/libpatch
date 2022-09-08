@@ -57,8 +57,8 @@ void on_trap(int sig, siginfo_t *info, void *ucontext)
 			}
 
 			assert(olx_offset >= 0);
-			assert(patch->olx_entry.begin);
-			mctx->gregs[REG_RIP] = patch->olx_entry.begin + olx_offset;
+			assert(patch->olx.begin);
+			mctx->gregs[REG_RIP] = patch->olx.begin + olx_offset;
 		}
 	} else {
 		mctx->gregs[REG_RIP] = rip;

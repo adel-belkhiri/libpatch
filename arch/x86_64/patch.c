@@ -249,8 +249,8 @@ static int move_out_of_regions(void *nil, pid_t tid)
 		}
 
 		assert(olx_offset >= 0);
-		assert(patch->olx_entry.begin);
-		rip = patch->olx_entry.begin + olx_offset;
+		assert(patch->olx.begin);
+		rip = patch->olx.begin + olx_offset;
 	}
 
 	unw_set_reg(&cur, UNW_REG_IP, rip);
@@ -484,7 +484,7 @@ static void fill_trampoline(struct patch_struct *patch)
 
 	info->probe     = patch->tp.probe;
 	info->user_data = patch->tp.user_data;
-	info->olx_addr  = patch->olx_entry.begin;
+	info->olx_addr  = patch->olx.begin;
 	info->real_pc   = patch_origin(patch);
 	info->k         = patch_end(patch);
 
@@ -548,7 +548,7 @@ static void make_patch_olx(struct patch_struct *patch)
 		 patch->region_insns_cnt,
 		 olx_k,
 		 patch->olx_offsets,
-		 &patch->olx_entry);
+		 &patch->olx);
 }
 
 static bool is_insn_bb_entry(const struct patch_struct *patch, size_t i)
@@ -1018,8 +1018,8 @@ static patch_err do_make_patch_arch(struct patch_struct *patch)
 
 fail:
 	tracef("do_make_patch_arch [%s %s]",
-		 patch_insn(patch, 0)->mnemonic,
-		 patch_insn(patch, 0)->op_str);
+	       patch_insn(patch, 0)->mnemonic,
+	       patch_insn(patch, 0)->op_str);
 out:
 	return ret;
 }
@@ -1045,8 +1045,8 @@ patch_err make_patch_arch(struct patch_struct *patch)
 
 	if (PATCH_OK != check_head(patch)) {
 		tracef("Illegal instruction in patch: [%s %s]",
-			 patch_insn(patch, 0)->mnemonic,
-			 patch_insn(patch, 0)->op_str);
+		       patch_insn(patch, 0)->mnemonic,
+		       patch_insn(patch, 0)->op_str);
 		goto out;
 	}
 
@@ -1067,39 +1067,31 @@ out:
 
 int drop_patch_arch(struct patch_struct *patch)
 {
-	/*
-	 * FIXME CRITICAL: This is not okay for case ARCH_ALGO_NOP_JMP!
-	 *
-	 * A thread could be in intermediate trampoline that is been reused.
-	 * The result is undefined behavior!
-	 *
-	 * What we need to do instead is to do the same as with leaf's
-	 * trampoline.  ptrace!
-	 */
-#if 0
+	struct pflow *pflow;
+
+	pflow = make_pflow();
+
 	switch (patch->arch.algo) {
 	case ARCH_ALGO_NOP_JMP:
 	case ARCH_ALGO_NOP_JMP_FIT:
-
-		err = dwarf_release_hole(patch->arch.nop_begin,
-					 patch->arch.nop_size);
-
-		if (unlikely(PATCH_OK != err)) {
-			panic("Incoherence when releasing NOP hole");
-		}
+		chain_pflow(pflow,
+			    patch->arch.nop_begin,
+			    patch->arch.nop_size);
 	default: { }
 	}
 
 	if (patch->trampoline) {
-		release_trampoline(cast(void*, patch->trampoline));
-		patch->trampoline = 0;
+		/* FIXME: Size of trampoline is not necessary 64! */
+		chain_pflow(pflow, patch->trampoline, 64);
 	}
 
-	if (patch->olx_entry.qword_cnt > 0) {
-		drop_olx(cast(void*, patch->olx_entry.begin), patch->olx_entry.qword_cnt);
-		patch->olx_entry.begin     = 0;
-		patch->olx_entry.qword_cnt = 0;
+	if (patch->olx.size > 0) {
+		chain_pflow(pflow,
+			    patch->olx.begin,
+			    patch->olx.size);
 	}
-#endif
+
+	gc_mark(pflow);
+
 	return 0;
 }

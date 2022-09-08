@@ -702,6 +702,7 @@ patch_err patch_init(const patch_opt *opts, size_t opts_cnt)
 	init_or_oops(init_const, const_oops);
 	init_or_oops(init_gc, gc_oops);
 	init_or_oops(init_trampoline, trampoline_oops);
+	init_or_oops(init_olx, olx_oops);
 	init_or_oops(init_tls, tls_oops);
 	init_or_oops(init_disasm, disasm_oops);
 	init_or_oops(init_dwarf, dwarf_oops, debug_paths, filter_module);
@@ -722,6 +723,8 @@ dwarf_oops:
 disasm_oops:
 	fini_tls();
 tls_oops:
+	fini_olx();
+olx_oops:
 	fini_trampoline();
 trampoline_oops:
 	fini_gc();
@@ -747,17 +750,19 @@ patch_err patch_fini(void)
 
 	ret = patch_uninstall_all();
 
+	patch_gc();
+
 	synchronize_maps(NULL);
 
 	patch_fini_arch();
 	fini_wxe();
 
-	(void)fini_disasm();
-	(void)fini_dwarf();
-
+	fini_disasm();
+	fini_dwarf();
 	fini_tls();
 	fini_trampoline();
-	(void)fini_gc;
+	fini_olx();
+	fini_gc();
 
 not_initialized:
 	RETURN_ERR(ret);

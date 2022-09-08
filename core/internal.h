@@ -16,13 +16,13 @@
 #include "core/gc.h"
 #include "core/global.h"
 #include "core/log.h"
+#include "core/olx.h"
 #include "core/thread.h"
 #include "core/tls.h"
 #include "core/tracepoint.h"
 #include "core/trampoline.h"
 #include "core/wxe.h"
 #include "mem/alloc.h"
-#include "sys/io.h"
 #include "utils/list.h"
 
 #include "begin-arch-internal.h"
@@ -41,6 +41,12 @@ struct region {
 	uptr   begin;
 	size_t size;
 };
+
+__const
+static inline uptr region_end(const struct region *region)
+{
+	return region->begin + region->size;
+}
 
 struct patch_tp {
 	u64             flags;
@@ -64,7 +70,7 @@ struct patch_struct {
 
 	struct patch_struct_arch arch;
 
-	struct olx_entry olx_entry;
+	struct region olx;
 	struct wxe_addr patch_addr;
 
 	uptr trampoline;

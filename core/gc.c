@@ -14,46 +14,331 @@
 
 #include "core/internal.h"
 #include "utils/buf.h"
+#include "utils/list.h"
 
-struct gc_region {
-	void (*hook)(uptr, size_t);
-	uptr start;
-	size_t size;
+#define GC_GRACE_PERIOD_MS 1
+
+struct pflow_entry {
+	struct cds_list_head node;
+	struct region        region;
 };
 
-static struct gc_region *regions;
+struct pflow {
+	struct cds_list_head head;
+	u64                  ref_cnt;
+};
+
+struct pool {
+	struct pool  *next;
+	struct region region;
+};
+
+struct mod {
+	const char *name;
+	void (*reclaim)(struct mod_region *, size_t);
+	struct pool *pools;
+	struct mod_region *to_reclaim;
+};
+
+#define for_each_module_pool(IT, MOD)		\
+	for (IT=MOD->pools; IT; IT=IT->next)
+
+static struct mod *modules;
+
+struct pflow *make_pflow(void)
+{
+	struct pflow *pflow;
+
+	pflow = xmalloc(sizeof(*pflow));
+
+	pflow->ref_cnt = 1;
+
+	CDS_INIT_LIST_HEAD(&pflow->head);
+
+	return pflow;
+}
+
+static struct pflow *ref_pflow(struct pflow *pflow)
+{
+	pflow->ref_cnt++;
+	return pflow;
+}
+
+void chain_pflow(struct pflow *pflow, uptr begin, size_t size)
+{
+	struct pflow_entry *entry = xmalloc(sizeof(*entry));
+
+	entry->region.begin = begin;
+	entry->region.size  = size;
+
+	CDS_INIT_LIST_HEAD(&entry->node);
+
+	cds_list_add_tail(&entry->node, &pflow->head);
+}
+
+void drop_pflow(struct pflow *pflow)
+{
+	struct pflow_entry *entry, *tmp;
+
+	if (1 == pflow->ref_cnt) {
+
+		cds_list_for_each_entry_safe(entry, tmp, &pflow->head, node) {
+			xfree(entry);
+		}
+		xfree(pflow);
+	} else {
+		--pflow->ref_cnt;
+	}
+}
+
+static void make_pool(struct pool **head, uptr begin, size_t size)
+{
+	struct pool *pool;
+
+	pool = xmalloc(sizeof(*pool));
+
+	pool->region.begin = begin;
+	pool->region.size  = size;
+
+	pool->next = *head;
+	*head      = pool;
+}
+
+static void drop_pool(struct pool *pool)
+{
+	xfree(pool);
+}
+
+static struct mod *make_module(const char *name,
+			       void (*reclaim)(struct mod_region *, size_t))
+{
+	struct mod *mod;
+
+	mod = buf_alloc(modules);
+
+	mod->name    = name;
+	mod->reclaim = reclaim;
+	mod->pools   = NULL;
+
+	buf_new(mod->to_reclaim);
+
+	return mod;
+}
+
+static void drop_module(struct mod *mod)
+{
+	struct pool *pool, *next;
+
+	pool = mod->pools;
+
+	while (pool) {
+		next = pool->next;
+		drop_pool(pool);
+		pool = next;
+	}
+
+	assert(0 == buf_cnt(mod->to_reclaim));
+
+	buf_del(mod->to_reclaim);
+}
 
 patch_err init_gc(void)
 {
-	buf_new(regions);
+	buf_new(modules);
 
 	return PATCH_OK;
 }
 
 patch_err fini_gc(void)
 {
-	patch_gc();
-	buf_del(regions);
+	struct mod *mod;
+
+	buf_for_each(mod, modules) {
+		drop_module(mod);
+	}
+
+	buf_del(modules);
+
 	return PATCH_OK;
 }
 
-void mark_region_for_gc(uptr start, size_t size,
-			void (*after_gc)(uptr, size_t))
+gc_mod gc_register_module(const char *name,
+			  void (*reclaim)(struct mod_region *, size_t))
 {
-	struct gc_region *region = buf_alloc(regions);
+	struct mod *mod = make_module(name, reclaim);
 
-	region->start = start;
-	region->size  = size;
-	region->hook  = after_gc;
+	return mod - modules;
 }
 
-static void run_hooks(void)
+void gc_add_pool(gc_mod mod_id, uptr begin, size_t size)
 {
-	struct gc_region *it;
+	struct mod *mod;
 
-	buf_for_each(it, regions) {
-		it->hook(it->start, it->size);
+	assert(mod_id < buf_cnt(modules));
+
+	mod = &modules[mod_id];
+
+	make_pool(&mod->pools, begin, size);
+}
+
+static struct mod *find_module_of(uptr begin, size_t size)
+{
+	struct mod *mod;
+	struct pool *pool;
+	uptr end;
+
+	end = begin + size;
+
+	buf_for_each(mod, modules) {
+		for_each_module_pool(pool, mod) {
+
+			if (pool->region.begin <= begin &&
+			    end <= region_end(&pool->region)) {
+				return mod;
+			}
+		}
 	}
+
+	return NULL;
+}
+
+static struct pflow *bsearch_module_pflow(struct mod *mod, uptr ip)
+{
+	size_t lo, hi;
+	struct mod_region *regions;
+
+	tracef("searching pflow in module %s", mod->name);
+
+	regions = mod->to_reclaim;
+	lo      = 0;
+	hi      = buf_cnt(regions);
+
+	while (lo < hi) {
+
+		size_t i;
+		struct mod_region *cand;
+
+		i    = (lo + hi) / 2;
+		cand = &regions[i];
+
+		if (ip < cand->begin) {
+			hi = i;
+		} else if (ip > cand->begin) {
+			if (ip < (cand->begin + cand->size)) {
+				return cand->pflow;
+			}
+			lo = i + 1;
+		} else {
+			return cand->pflow;
+		}
+	}
+
+	return NULL;
+}
+
+static struct pflow *find_pflow(uptr ip)
+{
+	struct mod *mod;
+	struct pflow *pflow;
+
+	pflow = NULL;
+	mod   = find_module_of(ip, 1);
+
+	if (!mod) {
+		goto out;
+	}
+
+	tracef("patch flow for %p in module %s",
+	       cast(void*, ip), mod->name);
+
+	pflow = bsearch_module_pflow(mod, ip);
+out:
+	return pflow;
+}
+
+static void mark(struct pflow *pflow, struct pflow_entry *entry)
+{
+	struct mod *mod;
+	struct mod_region region;
+
+	mod = find_module_of(entry->region.begin,
+			     entry->region.size);
+	assert(mod);
+
+	region.begin = entry->region.begin;
+	region.size  = entry->region.size;
+	region.pflow = ref_pflow(pflow);
+
+	buf_push(mod->to_reclaim, &region);
+}
+
+void gc_mark(struct pflow *pflow)
+{
+	struct pflow_entry *entry;
+
+	cds_list_for_each_entry(entry, &pflow->head, node) {
+		mark(pflow, entry);
+	}
+
+	drop_pflow(pflow);
+}
+
+static void wait_for_thread_pflow_entry(struct pflow_entry *entry, pid_t tid)
+{
+	unw_addr_space_t as;
+	void *handle;
+	unw_cursor_t cur;
+	bool wait;
+	int err;
+	uptr start, end;
+
+	start = entry->region.begin;
+	end   = start + entry->region.size;
+
+	wait = true;
+	while (wait) {
+
+		err = resume_thread_computation_for(tid, GC_GRACE_PERIOD_MS / 1000u,
+						    GC_GRACE_PERIOD_MS * 1000000);
+
+		if (err < 0) {
+			break;
+		}
+
+		as     = unw_create_addr_space(&_UPT_accessors, 0);
+		handle = _UPT_create(tid);
+
+		unw_init_remote(&cur, as, handle);
+
+		wait = false;
+		do {
+			unw_word_t ip;
+
+			unw_get_reg(&cur, UNW_REG_IP, &ip);
+
+			if (start <= ip && ip < end) {
+				tracef("thread %d is in critical region %p-%p",
+				       tid, cast(void*, start), cast(void*, end));
+				wait = true;
+				break;
+			}
+
+		} while (unw_step(&cur) > 0);
+
+		_UPT_destroy(handle);
+		unw_destroy_addr_space(as);
+	}
+}
+
+static void wait_for_thread_pflow(struct pflow *pflow, pid_t tid)
+{
+	struct pflow_entry *entry;
+
+	tracef("thread %d is in a critical region", tid);
+	cds_list_for_each_entry(entry, &pflow->head, node) {
+		wait_for_thread_pflow_entry(entry, tid);
+	}
+	tracef("thread %d is now out of all critical regions", tid);
 }
 
 static int wait_for_thread(void *nil, pid_t tid)
@@ -63,37 +348,91 @@ static int wait_for_thread(void *nil, pid_t tid)
 	unw_addr_space_t as;
 	void *handle;
 	unw_cursor_t cur;
+	struct pflow *pflow;
 
 	as     = unw_create_addr_space(&_UPT_accessors, 0);
 	handle = _UPT_create(tid);
 
 	unw_init_remote(&cur, as, handle);
 
-	_UPT_destroy(handle);
+	tracef("gc: unwinding thread %d stack", tid);
+	do {
+		unw_word_t ip;
 
+		unw_get_reg(&cur, UNW_REG_IP, &ip);
+
+		pflow = find_pflow(ip);
+
+	} while (!pflow && unw_step(&cur) > 0);
+
+	_UPT_destroy(handle);
 	unw_destroy_addr_space(as);
+
+	if (pflow) {
+		wait_for_thread_pflow(pflow, tid);
+	}
 
 	return 0;
 }
 
-static patch_err run_gc(void)
+/* Assuming regions never overlap. */
+static int cmp_region(const void *A, const void *B)
 {
+	const struct mod_region *rA, *rB;
+
+	rA = A;
+	rB = B;
+
+	if (rA->begin < rB->begin) {
+		return -1;
+	} else if (rA->begin > rB->begin) {
+		return 1;
+	}
+
+	panic("Wrong assumption");
+}
+
+static void sort_modules_reclamations(void)
+{
+	struct mod *mod;
+
+	buf_for_each(mod, modules) {
+		qsort(mod->to_reclaim, buf_cnt(mod->to_reclaim),
+		      sizeof(*mod->to_reclaim), cmp_region);
+	}
+}
+
+static void run_gc(void)
+{
+	sort_modules_reclamations();
 	apply_to_all_threads(wait_for_thread, NULL);
-	return PATCH_OK;
+}
+
+static void notify_modules(void)
+{
+	struct mod *mod;
+
+	buf_for_each(mod, modules) {
+
+		struct mod_region *region;
+
+		mod->reclaim(mod->to_reclaim, buf_cnt(mod->to_reclaim));
+
+		buf_for_each(region, mod->to_reclaim) {
+			drop_pflow(region->pflow);
+		}
+
+		buf_clear(mod->to_reclaim);
+	}
 }
 
 __public
 patch_err patch_gc(void)
 {
-	patch_err err;
-	return PATCH_OK;
+	tracef("patch_gc()");
 
-	err = run_gc();
-
-	if (PATCH_OK == err) {
-		run_hooks();
-		buf_clear(regions);
-	}
+	run_gc();
+	notify_modules();
 
 	return PATCH_OK;
 }

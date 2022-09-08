@@ -16,30 +16,42 @@
 
 static int wait_until_event_stop(pid_t tid)
 {
+	int err;
+
+	tracef("start waiting for event stop for %d", tid);
+
 	while (1) {
 
 		int status;
 		int sig;
+		int ptrace_err;
 
 		waitpid(tid, &status, __WALL);
 
 		/* Dead? */
 		if (!WIFSTOPPED(status)) {
-			return -1;
+			err = -1;
+			break;
 		}
 
 		if (PTRACE_EVENT_STOP == (status >> 16)) {
+			err = 0;
 			break;
 		}
 
 		sig = WSTOPSIG(status);
 
-		if (ptrace(PTRACE_CONT, tid, NULL, sig) < 0) {
-			return -1;
+		ptrace_err = ptrace(PTRACE_CONT, tid, NULL, sig);
+
+		if (ptrace_err < 0) {
+			err = ptrace_err;
+			break;
 		}
 	}
 
-	return 0;
+	tracef("stop waiting for event stop for %d: %d", tid, err);
+
+	return err;
 }
 
 static void apply_to_thread(pid_t tid, int task_dir_fd, const char *pathname,
@@ -51,18 +63,7 @@ static void apply_to_thread(pid_t tid, int task_dir_fd, const char *pathname,
 	err = ptrace(PTRACE_SEIZE, tid, NULL, 0);
 
 	if (err < 0) {
-		return;
-	}
-
-	err = ptrace(PTRACE_INTERRUPT, tid, NULL);
-
-	if (err < 0){
-		return;
-	}
-
-	err = wait_until_event_stop(tid);
-
-	if (err < 0) {
+		tracef("failed to seize %d", tid);
 		return;
 	}
 
@@ -75,11 +76,28 @@ static void apply_to_thread(pid_t tid, int task_dir_fd, const char *pathname,
 		 * from reaping it.  Anyway, the call will simply fail if it's
 		 * the wrong thread.
 		 */
+		tracef("couldn't open task inode %d", tid);
 		goto detach;
 	}
 
+	err = ptrace(PTRACE_INTERRUPT, tid, NULL);
+
+	if (err < 0){
+		tracef("failed to interrupt %d", tid);
+		goto out;
+	}
+
+	err = wait_until_event_stop(tid);
+
+	if (err < 0) {
+		tracef("error while waiting for interrupt event of %d", tid);
+		return;
+	}
+
+	tracef("applying procedure %p to %d", proc, tid);
 	proc(data, tid);
 
+out:
 	close(task_fd);
 detach:
 	ptrace(PTRACE_DETACH, tid, NULL, 0);
@@ -101,6 +119,7 @@ static patch_err do_apply_to_all_threads(pid_t skip, int task_dir_fd,
 		goto out;
 	}
 
+	tracef("applying procedure %p to all thread", proc);
 	while (NULL != (dirent = readdir(dirp))) {
 
 		pid_t tid;
@@ -177,6 +196,8 @@ int resume_thread_computation_for(pid_t tid, time_t sec, long nsec)
 {
 	int err;
 
+	tracef("restarting thread %d for sec=%zu; nsec=%zu", tid, sec, nsec);
+
 	err = ptrace(PTRACE_CONT, tid, NULL, 0);
 
 	if (err < 0) {
@@ -184,6 +205,8 @@ int resume_thread_computation_for(pid_t tid, time_t sec, long nsec)
 	}
 
 	sleep_for(sec, nsec);
+
+	tracef("interrupting thread %d", tid);
 
 	err = ptrace(PTRACE_INTERRUPT, tid, NULL, 0);
 

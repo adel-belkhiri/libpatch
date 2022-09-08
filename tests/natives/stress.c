@@ -63,7 +63,6 @@ static void install_probe(void)
 static void uninstall_probe(void)
 {
 	ensure_patch(patch_uninstall_all);
-//	ensure_patch(patch_gc);
 }
 
 static void probe(struct patch_probe_context *ctx, bool ret)
@@ -174,12 +173,13 @@ int main(void)
 
 	ensure_patch(patch_init, opts, array_size(opts));
 
-	for (size_t i=0; i<500; ++i) {
+	for (size_t i=0; i<5000; ++i) {
 		install_probe();
 		uninstall_probe();
+		patch_gc();
 	}
 
-//	ensure_patch(patch_fini);
+	ensure_patch(patch_fini);
 
 	__atomic_store_n(&run, false, __ATOMIC_RELAXED);
 	for (size_t i=0; i<ncpu-1; ++i) {

@@ -130,6 +130,8 @@ out:
 patch_err apply_to_all_threads(int (*proc)(void *data, pid_t),
 			       void *data)
 {
+	extern void __gcov_flush();
+
 	int status;
 	int task_dir_fd;
 	patch_err err;
@@ -151,7 +153,11 @@ patch_err apply_to_all_threads(int (*proc)(void *data, pid_t),
 	case -1:
 		panic("Could not fork() - %m");
 	case 0:
-		_exit(do_apply_to_all_threads(me, task_dir_fd, proc, data));
+		err = do_apply_to_all_threads(me, task_dir_fd, proc, data);
+#ifdef ENABLE_COVERAGE
+		__gcov_flush();
+#endif
+		_exit(err);
 	default:
 		waitpid(tracer, &status, 0);
 	}

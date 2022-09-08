@@ -21,15 +21,21 @@ static void apply_to_thread(pid_t tid, int task_dir_fd, const char *pathname,
 	int status;
 	int sig;
 
-	err = ptrace(PTRACE_ATTACH, tid, NULL, NULL);
+	err = ptrace(PTRACE_SEIZE, tid, NULL, 0);
 
 	if (err < 0) {
 		return;
 	}
 
+	err = ptrace(PTRACE_INTERRUPT, tid, NULL);
+
+	if (err < 0){
+		return;
+	}
+
 	while (1) {
 
-		waitpid(tid, &status, 0);
+		waitpid(tid, &status, __WALL);
 
 		/* Dead? */
 		if (!WIFSTOPPED(status)) {
@@ -37,11 +43,11 @@ static void apply_to_thread(pid_t tid, int task_dir_fd, const char *pathname,
 
 		}
 
-		sig = WSTOPSIG(status);
-
-		if (SIGSTOP == sig) {
+		if (PTRACE_EVENT_STOP == (status >> 16)) {
 			break;
 		}
+
+		sig = WSTOPSIG(status);
 
 		ptrace(PTRACE_CONT, tid, NULL, sig);
 	}

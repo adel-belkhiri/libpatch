@@ -12,6 +12,7 @@
 #include <stdio.h>
 
 #include "core/internal.h"
+#include "sys/sleep.h"
 
 static void apply_to_thread(pid_t tid, int task_dir_fd, const char *pathname,
 			    int (*proc)(void *data, pid_t), void *data)
@@ -149,6 +150,50 @@ patch_err apply_to_all_threads(int (*proc)(void *data, pid_t),
 	}
 
 	close(task_dir_fd);
+out:
+	return err;
+}
+
+int resume_thread_computation_for(pid_t tid, time_t sec, long nsec)
+{
+	int err;
+
+	err = ptrace(PTRACE_CONT, tid, NULL, 0);
+
+	if (err < 0) {
+		goto out;
+	}
+
+	sleep_for(sec, nsec);
+
+	err = ptrace(PTRACE_INTERRUPT, tid, NULL, 0);
+
+	if (err < 0) {
+		goto out;
+	}
+
+	while (1) {
+
+		int status;
+		int sig;
+
+		waitpid(tid, &status, __WALL);
+
+		/* Dead? */
+		if (!WIFSTOPPED(status)) {
+			goto out;
+
+		}
+
+		if (PTRACE_EVENT_STOP == (status >> 16)) {
+			break;
+		}
+
+		sig = WSTOPSIG(status);
+
+		ptrace(PTRACE_CONT, tid, NULL, sig);
+	}
+
 out:
 	return err;
 }

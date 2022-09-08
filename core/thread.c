@@ -14,13 +14,39 @@
 #include "core/internal.h"
 #include "sys/sleep.h"
 
+static int wait_until_event_stop(pid_t tid)
+{
+	while (1) {
+
+		int status;
+		int sig;
+
+		waitpid(tid, &status, __WALL);
+
+		/* Dead? */
+		if (!WIFSTOPPED(status)) {
+			return -1;
+		}
+
+		if (PTRACE_EVENT_STOP == (status >> 16)) {
+			break;
+		}
+
+		sig = WSTOPSIG(status);
+
+		if (ptrace(PTRACE_CONT, tid, NULL, sig) < 0) {
+			return -1;
+		}
+	}
+
+	return 0;
+}
+
 static void apply_to_thread(pid_t tid, int task_dir_fd, const char *pathname,
 			    int (*proc)(void *data, pid_t), void *data)
 {
 	int task_fd;
 	int err;
-	int status;
-	int sig;
 
 	err = ptrace(PTRACE_SEIZE, tid, NULL, 0);
 
@@ -34,23 +60,10 @@ static void apply_to_thread(pid_t tid, int task_dir_fd, const char *pathname,
 		return;
 	}
 
-	while (1) {
+	err = wait_until_event_stop(tid);
 
-		waitpid(tid, &status, __WALL);
-
-		/* Dead? */
-		if (!WIFSTOPPED(status)) {
-			goto detach;
-
-		}
-
-		if (PTRACE_EVENT_STOP == (status >> 16)) {
-			break;
-		}
-
-		sig = WSTOPSIG(status);
-
-		ptrace(PTRACE_CONT, tid, NULL, sig);
+	if (err < 0) {
+		return;
 	}
 
 	task_fd = openat(task_dir_fd, pathname, O_PATH);
@@ -172,28 +185,7 @@ int resume_thread_computation_for(pid_t tid, time_t sec, long nsec)
 		goto out;
 	}
 
-	while (1) {
-
-		int status;
-		int sig;
-
-		waitpid(tid, &status, __WALL);
-
-		/* Dead? */
-		if (!WIFSTOPPED(status)) {
-			goto out;
-
-		}
-
-		if (PTRACE_EVENT_STOP == (status >> 16)) {
-			break;
-		}
-
-		sig = WSTOPSIG(status);
-
-		ptrace(PTRACE_CONT, tid, NULL, sig);
-	}
-
+	err = wait_until_event_stop(tid);
 out:
 	return err;
 }

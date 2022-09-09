@@ -402,10 +402,10 @@ static void sort_modules_reclamations(void)
 	}
 }
 
-static void run_gc(void)
+static patch_err run_gc(void)
 {
 	sort_modules_reclamations();
-	apply_to_all_threads(wait_for_thread, NULL);
+	return apply_to_all_threads(wait_for_thread, NULL);
 }
 
 static void notify_modules(void)
@@ -429,10 +429,15 @@ static void notify_modules(void)
 __public
 patch_err patch_gc(void)
 {
+	patch_err err;
+
 	tracef("patch_gc()");
 
-	run_gc();
-	notify_modules();
+	err = run_gc();
 
-	return PATCH_OK;
+	if (PATCH_OK == err) {
+		notify_modules();
+	}
+
+	return err;
 }

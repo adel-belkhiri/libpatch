@@ -173,7 +173,7 @@ int main(void)
 
 	ensure_patch(patch_init, opts, array_size(opts));
 
-	for (size_t i=0; i<5000; ++i) {
+	for (size_t i=0; i<500; ++i) {
 		install_probe();
 		uninstall_probe();
 		patch_gc();

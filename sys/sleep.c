@@ -14,6 +14,7 @@
 void sleep_for(time_t sec, long nsec)
 {
 	struct timespec spec;
+	int err;
 
 	assert(0 <= sec);
 	assert(0 <= nsec && nsec <= 999999999);
@@ -25,10 +26,11 @@ void sleep_for(time_t sec, long nsec)
 	spec.tv_sec  += sec;
 	spec.tv_nsec += nsec;
 
-	while (clock_nanosleep(CLOCK, TIMER_ABSTIME, &spec, NULL)) {
+	while (0 != (err = clock_nanosleep(CLOCK, TIMER_ABSTIME, &spec, NULL))) {
 
-		if (unlikely(EINTR != errno)) {
-			panic("clock_nanosleep() - %m");
+		if (unlikely(EINTR != err)) {
+			panic("clock_nanosleep() - %s",
+			      strerror(err));
 		}
 	}
 }

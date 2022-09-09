@@ -6,10 +6,14 @@
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <stdio.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/ptrace.h>
 #include <sys/types.h>
 #include <sys/wait.h>
-#include <stdio.h>
+
+#include <pthread.h>
 
 #include "core/internal.h"
 #include "sys/sleep.h"
@@ -153,16 +157,57 @@ patch_err apply_to_all_threads(int (*proc)(void *data, pid_t),
 
 	int status;
 	int task_dir_fd;
-	patch_err err;
+	int err;
+	patch_err ret;
 	pid_t me;
 	pid_t tracer;
+	pthread_barrier_t *barrier;
+	pthread_barrierattr_t barrier_attr;
 
 	task_dir_fd = open("/proc/self/task", O_DIRECTORY | O_RDONLY);
 
 	if (task_dir_fd < 0) {
-		err = PATCH_ESYS;
+		ret = PATCH_ESYS;
 		tracef("Can't open /proc/self/task: %m");
 		goto out;
+	}
+
+	err = pthread_barrierattr_init(&barrier_attr);
+	if (0 != err) {
+		tracef("pthread_barrierattr_init() - %s", strerror(err));
+		ret = PATCH_ESYS;
+		goto init_barrierattr_failed;
+	}
+
+	err = pthread_barrierattr_setpshared(&barrier_attr, PTHREAD_PROCESS_SHARED);
+	if (0 != err) {
+		tracef("pthread_barrierattr_setpshared() - %s", strerror(err));
+		ret = PATCH_ESYS;
+		goto setpshared_barrierattr_failed;
+	}
+
+	/*
+	 * Apparently barrier has to be in a shared memory allocated space.  I
+	 * though that PTHREAD_PROCESS_SHARED was enought since the tracer has
+	 * a duplicate of the virtual space.
+	 */
+	assert(sizeof(pthread_barrier_t) <= system_page_size);
+	barrier = mmap(NULL, system_page_size,
+		       PROT_READ | PROT_WRITE,
+		       MAP_SHARED | MAP_ANONYMOUS,
+		       -1, 0);
+
+	if (MAP_FAILED == barrier) {
+		tracef("mmap() - %m");
+		ret = PATCH_ESYS;
+		goto failed_mmap_barrier;
+	}
+
+	err = pthread_barrier_init(barrier, &barrier_attr, 2);
+	if (0 != err) {
+		tracef("pthread_barrier_init() - %s", strerror(err));
+		ret = PATCH_ESYS;
+		goto failed_barrier_init;
 	}
 
 	me     = gettid();
@@ -172,24 +217,36 @@ patch_err apply_to_all_threads(int (*proc)(void *data, pid_t),
 	case -1:
 		panic("Could not fork() - %m");
 	case 0:
-		err = do_apply_to_all_threads(me, task_dir_fd, proc, data);
+		pthread_barrier_wait(barrier);
+		ret = do_apply_to_all_threads(me, task_dir_fd, proc, data);
 #ifdef ENABLE_COVERAGE
 		__gcov_flush();
 #endif
-		_exit(err);
-	default:
-		waitpid(tracer, &status, 0);
+		_exit(ret);
+	default: { }
+
 	}
+	(void)prctl(PR_SET_PTRACER, tracer, 0, 0, 0);
+	pthread_barrier_wait(barrier);
+	waitpid(tracer, &status, 0);
+	(void)prctl(PR_SET_PTRACER, 0, 0, 0, 0);
 
 	if (WIFEXITED(status)) {
-		err = status;
+		ret = status;
 	} else {
-		err = PATCH_ESYS;
+		ret = PATCH_ESYS;
 	}
 
+	pthread_barrier_destroy(barrier);
+failed_barrier_init:
+	munmap(barrier, system_page_size);
+failed_mmap_barrier:
+setpshared_barrierattr_failed:
+	pthread_barrierattr_destroy(&barrier_attr);
+init_barrierattr_failed:
 	close(task_dir_fd);
 out:
-	return err;
+	return ret;
 }
 
 int resume_thread_computation_for(pid_t tid, time_t sec, long nsec)

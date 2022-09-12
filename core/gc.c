@@ -295,13 +295,19 @@ static void wait_for_thread_pflow_entry(struct pflow_entry *entry, pid_t tid)
 	start = entry->region.begin;
 	end   = start + entry->region.size;
 
+	tracef("checking critical region: %p-%p",
+	       cast(void*, start), cast(void*, end));
+
 	wait = true;
 	while (wait) {
+
+		size_t frame;
+
+		(void)frame;
 
 		err = resume_thread_computation_for(tid,
 						    GC_GRACE_PERIOD_US / 1000000u,
 						    GC_GRACE_PERIOD_US * 1000u);
-
 		if (err < 0) {
 			break;
 		}
@@ -311,15 +317,15 @@ static void wait_for_thread_pflow_entry(struct pflow_entry *entry, pid_t tid)
 
 		unw_init_remote(&cur, as, handle);
 
-		wait = false;
+		wait  = false;
+		frame = 0;
 		do {
 			unw_word_t ip;
 
 			unw_get_reg(&cur, UNW_REG_IP, &ip);
 
 			if (start <= ip && ip < end) {
-				tracef("thread %d is in critical region %p-%p",
-				       tid, cast(void*, start), cast(void*, end));
+				tracef("frame # %zu is in critical region", frame++);
 				wait = true;
 				break;
 			}

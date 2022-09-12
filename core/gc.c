@@ -16,7 +16,7 @@
 #include "utils/buf.h"
 #include "utils/list.h"
 
-#define GC_GRACE_PERIOD_US 100u
+#define GC_GRACE_PERIOD_US 10000u
 
 struct pflow_entry {
 	struct cds_list_head node;

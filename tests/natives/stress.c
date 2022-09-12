@@ -119,46 +119,58 @@ static void setup_signal()
 	assert(0 == sigaction(SIGUSR1, &act, NULL));
 }
 
-static void spam(void)
+static pthread_t *threads;
+static size_t threads_cnt;
+
+static void *spammer(void *barrier)
 {
 	pid_t ppid;
+	int r;
 
 	ppid = getppid();
 
-	while (0 == kill(ppid, SIGUSR1))
-		;
+	pthread_detach(pthread_self());
+	while (1) {
+
+		pthread_t th = threads[rand() % threads_cnt];
+
+		if (0 != pthread_kill(th, SIGUSR1)) {
+			break;
+		}
+	}
+
+	return NULL;
 }
 
-static void spawn_signal_spammer(void)
+static void spawn_signal_spammer()
 {
 	sigset_t set;
+	pthread_t dummy;
 
-	sigemptyset(&set);
-	sigaddset(&set, SIGUSR1);
-
-	sigprocmask(SIG_BLOCK, &set, NULL);
-
-	switch (fork()) {
-	case -1:
-		fprintf(stderr, "Can't fork spammer\n");
-		exit(EXIT_FAILURE);
-	case 0:
-		spam();
-		exit(EXIT_SUCCESS);
-	}
+	pthread_create(&dummy, NULL, spammer, NULL);
 }
 
 int main(void)
 {
 	long ncpu;
-	pthread_t *threads;
 	const patch_opt opts[] = {
 	};
+	long max_loop;
+	const char *max_loop_env;
+
+	max_loop_env = getenv("LIBPATCH_STRESS_MAX_LOOP");
+
+	if (max_loop_env) {
+		max_loop = atoll(max_loop_env);
+	} else {
+		max_loop = 500;
+	}
 
 	setup_signal();
 
-	ncpu    = sysconf(_SC_NPROCESSORS_ONLN);
-	threads = calloc(ncpu - 1, sizeof(pthread_t));
+	ncpu        = sysconf(_SC_NPROCESSORS_ONLN);
+	threads     = calloc(ncpu - 1, sizeof(pthread_t));
+	threads_cnt = ncpu - 1;
 
 	assert(ncpu >= 2);
 
@@ -173,7 +185,7 @@ int main(void)
 
 	ensure_patch(patch_init, opts, array_size(opts));
 
-	for (size_t i=0; i<500; ++i) {
+	for (size_t i=0; i<max_loop; ++i) {
 		install_probe();
 		uninstall_probe();
 		patch_gc();

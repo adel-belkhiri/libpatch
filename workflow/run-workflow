@@ -8,7 +8,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 
 (define (run-workflow name . args)
 
-  (define channels (canonicalize-path "../.channels.scm"))
+  (define channels (canonicalize-path ".channels.scm"))
   (define workflow (format #f "./~a.w" name))
 
   (chdir name)

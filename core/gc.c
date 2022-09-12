@@ -16,7 +16,7 @@
 #include "utils/buf.h"
 #include "utils/list.h"
 
-#define GC_GRACE_PERIOD_MS 1
+#define GC_GRACE_PERIOD_US 100u
 
 struct pflow_entry {
 	struct cds_list_head node;
@@ -298,8 +298,9 @@ static void wait_for_thread_pflow_entry(struct pflow_entry *entry, pid_t tid)
 	wait = true;
 	while (wait) {
 
-		err = resume_thread_computation_for(tid, GC_GRACE_PERIOD_MS / 1000u,
-						    GC_GRACE_PERIOD_MS * 1000000);
+		err = resume_thread_computation_for(tid,
+						    GC_GRACE_PERIOD_US / 1000000u,
+						    GC_GRACE_PERIOD_US * 1000u);
 
 		if (err < 0) {
 			break;

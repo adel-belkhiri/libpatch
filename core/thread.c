@@ -261,7 +261,7 @@ int resume_thread_computation_for(pid_t tid, time_t sec, long nsec)
 
 	tracef("restarting thread %d for sec=%zu; nsec=%zu", tid, sec, nsec);
 
-	err = ptrace(PTRACE_CONT, tid, NULL, 0);
+	err = ptrace(PTRACE_DETACH, tid, NULL, 0);
 
 	if (err < 0) {
 		goto out;
@@ -270,6 +270,12 @@ int resume_thread_computation_for(pid_t tid, time_t sec, long nsec)
 	sleep_for(sec, nsec);
 
 	tracef("interrupting thread %d", tid);
+
+	err = ptrace(PTRACE_SEIZE, tid, NULL, 0);
+
+	if (err < 0) {
+		tracef("failed to seize %d", tid);
+	}
 
 	err = ptrace(PTRACE_INTERRUPT, tid, NULL, 0);
 

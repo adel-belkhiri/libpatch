@@ -1,3 +1,13 @@
 #!/bin/sh
-guix time-machine --channels=.channels.scm -- \
-     shell --pure gdb git guix lcov guile-quickcheck perf lttng-ust lttng-tools --development libpatch -- $@
+guix shell                        \
+     --pure                       \
+     gdb                          \
+     git                          \
+     guix                         \
+     lcov                         \
+     guile-quickcheck             \
+     perf                         \
+     lttng-ust                    \
+     lttng-tools                  \
+     --development libpatch       \
+     -- $@

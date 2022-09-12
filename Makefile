@@ -162,6 +162,7 @@ clean:
 	find . -iname "*.d" -delete
 	find . -iname "*.so" -delete
 	find . -iname "*.out" -delete
+	find . -iname "*.tar.gz" -delete
 
 install-libpatch:
 	@install -d $(libdir)

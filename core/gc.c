@@ -315,6 +315,7 @@ static void wait_for_thread_pflow_entry(struct pflow_entry *entry, pid_t tid)
 		as     = unw_create_addr_space(&_UPT_accessors, 0);
 		handle = _UPT_create(tid);
 
+		unw_set_caching_policy(as, UNW_CACHE_NONE);
 		unw_init_remote(&cur, as, handle);
 
 		wait  = false;

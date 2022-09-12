@@ -188,6 +188,7 @@ static int move_out_of_regions(void *nil, pid_t tid)
 	as     = unw_create_addr_space(&_UPT_accessors, 0);
 	handle = _UPT_create(tid);
 
+	unw_set_caching_policy(as, UNW_CACHE_NONE);
 	unw_init_remote(&cur, as, handle);
 
 	/*

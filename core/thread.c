@@ -218,7 +218,24 @@ patch_err apply_to_all_threads(int (*proc)(void *data, pid_t),
 	/* Possible to failed? */
 	sem_post(sem);
 
-	waitpid(tracer, &status, 0);
+	while (1) {
+		pid_t got;
+
+		got = waitpid(tracer, &status, 0);
+
+		if (got < 0) {
+
+			if (EINTR == errno) {
+				continue;
+			} else if (ECHILD == errno) {
+				break;
+			} else {
+				panic("waitpid() - %m");
+			}
+		}
+
+		break;
+	}
 
 	/* In any case, remove the tracer. */
 	(void)prctl(PR_SET_PTRACER, 0, 0, 0, 0);

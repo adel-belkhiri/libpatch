@@ -9,30 +9,52 @@
 #include "core/disasm.h"
 #include "utils/buf.h"
 
-static size_t *annotate_bb(size_t *bb_entries, const struct dfunc *dfunc, uptr addr)
+static uptr *annotate_bb(uptr *bb_entries, const struct dfunc *dfunc, uptr addr)
 {
-	for (size_t i=0; i<dfunc->insns_cnt; ++i) {
-		if (dfunc->insns[i].address != addr) {
+	buf_push(bb_entries, &addr);
+
+	return bb_entries;
+}
+
+static uptr *uniq_bb_entries(uptr *bb_entries)
+{
+	size_t wr;
+
+	wr = 1;
+	for (size_t rd=1; rd<buf_cnt(bb_entries); ++rd) {
+		if (bb_entries[rd] == bb_entries[rd - 1]) {
 			continue;
 		}
-
-		for (size_t b=0; b<buf_cnt(bb_entries); ++b) {
-			if (bb_entries[b] == i) {
-				goto end;
-			}
-		}
-
-		buf_push(bb_entries, &i);
-
-		break;
+		bb_entries[wr++] = bb_entries[rd];
 	}
-end:
+
+	buf_truncate(bb_entries, wr);
+	buf_fit(bb_entries);
+
 	return bb_entries;
+}
+
+static int cmp_bb_entries(const void *A, const void *B)
+{
+	const uptr *a, *b;
+
+	a = A;
+	b = B;
+
+	if (a < b) {
+		return -1;
+	}
+
+	if (a > b) {
+		return 1;
+	}
+
+	return 0;
 }
 
 void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 {
-	size_t *bb_entries;
+	uptr *bb_entries;
 	size_t zero = 0;
 
 	/*
@@ -91,6 +113,13 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 			}
 		}
 	}
+
+	qsort(bb_entries,
+	      buf_cnt(bb_entries),
+	      sizeof(uptr),
+	      cmp_bb_entries);
+
+	bb_entries = uniq_bb_entries(bb_entries);
 
 	dfunca->bb_entries_cnt = buf_cnt(bb_entries);
 	dfunca->bb_entries     = buf_fit(bb_entries);

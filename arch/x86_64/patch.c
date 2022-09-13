@@ -554,12 +554,13 @@ static void make_patch_olx(struct patch_struct *patch)
 
 static bool is_insn_bb_entry(const struct patch_struct *patch, size_t i)
 {
-	size_t *bb_entry;
+	uptr *bb_entry;
+	uptr addr;
 
-	i += patch->tp.func_off;
+	addr = patch_insn(patch, i)->address;
 
 	buf_for_each(bb_entry, patch->tp.dfunc->arch.bb_entries) {
-		if (*bb_entry == i) {
+		if (*bb_entry == addr) {
 			return true;
 		}
 	}

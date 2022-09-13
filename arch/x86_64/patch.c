@@ -614,7 +614,7 @@ out:
 	return err;
 }
 
-static s8 fix_bytes[] = {
+static u8 fix_bytes[] = {
 	0xcc,
 	0x06,
 	0x07,
@@ -851,7 +851,7 @@ static patch_err do_try_alias(struct patch_struct *patch, size_t padding)
 
 			pattern.bytes[k].type      = PATTERN_FIX;
 			pattern.bytes[k].bytes_cnt = 1;
-			pattern.bytes[k].any_of    = cast(s8*, &insn->bytes[j]);
+			pattern.bytes[k].any_of    = &insn->bytes[j];
 			++k;
 
 			if (k == ARCH_JMP_PATTERN_BYTE_CNT) {

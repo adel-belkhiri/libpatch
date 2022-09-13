@@ -371,31 +371,6 @@ static bool match(struct jmp_pattern *pat, s32 offset)
 	return true;
 }
 
-static bool check_align_pattern(struct jmp_pattern *pat, void *base)
-{
-	u8 tail;
-	struct byte_pattern *pbyte;
-
-	pbyte = &pat->bytes[ARCH_JMP_PATTERN_BYTE_CNT - 1];
-	tail  = cast(uptr, base) & 0xff;
-
-	if (PATTERN_FIX == pbyte->type) {
-		for (size_t i=0; i<pbyte->bytes_cnt; ++i) {
-
-			u8 byte;
-
-			memcpy(&byte, &pbyte->any_of[i], sizeof(byte));
-
-			if (0 == ((byte + tail) & (cache_l1_size -1))) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	return true;
-}
-
 static ssize_t find_first_page(struct pool *pool, void *base)
 {
 	ptrdiff_t offset;
@@ -427,17 +402,12 @@ static ssize_t find_last_page(struct pool *pool, size_t first_page, void *base)
 }
 
 
-patch_err acquire_pool_trampoline(struct pool *pool,
+patch_err acquire_pool_trampoline(struct pool *pool, u64 page_mask,
 				  void *base, struct jmp_pattern *pat,
 				  uptr *wr, uptr *ex)
 {
 	ssize_t first_page;
 	ssize_t last_page;
-
-	/* Early check if it's possible to align to cache. */
-	if (!check_align_pattern(pat, base)) {
-		goto out;
-	}
 
 	first_page = find_first_page(pool, base);
 
@@ -458,7 +428,7 @@ patch_err acquire_pool_trampoline(struct pool *pool,
 		ptrdiff_t offset;
 		int rest;
 
-		bits = pool->bitmap[i];
+		bits = pool->bitmap[i] & page_mask;
 		rest = 0;
 
 		/*
@@ -500,22 +470,104 @@ out:
 	return PATCH_ETRAMP;
 }
 
+/*
+ * We calcule all the possibility of alignment within a page and store this as a
+ * mask.  We then simply have to use that mask to check for free slots in a
+ * page.
+ */
+static u64 compute_page_mask(uptr base, struct jmp_pattern *pat)
+{
+	/*
+	 * Assuming page of 4096.
+	 *
+	 * TODO: Refactor to make it generic.
+	 */
+	u64 mask, submask;
+	bool carry;
+
+	carry   = false;
+	mask    = 0;
+	submask = 0;
+
+	if (PATTERN_FIX == pat->bytes[3].type) {
+
+		u8 *plo;
+		size_t lo_cnt;
+
+		plo    = pat->bytes[3].any_of;
+		lo_cnt = pat->bytes[3].bytes_cnt;
+
+		for (size_t i=0; i<lo_cnt; ++i) {
+
+			u8 low_byte;
+			bool maybe_carry;
+
+			maybe_carry = __builtin_add_overflow(base & 0xff,
+							     plo[i],
+							     &low_byte);
+
+			if (0 == (low_byte % 64)) {
+				carry   |= maybe_carry;
+				submask |= (1 << (low_byte / 64));
+			}
+		}
+	} else {
+		carry   = true;
+		submask = 0xf;
+	}
+
+	if (PATTERN_FIX == pat->bytes[2].type) {
+
+		u8 *phi;
+		size_t hi_cnt;
+
+		phi    = pat->bytes[2].any_of;
+		hi_cnt = pat->bytes[2].bytes_cnt;
+
+		for (size_t i=0; i<hi_cnt; ++i) {
+
+			u8 hi_nibble = ((base + phi[i]) >> 8) & 0xf;
+
+			mask |= submask << (4 * hi_nibble);
+
+			if (carry) {
+				mask |= submask << (4 * (hi_nibble + 1));
+			}
+		}
+	} else {
+		for (size_t i=0; i<16; ++i) {
+			mask |= submask << (4 * i);
+		}
+	}
+
+	return mask;
+}
+
 patch_err acquire_trampoline(void *base, struct jmp_pattern *pat,
 			     uptr *wr, uptr *ex)
 {
 	patch_err err;
+	u64 page_mask;
 
 	err = PATCH_ETRAMP;
 
+	page_mask = compute_page_mask(cast(uptr, base), pat);
+
+	if (0 == page_mask) {
+		goto out;
+	}
+
 	for (struct pool *pool=pools; pool; pool=pool->next) {
 
-		err = acquire_pool_trampoline(pool, base, pat, wr ,ex);
+		err = acquire_pool_trampoline(pool, page_mask,
+					      base, pat,
+					      wr ,ex);
 
 		if (PATCH_OK == err) {
 			break;
 		}
 	}
-
+out:
 	return err;
 }
 

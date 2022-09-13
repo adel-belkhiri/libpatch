@@ -7,8 +7,8 @@ enum byte_pattern_type {
 };
 
 struct byte_pattern {
-	u8  *any_of;
-	size_t bytes_cnt;
+	u8                     any_of[256];
+	size_t                 bytes_cnt;
 	enum byte_pattern_type type;
 };
 

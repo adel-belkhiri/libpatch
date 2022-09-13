@@ -852,7 +852,7 @@ static patch_err do_try_alias(struct patch_struct *patch, size_t padding)
 
 			pattern.bytes[k].type      = PATTERN_FIX;
 			pattern.bytes[k].bytes_cnt = 1;
-			pattern.bytes[k].any_of    = &insn->bytes[j];
+			pattern.bytes[k].any_of[0] = insn->bytes[j];
 			++k;
 
 			if (k == ARCH_JMP_PATTERN_BYTE_CNT) {
@@ -912,8 +912,16 @@ static patch_err do_try_punning(struct patch_struct *patch, size_t padding)
 			goto consume;
 		}
 
-		pattern.bytes[k].type      = PATTERN_FIX;
-		pattern.bytes[k].any_of    = fix_bytes;
+		pattern.bytes[k].type = PATTERN_FIX;
+
+		static_assert(sizeof(pattern.bytes[k].any_of) >=
+			      sizeof(fix_bytes),
+			      "Overflow");
+
+		memcpy(pattern.bytes[k].any_of,
+		       fix_bytes,
+		       sizeof(fix_bytes));
+
 		pattern.bytes[k].bytes_cnt = array_size(fix_bytes);
 		++k;
 

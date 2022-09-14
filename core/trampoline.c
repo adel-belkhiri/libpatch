@@ -358,7 +358,7 @@ static bool match(struct jmp_pattern *pat, s32 offset)
 
 		struct byte_pattern *pbyte;
 		s8 offset_byte;
-		pbyte        = &pat->bytes[i];
+		pbyte       = &pat->bytes[i];
 		offset_byte = offset & 0xff;
 
 		if (!match_byte(pbyte, offset_byte)) {
@@ -369,6 +369,64 @@ static bool match(struct jmp_pattern *pat, s32 offset)
 	}
 
 	return true;
+}
+
+static void prune_hi_byte(struct pool *pool, void *base,
+			  struct jmp_pattern *pat)
+{
+	ptrdiff_t min_offset, max_offset;
+	u8 min_byte, max_byte;
+	struct byte_pattern *hi_byte;
+
+	min_offset = pool->exec - base;
+	max_offset = min_offset + system_page_size * bitmap_cnt(pool);
+
+	min_byte = cast(s32, min_offset) >> 24;
+	max_byte = cast(s32, max_offset) >> 24;
+
+	assert(min_byte <= max_byte);
+
+	hi_byte = &pat->bytes[3];
+
+	if (PATTERN_FIX == hi_byte->type) {
+
+		size_t cnt;
+
+		cnt = hi_byte->bytes_cnt;
+
+		for (size_t i=0; i<cnt; ++i) {
+
+			u8 byte;
+
+			byte = hi_byte->any_of[i];
+
+			if (min_byte <= byte && byte <= max_byte) {
+				continue;
+			}
+
+			if (i < cnt - 1) {
+				hi_byte->any_of[i] = hi_byte->any_of[i + 1];
+			}
+
+			--cnt;
+		}
+
+		hi_byte->bytes_cnt = cnt;
+	} else {
+
+		size_t cnt;
+
+		cnt = 0;
+		for (u16 byte=0; byte<256; ++byte) {
+
+			if (min_byte <= byte && byte <= max_byte) {
+				hi_byte->any_of[cnt++] = byte;
+			}
+		}
+
+		hi_byte->type      = PATTERN_FIX;
+		hi_byte->bytes_cnt = cnt;
+	}
 }
 
 static ssize_t find_first_page(struct pool *pool, void *base)
@@ -420,6 +478,8 @@ patch_err acquire_pool_trampoline(struct pool *pool, u64 page_mask,
 	if (last_page < 0) {
 		goto out;
 	}
+
+	prune_hi_byte(pool, base, pat);
 
 	for (size_t i=cast(size_t, first_page); i<cast(size_t, last_page); ++i) {
 
@@ -489,13 +549,13 @@ static u64 compute_page_mask(uptr base, struct jmp_pattern *pat)
 	mask    = 0;
 	submask = 0;
 
-	if (PATTERN_FIX == pat->bytes[3].type) {
+	if (PATTERN_FIX == pat->bytes[0].type) {
 
 		u8 *plo;
 		size_t lo_cnt;
 
-		plo    = pat->bytes[3].any_of;
-		lo_cnt = pat->bytes[3].bytes_cnt;
+		plo    = pat->bytes[0].any_of;
+		lo_cnt = pat->bytes[0].bytes_cnt;
 
 		for (size_t i=0; i<lo_cnt; ++i) {
 
@@ -516,13 +576,13 @@ static u64 compute_page_mask(uptr base, struct jmp_pattern *pat)
 		submask = 0xf;
 	}
 
-	if (PATTERN_FIX == pat->bytes[2].type) {
+	if (PATTERN_FIX == pat->bytes[1].type) {
 
 		u8 *phi;
 		size_t hi_cnt;
 
-		phi    = pat->bytes[2].any_of;
-		hi_cnt = pat->bytes[2].bytes_cnt;
+		phi    = pat->bytes[1].any_of;
+		hi_cnt = pat->bytes[1].bytes_cnt;
 
 		for (size_t i=0; i<hi_cnt; ++i) {
 

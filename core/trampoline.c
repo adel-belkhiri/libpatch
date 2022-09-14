@@ -8,6 +8,7 @@
 
 #include "core/internal.h"
 #include "mem/page-allocator.h"
+#include "utils/buf.h"
 
 #define TRAMPOLINE_SIZE  (cache_l1_size)
 #define TRAMPOLINE_ALIGN (cache_l1_size)
@@ -371,7 +372,41 @@ static bool match(struct jmp_pattern *pat, s32 offset)
 	return true;
 }
 
-static void prune_hi_byte(struct pool *pool, void *base,
+static bool partial_match(struct jmp_pattern *pat, s32 offset)
+{
+
+	if (PATTERN_FIX == pat->bytes[1].type) {
+
+		u8 hi_nibble = (offset >> 12) & 0xf;
+
+		for (size_t i=0; i<pat->bytes[1].bytes_cnt; ++i) {
+			if (hi_nibble == (pat->bytes[1].any_of[i] >> 4)) {
+				goto okay;
+			}
+		}
+
+		return false;
+	}
+okay:
+	offset >>= 16;
+	for (size_t i=2; i<ARCH_JMP_PATTERN_BYTE_CNT; ++i) {
+
+		struct byte_pattern *pbyte;
+		s8 offset_byte;
+		pbyte       = &pat->bytes[i];
+		offset_byte = offset & 0xff;
+
+		if (!match_byte(pbyte, offset_byte)) {
+			return false;
+		}
+
+		offset >>= 8;
+	}
+
+	return true;
+}
+
+static bool prune_hi_byte(struct pool *pool, void *base,
 			  struct jmp_pattern *pat)
 {
 	ptrdiff_t min_offset, max_offset;
@@ -379,7 +414,20 @@ static void prune_hi_byte(struct pool *pool, void *base,
 	struct byte_pattern *hi_byte;
 
 	min_offset = pool->exec - base;
-	max_offset = min_offset + system_page_size * bitmap_cnt(pool);
+	max_offset = min_offset + system_page_size * (1 + bitmap_cnt(pool)) - 64;
+
+	if (max_offset < MAX_NEG_JMP_REL ||
+	    min_offset > MAX_POS_JMP_REL) {
+		return false;
+	}
+
+	if (min_offset < MAX_NEG_JMP_REL) {
+		min_offset = MAX_NEG_JMP_REL;
+	}
+
+	if (max_offset > MAX_POS_JMP_REL) {
+		max_offset = MAX_POS_JMP_REL;
+	}
 
 	min_byte = cast(s32, min_offset) >> 24;
 	max_byte = cast(s32, max_offset) >> 24;
@@ -427,75 +475,75 @@ static void prune_hi_byte(struct pool *pool, void *base,
 		hi_byte->type      = PATTERN_FIX;
 		hi_byte->bytes_cnt = cnt;
 	}
+
+	return hi_byte->bytes_cnt > 0;
 }
 
-static ssize_t find_first_page(struct pool *pool, void *base)
+static size_t *find_pages(struct pool *pool, void *base,
+			  struct jmp_pattern *pat)
 {
 	ptrdiff_t offset;
-	size_t i;
+	size_t *pages;
 
-	for (i=0; i<bitmap_cnt(pool); ++i) {
-		offset = (pool->exec + (i * system_page_size)) - base;
-		if (offset >= MAX_NEG_JMP_REL) {
-			return i;
+	buf_new(pages);
+
+	offset = pool->exec - base;
+	for (size_t i=0; i<bitmap_cnt(pool); ++i) {
+
+		if (partial_match(pat, offset)) {
+			buf_push(pages, &i);
 		}
+
+		offset += system_page_size;
 	}
 
-	return -1;
-}
-
-static ssize_t find_last_page(struct pool *pool, size_t first_page, void *base)
-{
-	ptrdiff_t offset;
-	size_t i;
-
-	for (i=bitmap_cnt(pool); i>first_page; --i) {
-		offset = (pool->exec + (i * system_page_size)) - base;
-		if (offset < MAX_POS_JMP_REL) {
-			return i;
-		}
+	if (0 == buf_cnt(pages)) {
+		buf_del(pages);
+	} else {
+		buf_fit(pages);
 	}
 
-	return -1;
+	return pages;
 }
-
 
 patch_err acquire_pool_trampoline(struct pool *pool, u64 page_mask,
 				  void *base, struct jmp_pattern *pat,
 				  uptr *wr, uptr *ex)
 {
-	ssize_t first_page;
-	ssize_t last_page;
+	size_t *pages;
+	size_t *page;
 
-	first_page = find_first_page(pool, base);
-
-	if (first_page < 0) {
+	if (!prune_hi_byte(pool, base, pat)) {
 		goto out;
 	}
 
-	last_page = find_last_page(pool, first_page, base);
+	pages = find_pages(pool, base, pat);
 
-	if (last_page < 0) {
+	if (!pages) {
 		goto out;
 	}
 
-	prune_hi_byte(pool, base, pat);
-
-	for (size_t i=cast(size_t, first_page); i<cast(size_t, last_page); ++i) {
+	buf_for_each(page, pages) {
 
 		u64 bits;
 		void *target;
 		ptrdiff_t offset;
 		int rest;
+		size_t i;
+
+		i = *page;
+
+		offset = (pool->exec + (i * system_page_size)) - base;
 
 		bits = pool->bitmap[i] & page_mask;
 		rest = 0;
 
 		/*
 		 * Double shift because k can be 64.  It's undefined behavior to
-		 * shift 64 bits of a u64.  On my system it modulo so it's the
-		 * same as shifting by 0.  This break the logic.  Since we know
-		 * that k can't be 0, we shift by k - 1 at first then by 1.
+		 * shift 64 bits on a u64.  On my system it gets modulo so it's
+		 * the same as shifting by 0.  This break the desired logic.
+		 * Since we know that k can't be 0, we shift by k - 1 at first
+		 * then by 1.
 		 */
 		for (int k=__builtin_ffsll(cast(long long, bits)); k != 0;
 		     bits =  (bits >> (k - 1)) >> 1,
@@ -526,6 +574,8 @@ patch_err acquire_pool_trampoline(struct pool *pool, u64 page_mask,
 			rest += k;
 		}
 	}
+
+	buf_del(pages);
 out:
 	return PATCH_ETRAMP;
 }
@@ -586,12 +636,14 @@ static u64 compute_page_mask(uptr base, struct jmp_pattern *pat)
 
 		for (size_t i=0; i<hi_cnt; ++i) {
 
-			u8 hi_nibble = ((base + phi[i]) >> 8) & 0xf;
+			u8 hi_nibble;
 
-			mask |= submask << (4 * hi_nibble);
+			hi_nibble = ((base + (phi[i] << 8)) >> 8) & 0xf;
+			mask     |= submask << (4 * hi_nibble);
 
 			if (carry) {
-				mask |= submask << (4 * (hi_nibble + 1));
+				hi_nibble = ((base + ((phi[i] + 1) << 8)) >> 8) & 0xf;
+				mask     |= submask << (4 * hi_nibble);
 			}
 		}
 	} else {
@@ -608,6 +660,7 @@ patch_err acquire_trampoline(void *base, struct jmp_pattern *pat,
 {
 	patch_err err;
 	u64 page_mask;
+	struct jmp_pattern cpat;
 
 	err = PATCH_ETRAMP;
 
@@ -619,8 +672,10 @@ patch_err acquire_trampoline(void *base, struct jmp_pattern *pat,
 
 	for (struct pool *pool=pools; pool; pool=pool->next) {
 
+		memcpy(&cpat, pat, sizeof(struct jmp_pattern));
+
 		err = acquire_pool_trampoline(pool, page_mask,
-					      base, pat,
+					      base, &cpat,
 					      wr ,ex);
 
 		if (PATCH_OK == err) {

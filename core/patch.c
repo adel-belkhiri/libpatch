@@ -419,13 +419,16 @@ patch_err patch_uninstall_all(void)
 	ret = PATCH_OK;
 
 	cds_list_for_each_entry(patch, &patches_list, node) {
-		patch_op op = {
-			.type            = PATCH_OP_UNINSTALL,
-			.addr.func_sym   = NULL,
-			.addr.patch_addr = patch_origin(patch),
-		};
+		struct pending_op *pop;
 
-		patch_queue(0, &op);
+		pop = make_pending_op();
+
+		pop->type = PATCH_OP_UNINSTALL;
+		pop->err  = false;
+
+		memcpy(&pop->tp, &patch->tp, sizeof(struct patch_tp));
+
+		cds_list_add_tail(&pop->node, &to_unpatch);
 	}
 
 	if (PATCH_OK != patch_commit(&results, &results_count)) {

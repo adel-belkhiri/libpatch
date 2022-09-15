@@ -71,6 +71,7 @@ static void compute_patch_region(struct patch_struct *patch)
 {
 #define JMP8  0xeb
 #define JMP32 0xe9
+#define NOP   0x90
 
 	size_t k;
 	size_t rest;
@@ -81,7 +82,16 @@ static void compute_patch_region(struct patch_struct *patch)
 
 	region = patch->region;
 
+	jmp_off = (cast(void*, patch->trampoline) -
+		   cast(void*, patch_origin(patch) +
+			patch->arch.nop_pad +
+			CALL_INSN_SIZE));
+
 	k = 0;
+	for (k=0; k<patch->arch.nop_pad; ++k) {
+		region[k] = NOP;
+	}
+
 	switch (patch->arch.algo) {
 	case ARCH_ALGO_NOP_JMP:
 		region[k++] = JMP8;
@@ -92,20 +102,20 @@ static void compute_patch_region(struct patch_struct *patch)
 		break;
 	case ARCH_ALGO_ALIAS:
 		region[k++] = JMP32;
-		for (size_t bi=1; bi<patch_insn(patch, 0)->size; ++bi) {
-			region[k++] = patch_insn(patch, 0)->bytes[bi];
+		for (size_t bi=patch->arch.nop_pad+1; bi<patch_insn(patch, 0)->size; ++bi) {
+			region[k++] = jmp_off & 0xff;
+			jmp_off >>= 8;
 		}
 		for (size_t i=1; i<patch->region_insns_cnt; ++i) {
 			for (size_t bi=0; bi<patch_insn(patch, i)->size; ++bi) {
 				region[k++] = patch_insn(patch, i)->bytes[bi];
 			}
 		}
+		assert(k == patch_size(patch));
 		break;
 	case ARCH_ALGO_FIT:
 	case ARCH_ALGO_PUNNING:
 		region[k++] = JMP32;
-		jmp_off     = (cast(void*, patch->trampoline) -
-			       cast(void*, patch_origin(patch) + CALL_INSN_SIZE));
 		memcpy(&region[k], &jmp_off, sizeof(jmp_off));
 		k += sizeof(jmp_off);
 		break;
@@ -113,8 +123,11 @@ static void compute_patch_region(struct patch_struct *patch)
 
 	assert(k <= patch_size(patch));
 	rest = patch_size(patch) - k;
-	memset(&region[k], trap_byte, rest);
-	k += rest;
+
+	if (rest) {
+		memset(&region[k], trap_byte, rest);
+		k += rest;
+	}
 
 	assert(k == patch_size(patch));
 

@@ -372,9 +372,42 @@ static bool match(struct jmp_pattern *pat, s32 offset)
 	return true;
 }
 
-static bool partial_match(struct jmp_pattern *pat, s32 offset)
+/* TODO: Assuming cache is 64. */
+static bool match_uptocache(struct jmp_pattern *pat, s32 offset)
 {
+	if (PATTERN_FIX == pat->bytes[0].type) {
 
+		u8 hi_bits = (offset & 0xc0);
+
+		for (size_t i=0; i<pat->bytes[0].bytes_cnt; ++i) {
+			if (hi_bits == (pat->bytes[0].any_of[i] & 0xc0)) {
+				goto okay;
+			}
+		}
+
+		return false;
+	}
+okay:
+	offset >>= 8;
+	for (size_t i=1; i<ARCH_JMP_PATTERN_BYTE_CNT; ++i) {
+
+		struct byte_pattern *pbyte;
+		s8 offset_byte;
+		pbyte       = &pat->bytes[i];
+		offset_byte = offset & 0xff;
+
+		if (!match_byte(pbyte, offset_byte)) {
+			return false;
+		}
+
+		offset >>= 8;
+	}
+
+	return true;
+}
+
+static bool match_uptopage(struct jmp_pattern *pat, s32 offset)
+{
 	if (PATTERN_FIX == pat->bytes[1].type) {
 
 		u8 hi_nibble = (offset >> 12) & 0xf;
@@ -490,7 +523,7 @@ static size_t *find_pages(struct pool *pool, void *base,
 	offset = pool->exec - base;
 	for (size_t i=0; i<bitmap_cnt(pool); ++i) {
 
-		if (partial_match(pat, offset)) {
+		if (match_uptopage(pat, offset)) {
 			buf_push(pages, &i);
 		}
 
@@ -506,7 +539,8 @@ static size_t *find_pages(struct pool *pool, void *base,
 	return pages;
 }
 
-patch_err acquire_pool_trampoline(struct pool *pool, u64 page_mask,
+patch_err acquire_pool_trampoline(size_t padding,
+				  struct pool *pool, u64 page_mask,
 				  void *base, struct jmp_pattern *pat,
 				  uptr *wr, uptr *ex)
 {
@@ -546,8 +580,7 @@ patch_err acquire_pool_trampoline(struct pool *pool, u64 page_mask,
 		 * then by 1.
 		 */
 		for (int k=__builtin_ffsll(cast(long long, bits)); k != 0;
-		     bits =  (bits >> (k - 1)) >> 1,
-			     k=__builtin_ffsll(cast(long long, bits))) {
+		     k=__builtin_ffsll(cast(long long, bits))) {
 
 			target = pool->exec + (i * system_page_size) + 64ul * (k + rest - 1ul);
 			offset = target - base;
@@ -555,25 +588,33 @@ patch_err acquire_pool_trampoline(struct pool *pool, u64 page_mask,
 			assert(offset >= MAX_NEG_JMP_REL);
 			assert(offset <= MAX_POS_JMP_REL);
 
-			if (match(pat, offset)) {
-
-				u64 mask;
-
-				mask = ~(1ul << (k + rest - 1ul));
-				assert(k + rest - 1ul ==
-				       ((target - (pool->exec + i * system_page_size))) / 64ul);
-				assert(pool->bitmap[i] != (pool->bitmap[i] & mask));
-				pool->bitmap[i] &= mask;
-
-				*ex = cast(uptr, target);
-				*wr = cast(uptr, pool->write + (target - pool->exec));
-
-				ret = PATCH_OK;
-
-				goto found_tramp;
+			if (!match_uptocache(pat, offset)) {
+				goto next;
 			}
 
+			for (size_t pad=0; pad<=padding; ++pad) {
+
+				if (match(pat, offset + pad)) {
+
+					u64 mask;
+
+					mask = ~(1ul << (k + rest - 1ul));
+					assert(k + rest - 1ul ==
+					       ((target - (pool->exec + i * system_page_size))) / 64ul);
+					assert(pool->bitmap[i] != (pool->bitmap[i] & mask));
+					pool->bitmap[i] &= mask;
+
+					*ex = cast(uptr, target + pad);
+					*wr = cast(uptr, pool->write + (target + pad - pool->exec));
+
+					ret = PATCH_OK;
+
+					goto found_tramp;
+				}
+			}
+		next:
 			rest += k;
+			bits  =  (bits >> (k - 1)) >> 1;
 		}
 	}
 found_tramp:
@@ -587,7 +628,9 @@ out:
  * mask.  We then simply have to use that mask to check for free slots in a
  * page.
  */
-static u64 compute_page_mask(uptr base, struct jmp_pattern *pat)
+static u64 compute_page_mask(size_t padding,
+			     uptr base,
+			     struct jmp_pattern *pat)
 {
 	/*
 	 * Assuming page of 4096.
@@ -618,7 +661,7 @@ static u64 compute_page_mask(uptr base, struct jmp_pattern *pat)
 							     plo[i],
 							     &low_byte);
 
-			if (0 == (low_byte % 64)) {
+			if ((low_byte % 64) <= padding) {
 				carry   |= maybe_carry;
 				submask |= (1 << (low_byte / 64));
 			}
@@ -657,7 +700,8 @@ static u64 compute_page_mask(uptr base, struct jmp_pattern *pat)
 	return mask;
 }
 
-patch_err acquire_trampoline(void *base, struct jmp_pattern *pat,
+patch_err acquire_trampoline(size_t padding,
+			     void *base, struct jmp_pattern *pat,
 			     uptr *wr, uptr *ex)
 {
 	patch_err err;
@@ -666,7 +710,7 @@ patch_err acquire_trampoline(void *base, struct jmp_pattern *pat,
 
 	err = PATCH_ETRAMP;
 
-	page_mask = compute_page_mask(cast(uptr, base), pat);
+	page_mask = compute_page_mask(padding, cast(uptr, base), pat);
 
 	if (0 == page_mask) {
 		goto out;
@@ -676,7 +720,8 @@ patch_err acquire_trampoline(void *base, struct jmp_pattern *pat,
 
 		memcpy(&cpat, pat, sizeof(struct jmp_pattern));
 
-		err = acquire_pool_trampoline(pool, page_mask,
+		err = acquire_pool_trampoline(padding,
+					      pool, page_mask,
 					      base, &cpat,
 					      wr ,ex);
 

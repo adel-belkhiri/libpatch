@@ -470,7 +470,8 @@ static patch_err try_acquire_trampoline(struct patch_struct *patch,
 			    origin_offset +
 			    CALL_INSN_SIZE));
 
-	ret = acquire_trampoline(base,
+	ret = acquire_trampoline(patch_trampoline_alignment(patch),
+				 base,
 				 pattern,
 				 &patch->wr_trampoline,
 				 &patch->trampoline);
@@ -803,7 +804,8 @@ found_hole:
 		pattern.bytes[i].type = PATTERN_ANY;
 	}
 
-	err = acquire_trampoline(cast(void*, target + CALL_INSN_SIZE),
+	err = acquire_trampoline(patch_trampoline_alignment(patch),
+				 cast(void*, target + CALL_INSN_SIZE),
 				 &pattern,
 				 &patch->wr_trampoline,
 				 &patch->trampoline);

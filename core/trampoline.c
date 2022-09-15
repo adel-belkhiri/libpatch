@@ -531,10 +531,7 @@ patch_err acquire_pool_trampoline(struct pool *pool, u64 page_mask,
 		int rest;
 		size_t i;
 
-		i = *page;
-
-		offset = (pool->exec + (i * system_page_size)) - base;
-
+		i    = *page;
 		bits = pool->bitmap[i] & page_mask;
 		rest = 0;
 
@@ -553,7 +550,7 @@ patch_err acquire_pool_trampoline(struct pool *pool, u64 page_mask,
 			offset = target - base;
 
 			assert(offset >= MAX_NEG_JMP_REL);
-			assert(offset < MAX_POS_JMP_REL);
+			assert(offset <= MAX_POS_JMP_REL);
 
 			if (match(pat, offset)) {
 

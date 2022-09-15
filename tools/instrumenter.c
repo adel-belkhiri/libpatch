@@ -40,7 +40,6 @@ struct function {
 	char           *symbol;
 	uintptr_t       addr;
 	size_t          insns_count;
-	uint64_t        cookie;
 };
 
 static struct function *get_functions(size_t *pcnt)
@@ -150,6 +149,7 @@ static void do_instrumentation(struct function *functions, size_t *functions_cnt
 			.addr.func_sym    = fn->symbol,
 			.addr.insn_offset = fn->insns_count++,
 			.probe            = dummy_probe,
+			.data             = fn,
 		};
 
 		if (PATCH_OK != patch_queue(0, &op)) {
@@ -170,7 +170,6 @@ static void do_instrumentation(struct function *functions, size_t *functions_cnt
 			goto again;
 		}
 
-		fn->cookie = op.cookie;
 		++pending;
 	}
 
@@ -184,21 +183,14 @@ static void do_instrumentation(struct function *functions, size_t *functions_cnt
 	for (size_t r=0; r<results_cnt; ++r) {
 		if (PATCH_ETRAMP == results[r].error) {
 
-			struct delayed_function *dfunc = malloc(sizeof(*dfunc));
-			bool found = false;
+			struct delayed_function *dfunc;
+			struct function *fn;
 
-			for (size_t f=0; f<(*functions_cnt); ++f) {
-				if (functions[f].cookie == results[r].cookie) {
-					dfunc->func_sym    = functions[f].symbol;
-					dfunc->insn_offset = functions[f].insns_count - 1;
-					found = true;
-					break;
-				}
-			}
+			dfunc = malloc(sizeof(*dfunc));
+			fn    = results[r].data;
 
-			if (!found) {
-				die("Can't find delayed function");
-			}
+			dfunc->func_sym    = fn->symbol;
+			dfunc->insn_offset = fn->insns_count - 1;
 
 			dfunc->next       = delayed_functions;
 			delayed_functions = dfunc;
@@ -230,6 +222,7 @@ static uint64_t do_fentry_instrumentation(struct function *functions,
 			.type             = PATCH_OP_INSTALL,
 			.addr.func_sym    = functions[i].symbol,
 			.probe            = dummy_probe,
+			.data             = &functions[i]
 		};
 
 		patch_err err;
@@ -238,12 +231,13 @@ static uint64_t do_fentry_instrumentation(struct function *functions,
 
 		switch (err) {
 		case PATCH_OK:
-			functions[i].cookie = op.cookie;
 			++total;
 			break;
 		case PATCH_EFAIL:
-			/* Can't be instrumented with FENTRY (no return). */
-			functions[i].cookie = -1;
+			/*
+			 * Can't be instrumented with FENTRY.  Probably no
+			 * return in function.
+			 */
 			break;
 		case PATCH_EDWARF:
 			die("Can't resolve %s", functions[i].symbol);
@@ -264,27 +258,23 @@ static uint64_t do_fentry_instrumentation(struct function *functions,
 	for (size_t ri=0; ri<results_cnt; ++ri) {
 		if (PATCH_ETRAMP == results[ri].error) {
 
-			for (size_t fi=0; fi<functions_cnt; ++fi) {
-				if (functions[fi].cookie == results[ri].cookie) {
+			struct function *fn = results[ri].data;
 
-					patch_op op = {
-						.type          = PATCH_OP_INSTALL,
-						.addr.func_sym = functions[fi].symbol,
-						.probe         = dummy_probe,
-					};
-					patch_result *tmp_result;
-					size_t        tmp_result_cnt;
+			patch_op op = {
+				.type          = PATCH_OP_INSTALL,
+				.addr.func_sym = fn->symbol,
+				.probe         = dummy_probe,
+			};
 
-					ensure_patch(patch_queue, PATCH_FENTRY, &op);
+			patch_result *tmp_result;
+			size_t        tmp_result_cnt;
 
-					if (PATCH_OK != patch_commit(&tmp_result, &tmp_result_cnt)) {
-						++failure;
-					} else {
-						patch_uninstall_all();
-					}
+			ensure_patch(patch_queue, PATCH_FENTRY, &op);
 
-					break;
-				}
+			if (PATCH_OK != patch_commit(&tmp_result, &tmp_result_cnt)) {
+				++failure;
+			} else {
+				patch_uninstall_all();
 			}
 		} else {
 			++failure;

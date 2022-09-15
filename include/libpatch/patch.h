@@ -33,6 +33,7 @@ typedef enum patch_err {
 } patch_err;
 
 typedef struct patch_result {
+	void       *data;
 	uint64_t    cookie;
 	patch_err   error;
 } patch_result;
@@ -88,12 +89,13 @@ typedef enum patch_op_type {
 } patch_op_type;
 
 typedef struct patch_op {
-	patch_op_type type;	  /*< What's the operation.                                  */
-	patch_addr    addr;	  /*< Address where to apply the operation.                  */
-	patch_probe   probe;      /*< Probe executed before the execution of the OLX buffer. */
-	void	     *user_data;  /*< User data for @probe and @post_probe.                  */
+	patch_op_type type;	  /*< What's the operation.                                   */
+	patch_addr    addr;	  /*< Address where to apply the operation.                   */
+	patch_probe   probe;      /*< Probe executed before the execution of the OLX buffer.  */
+	void	     *user_data;  /*< User data for @probe and @post_probe.                   */
 	void        (*free_user)(void*);
-	uint64_t      cookie;	  /*< Unique cookie for referencing the operation.           */
+	uint64_t      cookie;	  /*< Unique cookie for referencing the operation.            */
+	void         *data;	  /*< User data for this operation.  Can be useful in result. */
 } patch_op;
 
 /*

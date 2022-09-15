@@ -1,5 +1,8 @@
 (include "common.scm")
 
+(use-modules
+ (ice-9 match))
+
 ;;; Value that will be toggle by our probe.
 (define capture-probe (make-parameter #f))
 
@@ -25,8 +28,11 @@
     (guard
         (exn
          ((patch-exception? exn)
-          (let ((result (vector-ref (pk (exception-irritants exn)) 0)))
-            (= cookie (car result))))
+          (let ((result (vector-ref (exception-irritants exn) 0)))
+            (match result
+              ((data kookie error)
+               (= cookie kookie))
+              (_ #f))))
          (else (raise-exception exn)))
       (commit)
       #f)))
@@ -35,9 +41,7 @@
   (guard (exn ((patch-exception? exn)
                (for-each (lambda (result)
                            (format (current-error-port)
-                                   "Error: ~a -> ~a\n"
-                                   (car result)
-                                   (cadr result)))
+                                   "Error: ~a\n" result))
                          (vector->list (exception-irritants exn)))
                #f)
               (else (raise-exception exn)))

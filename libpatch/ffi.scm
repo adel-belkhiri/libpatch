@@ -89,9 +89,9 @@
   (list uintptr_t uintptr_t))
 
 (define-public <patch-struct/operation>
-  (list unsigned-int <patch-struct/addr> <patch-type/probe> '* '* uint64))
+  (list unsigned-int <patch-struct/addr> <patch-type/probe> '* '* uint64 '*))
 
-(define-public <patch-struct/result> (list uint64 int))
+(define-public <patch-struct/result> (list '* uint64 int))
 
 (define-public <patch-struct/opt>
   (list unsigned-int uint64))

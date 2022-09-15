@@ -103,11 +103,14 @@
                                   probe
                                   user-data
                                   %null-pointer
-                                  0)))
+                                  0
+                                  %null-pointer)))
          (flags (logior (if fentry? ffi:PATCH_FENTRY 0)
                         (if post-probe? ffi:PATCH_POST_PROBE 0))))
     (if (apply queue% (list flags op))
-        (last (parse-c-struct op ffi:<patch-struct/operation>))
+        (match (parse-c-struct op ffi:<patch-struct/operation>)
+          ((type adr probe user-data free-user cookie data)
+           cookie))
         (raise-exception (&bad-op! type probe addr)))))
 
 (define (cancel cookie)
@@ -115,8 +118,8 @@
 
 (define (parse-result result)
   (match (parse-c-struct result ffi:<patch-struct/result>)
-    ((cookie err)
-     (list cookie err))))
+    ((data cookie err)
+     (list data cookie err))))
 
 (define (commit)
   (let ((presults (make-c-struct (list '*) (list %null-pointer)))

@@ -289,6 +289,7 @@ static void remove_patch(struct patch_struct *patch, struct cds_hlist_head *map)
 }
 
 struct pending_op {
+	void                    *data;
 	u64                      cookie;
 	struct cds_list_head     node;
 	struct patch_struct_ref *ref;
@@ -385,6 +386,7 @@ patch_err patch_queue(u64 flags, patch_op *op)
 
 	pop = make_pending_op();
 
+	pop->data          = op->data;
 	pop->type          = op->type;
 	pop->tp.flags      = flags;
 	pop->tp.probe      = op->probe;
@@ -492,39 +494,14 @@ static void synchronize_maps(struct cds_hlist_head *new_map)
 __public
 patch_err patch_commit(patch_result **presults, size_t *pcount)
 {
-#define push_result_primitive(ID, COOKIE, ERR)				\
-	do {								\
-		patch_err ID = (ERR);					\
-									\
-		if (PATCH_OK != ID) {					\
-			patch_result *result;				\
-			if (count == size) {				\
-				size *= 2;				\
-				results = xrealloc(results,		\
-						   sizeof(*result) *	\
-						   size);		\
-			}						\
-			result = &results[count++];			\
-			result->cookie  = (COOKIE);			\
-			result->error   = ID;				\
-		}							\
-	} while(0)
-
-#define push_result(COOKIE, ERR)				\
-	push_result_primitive(MAKE_ID(result_err), COOKIE, ERR)
-
 	patch_result *results;
-	size_t size;
-	size_t count;
 	struct cds_hlist_head *map;
 	struct pending_op *op;
 	patch_err ret = PATCH_BUG;
 
 	tracef("patch_commit()");
 
-	count   = 0;
-	size    = 1;
-	results = xmalloc(sizeof(patch_result) * size);
+	buf_new(results);
 
 	if (cds_list_empty(&to_patch) && cds_list_empty(&to_unpatch)) {
 		ret = PATCH_OK;
@@ -548,17 +525,27 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	unpatch_begin_arch();
 	cds_list_for_each_entry(op, &to_unpatch, node) {
 
-		uptr origin = tp_origin(&op->tp);
+		uptr origin;
+		patch_result *result;
+
+		origin = tp_origin(&op->tp);
 
 		op->ref = copy_patch_ref(find_patch(origin, map));
 
 		if (op->ref){
 			remove_patch(op->ref->patch, map);
 			unpatch_arch(op->ref->patch);
-		} else {
-			tracef("No patch at %p", cast(void*, origin));
-			push_result(op->cookie, PATCH_ENEXIST);
+			continue;
+
 		}
+
+		tracef("No patch at %p", cast(void*, origin));
+
+		result = buf_alloc(results);
+
+		result->data   = op->data;
+		result->cookie = op->cookie;
+		result->error  = PATCH_ENEXIST;
 	}
 	unpatch_end_arch();
 
@@ -584,8 +571,21 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	 * tracepoints for better resource management.
 	 */
 	cds_list_for_each_entry(op, &to_patch, node) {
-		push_result(op->cookie,
-			    add_patch(&op->tp, &op->ref, map));
+
+		patch_result *result;
+		patch_err err;
+
+		err = add_patch(&op->tp, &op->ref, map);
+
+		if (PATCH_OK == err) {
+			continue;
+		}
+
+		result = buf_alloc(results);
+
+		result->data   = op->data;
+		result->cookie = op->cookie;
+		result->error  = err;
 	}
 
 	/*
@@ -615,7 +615,7 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 	drop_all_pendings(&to_patch);
 	drop_all_pendings(&to_unpatch);
 
-	if (0 == count) {
+	if (0 == buf_cnt(results)) {
 		ret = PATCH_OK;
 	} else {
 		ret = PATCH_EFAIL;
@@ -623,12 +623,9 @@ patch_err patch_commit(patch_result **presults, size_t *pcount)
 
 no_op:
 	*presults = results;
-	*pcount   = count;
+	*pcount   = buf_cnt(results);
 
 	RETURN_ERR(ret);
-
-#undef push_result
-#undef push_result_primitive
 }
 
 __public
@@ -640,7 +637,7 @@ patch_err patch_drop_results(patch_result *results, size_t results_cnt)
 
 	ret = PATCH_OK;
 
-	xfree(results);
+	buf_del(results);
 
 	RETURN_ERR(ret);
 }

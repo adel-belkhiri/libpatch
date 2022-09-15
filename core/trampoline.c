@@ -512,6 +512,9 @@ patch_err acquire_pool_trampoline(struct pool *pool, u64 page_mask,
 {
 	size_t *pages;
 	size_t *page;
+	patch_err ret;
+
+	ret = PATCH_ETRAMP;
 
 	if (!prune_hi_byte(pool, base, pat)) {
 		goto out;
@@ -565,16 +568,18 @@ patch_err acquire_pool_trampoline(struct pool *pool, u64 page_mask,
 				*ex = cast(uptr, target);
 				*wr = cast(uptr, pool->write + (target - pool->exec));
 
-				return PATCH_OK;
+				ret = PATCH_OK;
+
+				goto found_tramp;
 			}
 
 			rest += k;
 		}
 	}
-
+found_tramp:
 	buf_del(pages);
 out:
-	return PATCH_ETRAMP;
+	return ret;
 }
 
 /*

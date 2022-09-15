@@ -755,8 +755,8 @@ patch_err patch_fini(void)
 	synchronize_maps(NULL);
 
 	patch_fini_arch();
-	fini_wxe();
 
+	fini_wxe();
 	fini_disasm();
 	fini_dwarf();
 	fini_tls();

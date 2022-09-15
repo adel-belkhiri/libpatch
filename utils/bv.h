@@ -15,11 +15,6 @@ typedef struct bytevector {
 	u8 bytes[];
 } bv_t;
 
-struct resolve {
-	size_t at;
-	u8 align;
-};
-
 __no_profile
 static inline bv_t *make_bytevector(size_t N)
 {

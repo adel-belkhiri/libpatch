@@ -14,7 +14,6 @@
 #include <libunwind-ptrace.h>
 
 #include "core/internal.h"
-#include "mem/alloc.h"
 #include "utils/buf.h"
 
 static u8 trampoline_text[] = {

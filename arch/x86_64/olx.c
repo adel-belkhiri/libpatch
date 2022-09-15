@@ -10,6 +10,11 @@
 #include "mem/alloc.h"
 #include "utils/bv.h"
 
+struct resolve {
+	size_t at;
+	u8 align;
+};
+
 static void push_abs_jump(bv_t **pdisps, bv_t **pilist, bv_t **pdlist, uptr to)
 {
 	u8 jmp[] = { 0xff, 0x25, 0x00, 0x00, 0x00, 0x00 };
@@ -500,7 +505,3 @@ void make_olx(bool redzone_skipped,
 	xfree(data_list);
 }
 
-void drop_olx(void *ptr, size_t size)
-{
-	munmap(ptr, size);
-}

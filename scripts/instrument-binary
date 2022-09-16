@@ -27,7 +27,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
      "--eval-command" "handle SIGPWR noprint pass"
      "--eval-command" "handle SIGXCPU noprint pass"
      "--eval-command" "handle SIGILL noprint pass"
-     "--eval-command" "set exec-wrapper env 'LD_PRELOAD=./tools/libinstrumenter.so'"
+     "--eval-command" "set exec-wrapper env 'LD_PRELOAD=./scripts/libinstrumenter.so'"
      cmd))
    (perf?
     (system*
@@ -35,10 +35,10 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
      "record"
      "--"
      "env"
-     "LD_PRELOAD=./tools/libinstrumenter.so"
+     "LD_PRELOAD=./scripts/libinstrumenter.so"
      cmd))
    (else
-    (setenv "LD_PRELOAD" "./tools/libinstrumenter.so")
+    (setenv "LD_PRELOAD" "./scripts/libinstrumenter.so")
     (execlp cmd cmd))))
 
 (define (main args)

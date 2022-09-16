@@ -55,8 +55,8 @@ EXAMPLES=$(patsubst %.c,%,$(wildcard examples/*.c))
 # Native tests
 NATIVES=$(patsubst %.c,%,$(wildcard tests/natives/*.c))
 
-# Tools
-TOOLS=tools/libinstrumenter.so tools/libftrace.so tools/benchmark
+# Scripts
+SCRIPTS=scripts/libinstrumenter.so scripts/libftrace.so scripts/benchmark
 
 # Optional
 ifdef ENABLE_TRACEPOINTS
@@ -79,27 +79,27 @@ else ifeq ($(CC), clang)
 CFLAGS += -Wno-unknown-warning-option -Wno-cast-align
 endif
 
-all: libpatch.so $(TOOLS) $(GOBJECTS) $(DOCUMENTATION)
+all: libpatch.so $(SCRIPTS) $(GOBJECTS) $(DOCUMENTATION)
 
 check: all tests/libtest.so $(EXAMPLES) $(NATIVES)
-	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
+	$(QUIET_TESTS) ./pre-inst-env ./scripts/run-tests $(SIMPLE_GTESTS)
 
 check-nocolor: all tests/libtest.so $(EXAMPLES) $(NATIVES)
-	$(QUIET_TESTS) NOCOLOR=1 ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
+	$(QUIET_TESTS) NOCOLOR=1 ./pre-inst-env ./scripts/run-tests $(SIMPLE_GTESTS)
 
 check-fuzz: all tests/libtest.so $(EXAMPLES) $(NATIVES)
-	$(QUIET_TESTS) ./pre-inst-env ./tools/run-fuzz-tests $(SIMPLE_GTESTS)
+	$(QUIET_TESTS) ./pre-inst-env ./scripts/run-fuzz-tests $(SIMPLE_GTESTS)
 
 print-%:
 	@echo $* = $($*)
 
-tools/benchmark: tools/benchmark.c libpatch.so
+scripts/benchmark: scripts/benchmark.c libpatch.so
 	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -o $@ $^ -pthread
 
-tools/libinstrumenter.so: tools/instrumenter.c libpatch.so
+scripts/libinstrumenter.so: scripts/instrumenter.c libpatch.so
 	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^
 
-tools/libftrace.so: tools/libftrace.c libpatch.so
+scripts/libftrace.so: scripts/libftrace.c libpatch.so
 	$(QUIET_LINK) $(CC) -I include -O0 -ggdb3 -L . -Wl,-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^
 
 libpatch.so: $(OBJECTS)
@@ -120,7 +120,7 @@ tests/%.o: tests/%.S
 	$(QUIET_ASM) $(CC) -I arch/$(ARCH) -c -o $@ $<
 
 %.go: %.scm libpatch.so
-	$(QUIET_GUILD) ./pre-inst-env ./tools/compile-scheme $< $@ | awk '$$0 !~ /wrote.+/'
+	$(QUIET_GUILD) ./pre-inst-env ./scripts/compile-scheme $< $@ | awk '$$0 !~ /wrote.+/'
 
 examples/%: examples/%.c libpatch.so
 	$(QUIET_CC) $(CC) -O0 -falign-functions -falign-jumps -falign-labels -falign-loops -g -Wl,-rpath=$(shell pwd) -L. -I include/ -o $@ $< -lpatch

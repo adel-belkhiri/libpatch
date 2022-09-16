@@ -17,7 +17,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 
 (define (run-test name log trs)
   (success-value
-   (system* "./tools/test-driver"
+   (system* "./scripts/test-driver"
             "--test-name" name
             "--log-file" log
             "--trs-file" trs

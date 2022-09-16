@@ -92,7 +92,7 @@ and tweak it to your needs.
 
 ### Other
 
-If you're not using Emacs, then you can still use the scripts under `tools/`.
+If you're not using Emacs, then you can still use the scripts under `scripts/`.
 Some of these scripts assume that you're using Guix.  Others don't.  However,
 they all require Guile 3.0.8.
 

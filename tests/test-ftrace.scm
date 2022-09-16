@@ -41,7 +41,7 @@
   (shell
    "\
 eu-nm --format=sysv ~a | \
-awk --field-separator=\"|\" --file=./tools/filter-symbols.awk | \
+awk --field-separator=\"|\" --file=./scripts/filter-symbols.awk | \
 sort | uniq | tee ~a"
    (package-debuginfo debuginfo)
    outfile))
@@ -68,7 +68,7 @@ sort | uniq | tee ~a"
     (lambda ()
       (with-output-to-file (string-append "./tests/test-ftrace-" name ".out")
         (lambda ()
-          (apply system* "./tools/ftrace" command))))
+          (apply system* "./scripts/ftrace" command))))
     (lambda ()
       (delete-file (port-filename symbols-file))
       (close-port symbols-file))))

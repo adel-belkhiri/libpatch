@@ -32,8 +32,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   (let ((preload (or (getenv "LD_PRELOAD")
                      (get-libasan-path))))
     (if preload
-        (format #f "LD_PRELOAD=~a:./tools/libftrace.so" preload)
-        "LD_PRELOAD=./tools/libftrace.so")))
+        (format #f "LD_PRELOAD=~a:./scripts/libftrace.so" preload)
+        "LD_PRELOAD=./scripts/libftrace.so")))
 
 (define* (run-command cmd args #:key debug? perf?)
   (maybe-setenv "FTRACE_SYMBOLS" "symbols.txt")

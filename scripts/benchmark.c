@@ -118,7 +118,7 @@ static double run_benchmark(size_t loop)
 
 static bool libpatch_initialized = false;
 
-static void init(uint64_t flags)
+static void init_libpatch(uint64_t flags)
 {
 	patch_op op = {
 		.type            = PATCH_OP_INSTALL,
@@ -154,7 +154,7 @@ static void init(uint64_t flags)
 	}
 }
 
-static void fini(void)
+static void fini_libpatch(void)
 {
 	bool do_fini;
 	bool expected;
@@ -173,6 +173,112 @@ static void fini(void)
 	}
 }
 
+/* Assuming wer're the first thing mapped. */
+static void *get_base(void)
+{
+	FILE *maps;
+	void *base;
+
+	maps = fopen("/proc/self/maps", "r");
+
+	if (!maps) {
+		fprintf(stderr, "Could not open /proc/self/maps\n");
+		return NULL;
+	}
+
+	fscanf(maps, "%p", &base);
+
+	fclose(maps);
+
+	return base;
+}
+
+#define TRACING(X) "/sys/kernel/debug/tracing/" X
+
+static void init_uprobe(char type, const char *path)
+{
+	FILE *uprobe_events;
+	FILE *events_uprobes_enable;
+	FILE *tracing_on;
+	void *addr;
+	void *base;
+
+	uprobe_events = fopen(TRACING("uprobe_events"), "w");
+
+	if (!uprobe_events) {
+		fprintf(stderr, "Could not open uprobe_events - %m.  Are you root?\n");
+		return;
+	}
+
+	base = get_base();
+
+	fprintf(uprobe_events,
+		"%c:benchmark %s:%p\n",
+		type,
+		path,
+		(void*)&powmod - base);
+
+	fclose(uprobe_events);
+
+	events_uprobes_enable = fopen(TRACING("events/uprobes/enable"), "w");
+
+	if (!events_uprobes_enable) {
+		fprintf(stderr, "Could not enable uprobe - %m.\n");
+		return;
+	}
+
+	fprintf(events_uprobes_enable, "1");
+
+	fclose(events_uprobes_enable);
+
+	tracing_on = fopen(TRACING("tracing_on"), "w");
+
+	if (!tracing_on) {
+		fprintf(stderr, "Could not enable tracing - %m\n");
+		return;
+	}
+
+	fprintf(tracing_on, "1");
+	fclose(tracing_on);
+}
+
+static void fini_uprobe(void)
+{
+	FILE *uprobe_events;
+	FILE *events_uprobes_enable;
+	FILE *tracing_on;
+
+	tracing_on = fopen(TRACING("tracing_on"), "w");
+
+	if (!tracing_on) {
+		fprintf(stderr, "Could not disable tracing - %m\n");
+		return;
+	}
+
+	fprintf(tracing_on, "0");
+	fclose(tracing_on);
+
+	events_uprobes_enable = fopen(TRACING("events/uprobes/enable"), "w");
+
+	if (!events_uprobes_enable) {
+		fprintf(stderr, "Could not disable uprobe - %m\n");
+		return;
+	}
+
+	fprintf(events_uprobes_enable, "0");
+	fclose(events_uprobes_enable);
+
+	uprobe_events = fopen(TRACING("uprobe_events"), "w");
+
+	if (!uprobe_events) {
+		fprintf(stderr, "Could not open uprobe_events - %m.  Are you root?\n");
+		return;
+	}
+
+	fclose(uprobe_events);
+
+}
+
 static void usage(const char *prog)
 {
 	printf("Usage: %s LOOP THREAD [FILTER]\n", prog);
@@ -189,7 +295,7 @@ struct thread_result {
 	size_t loop;
 	const char *filter;
 	pthread_barrier_t *barrier;
-	struct result results[2];
+	struct result results[5];
 };
 
 static void *do_benchmark(void *th_result_raw)
@@ -214,14 +320,26 @@ static void *do_benchmark(void *th_result_raw)
 	pthread_barrier_wait(barrier);
 
 	pthread_barrier_wait(barrier);
-	if (!filter || !strcmp(filter, "generic")) {
+	if (!filter || !strcmp(filter, "uprobe")) {
 		results[1].time = run_benchmark(loop);
 	}
 	pthread_barrier_wait(barrier);
 
 	pthread_barrier_wait(barrier);
-	if (!filter || !strcmp(filter, "fentry")) {
+	if (!filter || !strcmp(filter, "uprobe-ret")) {
 		results[2].time = run_benchmark(loop);
+	}
+	pthread_barrier_wait(barrier);
+
+	pthread_barrier_wait(barrier);
+	if (!filter || !strcmp(filter, "generic")) {
+		results[3].time = run_benchmark(loop);
+	}
+	pthread_barrier_wait(barrier);
+
+	pthread_barrier_wait(barrier);
+	if (!filter || !strcmp(filter, "fentry")) {
+		results[4].time = run_benchmark(loop);
 	}
 	pthread_barrier_wait(barrier);
 
@@ -238,8 +356,11 @@ int main (int argc, char *argv[])
 	long N_thread;
 	pthread_barrier_t barrier;
 	struct thread_result *th_results;
-	struct result results[3] = {
+	char *this_executable;
+	struct result results[] = {
 		{ "base" },
+		{ "uprobe" },
+		{ "uprobe-ret" },
 		{ "generic" },
 		{ "fentry" }
 	};
@@ -262,6 +383,8 @@ int main (int argc, char *argv[])
 		break;
 	}
 
+	this_executable = canonicalize_file_name(argv[0]);
+
 	th_results = calloc(N_thread, sizeof(struct thread_result));
 
 	pthread_barrier_init(&barrier, NULL, N_thread + 1);
@@ -281,27 +404,41 @@ int main (int argc, char *argv[])
 	pthread_barrier_wait(&barrier);
 	pthread_barrier_wait(&barrier);
 
+	/* Generic uprobe */
+	init_uprobe('p', this_executable);
+	run_benchmark(loop);
+	pthread_barrier_wait(&barrier);
+	pthread_barrier_wait(&barrier);
+	fini_uprobe();
+
+	/* Ret uprobe */
+	init_uprobe('r', this_executable);
+	run_benchmark(loop);
+	pthread_barrier_wait(&barrier);
+	pthread_barrier_wait(&barrier);
+	fini_uprobe();
+
 	/* Start generic */
-	init(0);
+	init_libpatch(0);
 	pthread_barrier_wait(&barrier);
 	pthread_barrier_wait(&barrier);
-	fini();
+	fini_libpatch();
 
 	/* Start fentry */
-	init(PATCH_FENTRY);
+	init_libpatch(PATCH_FENTRY);
 	pthread_barrier_wait(&barrier);
 	pthread_barrier_wait(&barrier);
-	fini();
+	fini_libpatch();
 
 	end = gettime();
 
 	for (size_t i=0; i<N_thread; ++i) {
-		for (size_t j=0; j<3; ++j) {
+		for (size_t j=0; j<array_size(results); ++j) {
 			results[j].time += th_results[i].results[j].time;
 		}
 	}
 
-	for (size_t j=0; j<3; ++j) {
+	for (size_t j=0; j<array_size(results); ++j) {
 		results[j].time /= N_thread;
 	}
 
@@ -326,6 +463,8 @@ int main (int argc, char *argv[])
 		       100 * overhead / results[0].time);
 	}
 	printf("================================================================================\n");
+
+	free(this_executable);
 
 	return EXIT_SUCCESS;
 }

@@ -56,7 +56,10 @@ EXAMPLES=$(patsubst %.c,%,$(wildcard examples/*.c))
 NATIVES=$(patsubst %.c,%,$(wildcard tests/natives/*.c))
 
 # Scripts
-SCRIPTS=scripts/libinstrumenter.so scripts/libftrace.so scripts/benchmark
+SCRIPTS=scripts/libinstrumenter.so scripts/libftrace.so
+
+# Tools
+TOOLS=tools/benchmark
 
 # Optional
 ifdef ENABLE_TRACEPOINTS
@@ -79,7 +82,7 @@ else ifeq ($(CC), clang)
 CFLAGS += -Wno-unknown-warning-option -Wno-cast-align
 endif
 
-all: libpatch.so $(SCRIPTS) $(GOBJECTS) $(DOCUMENTATION)
+all: libpatch.so $(SCRIPTS) $(TOOLS) $(GOBJECTS) $(DOCUMENTATION)
 
 check: all tests/libtest.so $(EXAMPLES) $(NATIVES)
 	$(QUIET_TESTS) ./pre-inst-env ./scripts/run-tests $(SIMPLE_GTESTS)
@@ -93,7 +96,7 @@ check-fuzz: all tests/libtest.so $(EXAMPLES) $(NATIVES)
 print-%:
 	@echo $* = $($*)
 
-scripts/benchmark: scripts/benchmark.c libpatch.so
+tools/benchmark: tools/benchmark.c libpatch.so
 	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -o $@ $^ -pthread
 
 scripts/libinstrumenter.so: scripts/instrumenter.c libpatch.so

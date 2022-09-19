@@ -1,0 +1,170 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+(use-modules
+ (ice-9 match)
+ (ice-9 format)
+ (ice-9 popen)
+ (ice-9 regex)
+ (ice-9 textual-ports)
+ (srfi srfi-1)
+ (srfi srfi-9)
+ (srfi srfi-26))
+
+(define-record-type <benchmark>
+  (make-benchmark name loop thread result)
+  benchmark?
+  (name benchmark-name)
+  (loop benchmark-loop)
+  (thread benchmark-thread)
+  (result benchmark-result))
+
+(define benchmark-list
+  '("base"
+    "patch"
+    "patch-ret"
+    "uprobe"
+    "uprobe-ret"))
+
+(define benchmark-program
+  (canonicalize-path "./tools/benchmark"))
+
+(define current-uprobe (make-parameter #f))
+
+(define (reset-uprobe)
+  (system* "reset-ftrace" "-fq")
+  (and
+   (false-if-exception
+    (call-with-output-file "/sys/kernel/debug/tracing/tracing_on"
+      (lambda (port)
+        (display "0" port)
+        #t)))
+   (false-if-exception
+    (call-with-output-file "/sys/kernel/debug/tracing/events/uprobes/enable"
+      (lambda (port)
+        (display "0" port))))
+   (false-if-exception
+    (call-with-output-file "/sys/kernel/debug/tracing/uprobe_events"
+      (const #t)))))
+
+(define* (init-uprobe #:key ret?)
+  (match (pipe)
+    ((input . output)
+     (match (primitive-fork)
+       (0
+        (dynamic-wind
+          (const #t)
+          (lambda ()
+            (close-port input)
+            (dup2 (fileno output) 1)
+            (dup2 (fileno output) 2)
+            (execlp "uprobe" "uprobe"
+                    (format #f "~:[p~;r~]:~a:powmod"
+                            ret? benchmark-program)))
+          (lambda ()
+            (primitive-exit EXIT_FAILURE))))
+       (pid
+        (close-port output)
+        (current-uprobe
+         (list pid input)))))))
+
+(define (fini-uprobe)
+  (match (current-uprobe #f)
+    ((pid input)
+     (kill pid SIGKILL)
+     (match-let (((_ . status) (waitpid pid)))
+       (unless (and=> (status:term-sig status) (cut = <> SIGKILL))
+         (format (current-error-port) "uprobe error:\n")
+         (let lp ((line (get-line input)))
+           (unless (eof-object? line)
+             (put-string (current-error-port) line)
+             (newline (current-error-port))
+             (lp (get-line input))))))
+     (close-port input))
+    (_ #f)))
+
+(define (run-benchmark% name prog)
+  (reset-uprobe)
+  (match name
+    ((or "base" "patch" "patch-ret")
+     (prog name name))
+    ("uprobe"
+     (dynamic-wind
+       init-uprobe
+       (lambda () (prog name "base"))
+       fini-uprobe))
+    ("uprobe-ret"
+     (dynamic-wind
+       (lambda () (init-uprobe #:ret? #t))
+       (lambda () (prog name "base"))
+       fini-uprobe))))
+
+(define recutils->keywords
+  (let ((recutils-field-regex (make-regexp "^([a-zA-Z-]+): (.+)$" regexp/newline)))
+    (lambda (record)
+      (append-map (lambda (m)
+                    (list
+                     (symbol->keyword (string->symbol (match:substring m 1)))
+                     (match:substring m 2)))
+                  (list-matches recutils-field-regex record)))))
+
+(define (run-benchmark name loop thread prog)
+  (make-benchmark name loop thread
+                  (run-benchmark% name prog)))
+
+(define (show-result base-time result name)
+  (let ((overhead (- result base-time)))
+    (format (current-output-port) "\
+\nname: ~a
+time: ~,2f
+overhead: ~,2@f
+overhead%: ~,2@f
+" name result overhead (* 100 (/ overhead base-time)))))
+
+(define* (show-results loop thread
+                       #:key base patch patch-ret uprobe uprobe-ret)
+  (format (current-output-port) "\
+loop: ~a
+thread: ~a
+" loop thread)
+
+  (let ((base-time (string->number base)))
+    (for-each (lambda (result name)
+                (when result
+                  (show-result base-time (string->number result) name)))
+              (list base patch patch-ret uprobe uprobe-ret)
+              benchmark-list)))
+
+(define (run-benchmarks loop thread benchmarks)
+  (add-hook! exit-hook reset-uprobe)
+  (apply show-results loop thread
+         (recutils->keywords
+          (call-with-output-string
+            (lambda (port)
+              (let ((prog
+                     (lambda (name type)
+                       (let* ((pipe (open-pipe* OPEN_READ
+                                                benchmark-program loop thread type))
+                              (result (get-line pipe)))
+                         (close-pipe pipe)
+                         (format port "~a: ~a\n" name result)))))
+                (map (cut run-benchmark <> loop thread prog) benchmarks)))))))
+
+(define (cry-for-help)
+  (format (current-error-port)
+          "Usage: ~a LOOP THREAD [BENCHMARKS]\n"
+          (car (program-arguments)))
+  (exit EXIT_FAILURE))
+
+(define (main args)
+  (match (cdr args)
+    (("help") (cry-for-help))
+    ((loop thread)
+     (run-benchmarks loop thread benchmark-list))
+    ((loop thread . benchmarks)
+     (run-benchmarks
+      loop thread
+      (lset-intersection string=? benchmark-list benchmarks)))
+    (_ (cry-for-help))))

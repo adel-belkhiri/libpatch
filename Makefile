@@ -61,6 +61,10 @@ SCRIPTS=scripts/libinstrumenter.so scripts/libftrace.so
 # Tools
 TOOLS=tools/benchmark
 
+ifdef ENABLE_DYNINST_BENCHMARK
+TOOLS+=tools/dyninst tools/benchmark-nopatch
+endif
+
 # Optional
 ifdef ENABLE_TRACEPOINTS
 DEPS += lttng-ust
@@ -97,7 +101,15 @@ print-%:
 	@echo $* = $($*)
 
 tools/benchmark: tools/benchmark.c libpatch.so
-	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -o $@ $^ -pthread
+	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -o $@ $^ -pthread -lpatch
+
+# Because Dyninst segault otherwise...
+tools/benchmark-nopatch: tools/benchmark.c
+	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -DWITHOUT_PATCH -L . -Wl,-rpath=$(shell $(pwd)) -o $@ $^ -pthread
+
+# Dyninst has no pkg-config file ...
+tools/dyninst: tools/dyninst.cpp
+	$(QUIET_LINK) $(CXX) -O0 -ggdb3 -I include -I $(GUIX_ENVIRONMENT)/include -L $(GUIX_ENVIRONMENT)/lib -o $@ $^ -pthread -ldyninstAPI
 
 scripts/libinstrumenter.so: scripts/instrumenter.c libpatch.so
 	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^

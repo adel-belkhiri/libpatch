@@ -37,6 +37,8 @@
 		}				\
 	})
 
+extern int main (int argc, char *argv[]);
+
 static inline _Bool streq(const char *A, const char *B)
 {
 	return 0 == strcmp(A, B);
@@ -102,26 +104,25 @@ static double run_benchmark(size_t loop)
 	uint64_t avg;
 	uint64_t acc;
 
-	acc = 0;
+	acc  = 0;
 
+	start = gettime();
 	for (size_t i=0; i<loop; ++i) {
 
-		uint64_t b, e, m, r;
+		uint64_t b, r;
 
 		b = i % 128;
-		e = b + 1;
-		m = b + 2;
 
-		start = gettime();
-		r = powmod(b, e, m);
+		r = powmod(b, b + 1, b + 2);
 		end = gettime();
 		acc += end - start;
+		start = end;
 	}
 
 	return acc / (double)loop;
 }
 
-static bool libpatch_initialized = false;
+#ifndef WITHOUT_PATCH
 
 static void init_libpatch(uint64_t flags)
 {
@@ -133,8 +134,6 @@ static void init_libpatch(uint64_t flags)
 
 	patch_result *results;
 	size_t results_cnt;
-	bool expected;
-	bool do_init;
 
 	if (PATCH_FENTRY & flags) {
 		op.probe = mcount;
@@ -142,114 +141,135 @@ static void init_libpatch(uint64_t flags)
 		op.probe = empty_probe;
 	}
 
-	expected = false;
+	ensure_patch(patch_init, NULL, 0);
+	ensure_patch(patch_queue, flags, &op);
+	ensure_patch(patch_commit, &results, &results_cnt);
+	ensure_patch(patch_drop_results, results, results_cnt);
 
-	do_init = __atomic_compare_exchange_n(&libpatch_initialized,
-					      &expected,
-					      true,
-					      false,
-					      __ATOMIC_SEQ_CST,
-					      __ATOMIC_SEQ_CST);
+}
 
-	if (do_init) {
-		ensure_patch(patch_init, NULL, 0);
-		ensure_patch(patch_queue, flags, &op);
+static pthread_t spammer;
+
+static void finish_spammer(void *nil)
+{
+	(void)nil;
+	ensure_patch(patch_fini);
+}
+
+static void *spam_libpatch(void *barrier)
+{
+	patch_op op = {
+		.type            = PATCH_OP_INSTALL,
+		.probe           = empty_probe,
+		.addr.patch_addr = (uintptr_t)&main,
+	};
+
+	patch_result *results;
+	size_t results_cnt;
+
+	ensure_patch(patch_init, NULL, 0);
+	pthread_cleanup_push(finish_spammer, NULL);
+
+	pthread_barrier_wait(barrier);
+
+	for (;;) {
+		ensure_patch(patch_queue, 0, &op);
 		ensure_patch(patch_commit, &results, &results_cnt);
 		ensure_patch(patch_drop_results, results, results_cnt);
+		usleep(10000);
+		ensure_patch(patch_uninstall_all);
+		ensure_patch(patch_gc);
 	}
-}
 
-static void fini_libpatch(void)
-{
-	bool do_fini;
-	bool expected;
-
-	expected = true;
-
-	do_fini = __atomic_compare_exchange_n(&libpatch_initialized,
-					      &expected,
-					      false,
-					      false,
-					      __ATOMIC_SEQ_CST,
-					      __ATOMIC_SEQ_CST);
-
-	if (do_fini) {
-		ensure_patch(patch_fini);
-	}
-}
-
-static void usage(const char *prog)
-{
-	printf("Usage: %s LOOP THREAD TYPE\n", prog);
-	exit(EXIT_FAILURE);
-}
-
-struct thread_result {
-	pthread_t          th;
-	size_t             loop;
-	pthread_barrier_t *barrier;
-	double             time;
-};
-
-static void *do_benchmark(void *th_result_raw)
-{
-	struct thread_result *th_result;
-
-	th_result = th_result_raw;
-
-	pthread_barrier_wait(th_result->barrier);
-	th_result->time = run_benchmark(th_result->loop);
-	pthread_barrier_wait(th_result->barrier);
+	pthread_cleanup_pop(1);
 
 	return NULL;
 }
 
+static void spawn_spammer(void)
+{
+	pthread_barrier_t barrier;
+
+	pthread_barrier_init(&barrier, NULL, 2);
+	pthread_create(&spammer, NULL, spam_libpatch, &barrier);
+	pthread_barrier_wait(&barrier);
+}
+
+static void kill_spammer(void)
+{
+	pthread_cancel(spammer);
+	pthread_join(spammer, NULL);
+}
+
+#endif
+
+static void usage(const char *prog)
+{
+	printf("Usage: %s TYPE LOOP THREAD\n", prog);
+	exit(EXIT_FAILURE);
+}
+
+static size_t loop;
+
+static void *do_benchmark(void *barrier)
+{
+	double *result;
+
+	result = malloc(sizeof(double));
+
+	pthread_barrier_wait(barrier);
+	*result = run_benchmark(loop);
+
+	return result;
+}
+
 int main (int argc, char *argv[])
 {
-	size_t loop;
 	long N_thread;
 	pthread_barrier_t barrier;
-	struct thread_result *th_results;
+	pthread_t *threads;
 	double avg;
 	char *type;
+#ifndef WITHOUT_PATCH
+	bool has_spammer;
+#endif
 
 	switch (argc) {
 	default:
 		usage(argv[0]);
 		break;
 	case 4:
-		loop     = atoll(argv[1]);
-		N_thread = atol(argv[2]);
-		type     = argv[3];
+		type     = argv[1];
+		loop     = atoll(argv[2]);
+		N_thread = atol(argv[3]);
 		break;
 	}
 
-	th_results = calloc(N_thread, sizeof(struct thread_result));
+	threads = calloc(sizeof(pthread_t), N_thread);
 
 	pthread_barrier_init(&barrier, NULL, N_thread + 1);
 
 	for (size_t i=0; i<N_thread; ++i) {
-		th_results[i].loop    = loop;
-		th_results[i].barrier = &barrier;
-		pthread_create(&th_results[i].th, NULL,
+		pthread_create(&threads[i], NULL,
 			       do_benchmark,
-			       &th_results[i]);
+			       &barrier);
 	}
 
 	/* Start base */
 	if (streq("base", type)) {
 		pthread_barrier_wait(&barrier);
-		pthread_barrier_wait(&barrier);
+#ifndef WITHOUT_PATCH
 	} else if (streq("patch", type)) {
 		init_libpatch(0);
 		pthread_barrier_wait(&barrier);
-		pthread_barrier_wait(&barrier);
-		fini_libpatch();
 	} else if (streq("patch-ret", type)) {
 		init_libpatch(PATCH_FENTRY);
 		pthread_barrier_wait(&barrier);
+	} else if (streq("patch-toggle", type)) {
+		spawn_spammer();
+		has_spammer = true;
 		pthread_barrier_wait(&barrier);
-		fini_libpatch();
+#endif
 	} else {
 		fprintf(stderr, "Unknown type %s\n", type);
 		return EXIT_FAILURE;
@@ -257,8 +277,15 @@ int main (int argc, char *argv[])
 
 	avg = 0.0f;
 	for (size_t i=0; i<N_thread; ++i) {
-		avg += th_results[i].time;
+		void *result;
+		pthread_join(threads[i], &result);
+		avg += *(double*)result;
 	}
+#ifndef WITHOUT_PATCH
+	if (has_spammer) {
+		kill_spammer();
+	}
+#endif
 	printf("%g\n", avg / N_thread);
 
 	return EXIT_SUCCESS;

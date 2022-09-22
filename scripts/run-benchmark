@@ -9,6 +9,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (ice-9 popen)
  (ice-9 regex)
  (ice-9 textual-ports)
+ (ice-9 threads)
  (srfi srfi-1)
  (srfi srfi-9)
  (srfi srfi-26))
@@ -26,80 +27,71 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
     "patch"
     "patch-ret"
     "uprobe"
-    "uprobe-ret"))
+    "uprobe-ret"
+    "dyninst"
+    "dyninst-ret"))
 
 (define benchmark-program
   (canonicalize-path "./tools/benchmark"))
 
+(define benchmark-nopatch-program
+  (canonicalize-path "./tools/benchmark-nopatch"))
+
+(define dyninst-program
+  (canonicalize-path "./tools/dyninst"))
+
 (define current-uprobe (make-parameter #f))
 
-(define (reset-uprobe)
+(define (reset-tracing)
   (system* "reset-ftrace" "-fq")
-  (and
-   (false-if-exception
-    (call-with-output-file "/sys/kernel/debug/tracing/tracing_on"
-      (lambda (port)
-        (display "0" port)
-        #t)))
-   (false-if-exception
-    (call-with-output-file "/sys/kernel/debug/tracing/events/uprobes/enable"
-      (lambda (port)
-        (display "0" port))))
-   (false-if-exception
-    (call-with-output-file "/sys/kernel/debug/tracing/uprobe_events"
-      (const #t)))))
+  (false-if-exception
+   (call-with-output-file "/sys/kernel/debug/tracing/tracing_on"
+     (cut display "0\n" <>)))
+  (fini-uprobe))
 
-(define* (init-uprobe #:key ret?)
-  (match (pipe)
-    ((input . output)
-     (match (primitive-fork)
-       (0
-        (dynamic-wind
-          (const #t)
-          (lambda ()
-            (close-port input)
-            (dup2 (fileno output) 1)
-            (dup2 (fileno output) 2)
-            (execlp "uprobe" "uprobe"
-                    (format #f "~:[p~;r~]:~a:powmod"
-                            ret? benchmark-program)))
-          (lambda ()
-            (primitive-exit EXIT_FAILURE))))
-       (pid
-        (close-port output)
-        (current-uprobe
-         (list pid input)))))))
+;; Copied from perf-tools uprobe
+(define* (init-uprobe path sym #:key ret?)
+  (let ((addr (get-line (pipeline `(("objdump" "-tT" ,path)
+                                    ("awk" "-v" ,(string-append "sym=" sym)
+                                     "$NF == sym && $4 == \".text\"  { print $1; exit }")))))
+        (base (substring
+               (get-line (pipeline `(("objdump" "-x" ,path)
+                                     ("awk" "$1 == \"LOAD\" && $3 ~ /^[0x]*$/ { print $5 }"))))
+               2)))
+    (let ((real-addr (- (string->number addr 16) (string->number base 16))))
+      (call-with-output-file "/sys/kernel/debug/tracing/uprobe_events"
+        (cut format <> "~:[p~;r~] ~a:0x~x\n"
+             ret? path real-addr))
+      (call-with-output-file "/sys/kernel/debug/tracing/events/uprobes/enable"
+        (cut display "1\n" <>))
+      (call-with-output-file "/sys/kernel/debug/tracing/tracing_on"
+        (cut display "1\n" <>)))))
 
 (define (fini-uprobe)
-  (match (current-uprobe #f)
-    ((pid input)
-     (kill pid SIGKILL)
-     (match-let (((_ . status) (waitpid pid)))
-       (unless (and=> (status:term-sig status) (cut = <> SIGKILL))
-         (format (current-error-port) "uprobe error:\n")
-         (let lp ((line (get-line input)))
-           (unless (eof-object? line)
-             (put-string (current-error-port) line)
-             (newline (current-error-port))
-             (lp (get-line input))))))
-     (close-port input))
-    (_ #f)))
+  (false-if-exception
+   (call-with-output-file "/sys/kernel/debug/tracing/events/uprobes/enable"
+     (cut display "0\n" <>)))
+  (false-if-exception
+   (call-with-output-file "/sys/kernel/debug/tracing/uprobe_events"
+     (cut display "\n" <>))))
 
 (define (run-benchmark% name prog)
-  (reset-uprobe)
+  (reset-tracing)
   (match name
     ((or "base" "patch" "patch-ret")
-     (prog name name))
+     (prog name benchmark-program name))
     ("uprobe"
      (dynamic-wind
-       init-uprobe
-       (lambda () (prog name "base"))
+       (lambda () (init-uprobe benchmark-program "powmod"))
+       (lambda () (prog name benchmark-program "base"))
        fini-uprobe))
     ("uprobe-ret"
      (dynamic-wind
-       (lambda () (init-uprobe #:ret? #t))
-       (lambda () (prog name "base"))
-       fini-uprobe))))
+       (lambda () (init-uprobe benchmark-program "powmod" #:ret? #t))
+       (lambda () (prog name benchmark-program "base"))
+       fini-uprobe))
+    ((or "dyninst" "dyninst-ret")
+     (prog name dyninst-program name benchmark-nopatch-program "base"))))
 
 (define recutils->keywords
   (let ((recutils-field-regex (make-regexp "^([a-zA-Z-]+): (.+)$" regexp/newline)))
@@ -124,29 +116,32 @@ overhead%: ~,2@f
 " name result overhead (* 100 (/ overhead base-time)))))
 
 (define* (show-results loop thread
-                       #:key base patch patch-ret uprobe uprobe-ret)
+                       #:key
+                       base
+                       patch patch-ret
+                       uprobe uprobe-ret
+                       dyninst dyninst-ret)
   (format (current-output-port) "\
 loop: ~a
 thread: ~a
+time-format: nanosecond
 " loop thread)
 
   (let ((base-time (string->number base)))
     (for-each (lambda (result name)
                 (when result
                   (show-result base-time (string->number result) name)))
-              (list base patch patch-ret uprobe uprobe-ret)
+              (list base patch patch-ret uprobe uprobe-ret dyninst dyninst-ret)
               benchmark-list)))
 
 (define (run-benchmarks loop thread benchmarks)
-  (add-hook! exit-hook reset-uprobe)
   (apply show-results loop thread
          (recutils->keywords
           (call-with-output-string
             (lambda (port)
               (let ((prog
-                     (lambda (name type)
-                       (let* ((pipe (open-pipe* OPEN_READ
-                                                benchmark-program loop thread type))
+                     (lambda (name path . args)
+                       (let* ((pipe (apply open-pipe* OPEN_READ path (append args (list loop thread))))
                               (result (get-line pipe)))
                          (close-pipe pipe)
                          (format port "~a: ~a\n" name result)))))
@@ -159,12 +154,23 @@ thread: ~a
   (exit EXIT_FAILURE))
 
 (define (main args)
-  (match (cdr args)
-    (("help") (cry-for-help))
-    ((loop thread)
-     (run-benchmarks loop thread benchmark-list))
-    ((loop thread . benchmarks)
-     (run-benchmarks
-      loop thread
-      (lset-intersection string=? benchmark-list benchmarks)))
-    (_ (cry-for-help))))
+  (dynamic-wind
+    (const #f)
+    (lambda ()
+      (match (cdr args)
+        (("help") (cry-for-help))
+        ((loop)
+         (let lp ((thread 1)
+                  (n (current-processor-count)))
+           (unless (> thread n)
+             (run-benchmarks loop (number->string thread) benchmark-list)
+             (newline)
+             (lp (* 2 thread) n))))
+        ((loop thread)
+         (run-benchmarks loop thread benchmark-list))
+        ((loop thread . benchmarks)
+         (run-benchmarks
+          loop thread
+          (lset-intersection string=? benchmark-list (cons "base" benchmarks))))
+        (_ (cry-for-help))))
+    reset-tracing))

@@ -5,6 +5,7 @@
  */
 
 #define _GNU_SOURCE
+#include ".config.h"
 #include ".libpatch/keywords.h"
 #include ".libpatch/attributes.h"
 #include ".libpatch/types.h"

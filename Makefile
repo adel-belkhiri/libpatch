@@ -14,7 +14,7 @@ QUIET_TEXI    = @echo    '     TEXI     ' $@;
 
 GCC_WARNINGS=-Warray-bounds=2 -Wno-override-init -Wattribute-alias -Wcast-align -Wchar-subscripts -Wdouble-promotion -Wduplicated-branches -Wduplicated-cond -Wunreachable-code -Wendif-labels -Wextra -Wfloat-equal -Winit-self -Winline -Wcast-align -Wmissing-include-dirs -Wno-unused-parameter -Wnonnull -Wnonnull-compare -Wnull-dereference -Wshadow -Wsign-compare -Wstrict-overflow=5 -Wstringop-overflow=4 -Wno-stringop-truncation -Wuninitialized -Wwrite-strings
 
--include .config.mk
+include .config.mk
 
 prefix?=$(DESTDIR)/usr/local
 libdir?=$(prefix)/lib
@@ -27,18 +27,17 @@ guilescmdir?=$(datarootdir)/guile/site/3.0/libpatch
 
 -include .local.mk
 
-ARCH?=$(shell uname --machine)
 CC?=gcc
 CFLAGS?=-Werror -O2 -g
 DEFS?=
 
-SOURCES=$(wildcard core/*.c mem/*.c sys/*.c utils/*.c arch/$(ARCH)/*.c)
-ASM_SOURCES=$(wildcard arch/$(ARCH)/*.S)
+SOURCES=$(wildcard core/*.c mem/*.c sys/*.c utils/*.c arch/$(arch)/*.c)
+ASM_SOURCES=$(wildcard arch/$(arch)/*.S)
 OBJECTS=$(SOURCES:%.c=%.o) $(ASM_SOURCES:%.S=%.o)
 DEPS=capstone libdw libunwind-ptrace liburcu-bp
 
 # Test library
-TSOURCES=$(wildcard tests/libtest/*.S tests/libtest/$(ARCH)/*.S)
+TSOURCES=$(wildcard tests/libtest/*.S tests/libtest/$(arch)/*.S)
 TOBJECTS=$(TSOURCES:%.S=%.o)
 
 # Scheme bindings
@@ -68,11 +67,14 @@ endif
 # Optional
 ifdef ENABLE_TRACEPOINTS
 DEPS += lttng-ust
-DEFS += -DENABLE_TRACEPOINTS
+endif
+
+ifdef ENABLE_COVERAGE
+CFLAGS+=-fprofile-arch -ftest-coverage
 endif
 
 # Flags
-CPPFLAGS= $(DEFS) -I. -Iinclude -iprefix include/libpatch -Iarch/$(ARCH) -include include/.libpatch/def.h
+CPPFLAGS= $(DEFS) -I. -Iinclude -iprefix include/libpatch -Iarch/$(arch) -include include/.libpatch/def.h
 CFLAGS+=-Wall -Wextra $(GCC_WARNINGS) -fvisibility=hidden
 
 CPPFLAGS+=$(shell pkg-config --cflags-only-I $(DEPS))
@@ -132,7 +134,7 @@ tests/libtest.so: $(TOBJECTS)
 	$(QUIET_ASM) $(CC) -c -o $@ $<
 
 tests/%.o: tests/%.S
-	$(QUIET_ASM) $(CC) -I arch/$(ARCH) -c -o $@ $<
+	$(QUIET_ASM) $(CC) -I arch/$(arch) -c -o $@ $<
 
 %.go: %.scm libpatch.so
 	$(QUIET_GUILD) ./pre-inst-env ./scripts/compile-scheme $< $@ | awk '$$0 !~ /wrote.+/'

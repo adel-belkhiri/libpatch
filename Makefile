@@ -82,7 +82,7 @@ LIBS=-pthread $(shell pkg-config --libs-only-l $(DEPS))
 ifeq ($(CC), gcc)
 CFLAGS += -Warray-bounds=2 -Wno-override-init -Wattribute-alias -Wcast-align -Wchar-subscripts -Wdouble-promotion -Wduplicated-branches -Wduplicated-cond -Wunreachable-code -Wendif-labels -Wextra -Wfloat-equal -Winit-self -Winline -Wcast-align -Wmissing-include-dirs -Wno-unused-parameter -Wnonnull -Wnonnull-compare -Wnull-dereference -Wshadow -Wsign-compare -Wstrict-overflow=5 -Wstringop-overflow=4 -Wno-stringop-truncation -Wuninitialized -Wwrite-strings
 else ifeq ($(CC), clang)
-CFLAGS += -Wno-unknown-warning-option -Wno-cast-align
+CFLAGS += -Wno-unknown-warning-option -Wno-cast-align -Wno-unused-parameter -Wno-unused-function
 endif
 
 all: libpatch.so $(SCRIPTS) $(TOOLS) $(GOBJECTS) $(DOCUMENTATION)

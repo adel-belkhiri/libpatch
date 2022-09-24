@@ -9,6 +9,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (ice-9 format)
  (ice-9 match)
  (ice-9 popen)
+ (ice-9 regex)
  (ice-9 textual-ports)
  (oop goops)
  (srfi srfi-1)
@@ -16,6 +17,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (srfi srfi-9 gnu)
  (srfi srfi-26))
 
+
+;;; goops
 (define current-source (make-parameter '()))
 
 (define (format-source source)
@@ -37,6 +40,9 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
       (acons
        (car plist) (cadr plist)
        (plist->alist (cddr plist)))))
+
+(define-public (procedure-name-or proc)
+  (or (procedure-name proc) proc))
 
 (define-class <configure-class> (<class>))
 
@@ -173,6 +179,24 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 (define-configure-class <c-file> (<file>))
 (define-configure-class <mk-file> (<file>))
 
+(define-configure-class <template-file> ()
+  (input
+   #:getter template-file-input
+   #:init-value #f
+   #:init-keyword #:input
+   #:type string?)
+  (output
+   #:getter template-file-output%
+   #:init-value #f
+   #:init-keyword #:output))
+
+(define-method (template-file-output (tpl <template-file>))
+  (or (template-file-output% tpl)
+      (let ((input (template-file-input tpl)))
+        (substring input
+                   0 (- (string-length input)
+                        (string-suffix-length ".in" input))))))
+
 (define-method (option-switch (of <option>))
   (let ((value (option-switch% of)))
     (if value
@@ -211,7 +235,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
       (format (file-port file) "/* #undef ~a */\n"
               (option-name option))))
 
-(define-method (export-option (option <mk-option>) (file <mk-file>))
+(define-method (export-option (option <option>) (file <mk-file>))
   (unless (string-null? (option-synopsis option))
     (format (file-port file) "\n# ~a" (option-synopsis option)))
   (newline (file-port file))
@@ -225,6 +249,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
       (format (file-port file) "~a=\n"
               (option-name option))))
 
+
+;;; utils
 (define (guess-srcdir)
   (let ((good-guess (lambda (guess)
                       (and
@@ -252,7 +278,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                   (string-split (or (getenv "LIBRARY_PATH") fhs-libs) #\:))
         #f))))
 
-;;; From guix/colors.scm
+
+;;; colors: guix/colors.scm
 (define-record-type <color>
   (make-color symbols ansi)
   color?
@@ -342,31 +369,9 @@ that subsequent output will not have any colors in effect."
 (define %required-color
   (color BOLD RED))
 
-(define* (check-dependency name lib #:optional required?)
-  (let ((has? (and (find-library-or-false lib) #t)))
-    (format (current-output-port)
-            "checking for dependency ~20,,,'.a~a\n"
-            name
-            (cond
-             (has? (colorize-string "OK" %found-color))
-             (required? (colorize-string "NO" %required-color))
-             (else (colorize-string "NO" %missing-color))))
-    has?))
-
-(define (make-config-status)
-  (call-with-output-file "config.status"
-    (cut format <> "\
-#!/bin/sh
-~{~a ~}
-" (program-arguments)))
-  (chmod "config.status" #o755))
-
-(define (export-options options file)
-  (for-each (lambda (option)
-              (false-if-exception (export-option option file))) options))
-
+
+;;; options parsing
 (define (find-option name options)
-
   (find (lambda (option)
           (string=? name (option-switch option)))
         options))
@@ -388,12 +393,18 @@ that subsequent output will not have any colors in effect."
     ((left right)
      (cond
       ((string-prefix? "--enable-" left)
-       (and=> (find-option (substring left 9) options)
-              (cut option-value <> right))
+       (let ((opt (find-option (substring left 9) options)))
+         (if opt
+             (option-value opt right)
+             (format (current-error-port)
+                     "ignoring unknown argument `~a'\n" arg)))
        options)
       ((string-prefix? "--" left)
-       (and=> (find-option (substring left 2) options)
-              (cut option-value <> right))
+       (let ((opt (find-option (substring left 2) options)))
+         (if opt
+             (option-value opt right)
+             (format (current-error-port)
+                     "ignoring unknown argument `~a'\n" arg)))
        options)
       (else
        (cons
@@ -407,14 +418,20 @@ that subsequent output will not have any colors in effect."
              (cond
               ((string-prefix? "--enable-" feature) (cons 9 #t))
               ((string-prefix? "--disable-" feature) (cons 10 #f))
-              (else (throw 'bad-arguments))))
+              (else
+               (raise-exception
+                (make-exception
+                 (make-exception-with-irritants arg)
+                 (make-exception-with-message "Invalid argument"))))))
             (prefix (car prefix+value))
             (value (cdr prefix+value)))
-       (and=>
-        (find-option
-         (substring feature prefix)
-         options)
-        (cut option-value <> value))
+       (let ((opt (find-option
+                   (substring feature prefix)
+                   options)))
+         (if opt
+             (option-value opt value)
+             (format (current-error-port)
+                     "ignoring unknown argument `~a'\n" arg)))
        options))))
 
 (define (parse-arguments! args options)
@@ -424,6 +441,34 @@ that subsequent output will not have any colors in effect."
        (cdr args)
        (parse-argument! (car args) options))))
 
+
+;;; export
+(define (export-options options file)
+  (for-each (lambda (option)
+              (false-if-exception (export-option option file))) options))
+
+(define (make-config-status)
+  (format (current-output-port)
+          "creating config.status\n")
+  (call-with-output-file "config.status"
+    (cut format <> "\
+#!/bin/sh
+~{~a ~}
+" (program-arguments)))
+  (chmod "config.status" #o755))
+
+(define* (check-dependency name lib #:optional required?)
+  (let ((has? (and (find-library-or-false lib) #t)))
+    (format (current-output-port)
+            "checking for dependency ~20,,,'.a~a\n"
+            name
+            (cond
+             (has? (colorize-string "OK" %found-color))
+             (required? (colorize-string "NO" %required-color))
+             (else (colorize-string "NO" %missing-color))))
+    has?))
+
+
 (define (make-configuration-file file-type path options)
   (format (current-output-port)
           "creating configuration file ~a\n" path)
@@ -431,10 +476,53 @@ that subsequent output will not have any colors in effect."
     (lambda (port)
       (export-options options (make file-type #:port port)))))
 
-(define (main args)
+(define (options->hash-table options)
+  (letrec ((table (make-hash-table))
+           (option->hash-table
+            (lambda (option)
+              (hash-set! table
+                         (option-name option)
+                         (option-value option)))))
+    (for-each option->hash-table options)
+    table))
+
+(define template-regex (make-regexp "@([a-zA-Z_-]+)@"))
+
+(define (make-template-file tpl variables)
+  (format (current-output-port)
+          "creating template file ~a -> ~a\n"
+          (template-file-input tpl)
+          (template-file-output tpl))
+  (call-with-output-file (template-file-output tpl)
+    (lambda (output)
+      (call-with-input-file (template-file-input tpl)
+        (lambda (input)
+          (let lp ((line (get-line input)))
+            (unless (eof-object? line)
+              (regexp-substitute/global
+               output
+               template-regex
+               line
+               'pre
+               (lambda (m)
+                 (let ((var (match:substring m 1)))
+                   (or (hash-ref variables var)
+                       (raise-exception
+                        (make-exception
+                         (make-exception-with-irritants (list (port-filename input) var))
+                         (make-exception-with-message
+                          "Unknown template variable"))))))
+               'post)
+              (newline output)
+              (lp (get-line input)))))))))
+
+
+;;; main
+(define (main% args)
 
   (define hard-dependencies
     '(("capstone"  . "libcapstone.so")
+      ("libdwarf"  . "libdw.so")
       ("libunwind" . "libunwind-ptrace.so")
       ("liburcu"   . "liburcu-bp.so")))
 
@@ -449,10 +537,41 @@ that subsequent output will not have any colors in effect."
      (cdr args)
      (append mk-options c-options)))
 
+  (define libpatch-variables
+    '(("LIBPATCH_VERSION" . "1.0.0")))
+
+  (let ((variables (options->hash-table (filter mk-option? options))))
+    (for-each (lambda (name+value)
+                (hash-set! variables
+                           (car name+value)
+                           (cdr name+value)))
+              libpatch-variables)
+    (for-each (cut make-template-file <> variables) template-files))
+
   (make-configuration-file <mk-file> ".config.mk" options)
   (make-configuration-file <c-file> ".config.h" options)
+
   (make-config-status))
 
+(define (main args)
+  (with-exception-handler
+      (lambda (exn)
+        (print-exception (current-error-port)
+                         #f
+                         (exception-kind exn)
+                         (exception-args exn))
+        (primitive-exit EXIT_FAILURE))
+    (lambda ()
+      (main% args))))
+
+
+;;; Template files
+(define template-files
+  (list
+   (template-file
+    (input "etc/libpatch.pc.in"))))
+
+
 ;;; C configuration.
 (define has-dyninst?
   (check-dependency
@@ -485,6 +604,7 @@ that subsequent output will not have any colors in effect."
     (value (delay has-dyninst?))
     (synopsis "Compile some benchmark tools for comparing against Dyninst"))))
 
+
 ;;; Make configuration.
 (define mk-options
   (let* ((prefix
@@ -577,6 +697,7 @@ that subsequent output will not have any colors in effect."
       (value (delay (guess-srcdir)))
       (synopsis "Set source directory (not supported)"))
      (mk-option
+      (switch "target")
       (name "arch")
       (value (delay (guess-arch)))
       (synopsis "Build for given architecture")))))

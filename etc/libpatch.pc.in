@@ -1,0 +1,6 @@
+Name: libpatch
+Description: Lightweight dynamic binary probe inserter
+URL: https://git.sr.ht/~old/libpatch
+Version: @LIBPATCH_VERSION@
+Cflags: -I@includedir@
+Libs: -L@libdir@ -lpatch

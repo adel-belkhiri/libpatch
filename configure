@@ -278,6 +278,17 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                   (string-split (or (getenv "LIBRARY_PATH") fhs-libs) #\:))
         #f))))
 
+(define find-binary-or-false
+  (let ((paths (string-split  (getenv "PATH") #\:)))
+    (lambda (name)
+      (let/ec return
+        (for-each (lambda (path)
+                    (let ((try (string-append path "/" name)))
+                      (when (file-exists? try)
+                        (return try))))
+                  paths)
+        #f))))
+
 
 ;;; colors: guix/colors.scm
 (define-record-type <color>
@@ -469,12 +480,10 @@ that subsequent output will not have any colors in effect."
     has?))
 
 
-(define (make-configuration-file file-type path options)
+(define (make-configuration-file file-type port options)
   (format (current-output-port)
-          "creating configuration file ~a\n" path)
-  (call-with-output-file path
-    (lambda (port)
-      (export-options options (make file-type #:port port)))))
+          "creating configuration file ~a\n" (port-filename port))
+  (export-options options (make file-type #:port port)))
 
 (define (options->hash-table options)
   (letrec ((table (make-hash-table))
@@ -516,6 +525,27 @@ that subsequent output will not have any colors in effect."
               (newline output)
               (lp (get-line input)))))))))
 
+(define (auto-detect-toolchain)
+
+  (define (auto-detect-toolchain% name)
+    (let ((found? (find-binary-or-false name)))
+      (format (current-output-port)
+              "looking for C toolchain ~20,,,'.a~a\n"
+              name
+              (if found?
+                  (colorize-string "OK" %found-color)
+                  (colorize-string "NO" %missing-color)))
+      (and found? name)))
+
+  (or (auto-detect-toolchain% "gcc")
+      (auto-detect-toolchain% "clang")
+      (auto-detect-toolchain% "cc")
+      (raise-exception
+       (make-exception
+        (make-external-error)
+        (make-exception-with-message
+         "Could not detect a valid C toolchain")))))
+
 
 ;;; main
 (define (main% args)
@@ -529,8 +559,15 @@ that subsequent output will not have any colors in effect."
   (for-each
    (lambda (dep+lib)
      (unless (check-dependency (car dep+lib) (cdr dep+lib) #t)
-       (exit EXIT_FAILURE)))
+       (raise-exception
+        (make-exception
+         (make-exception-with-irritants dep+lib)
+         (make-external-error)
+         (make-exception-with-message
+          "Missing hard dependency")))))
    hard-dependencies)
+
+  (define toolchain (auto-detect-toolchain))
 
   (define options
     (parse-arguments!
@@ -548,8 +585,17 @@ that subsequent output will not have any colors in effect."
               libpatch-variables)
     (for-each (cut make-template-file <> variables) template-files))
 
-  (make-configuration-file <mk-file> ".config.mk" options)
-  (make-configuration-file <c-file> ".config.h" options)
+  (call-with-output-file ".config.mk"
+    (lambda (port)
+      (format port "\
+# Auto-detected
+CC=~a
+" toolchain)
+      (make-configuration-file <mk-file> port options)))
+
+  (call-with-output-file ".config.h"
+    (lambda (port)
+      (make-configuration-file <c-file> port options)))
 
   (make-config-status))
 

@@ -27,7 +27,6 @@ guilescmdir?=$(datarootdir)/guile/site/3.0/libpatch
 
 -include .local.mk
 
-CC?=gcc
 CFLAGS?=-Werror -O2 -g
 DEFS?=
 
@@ -82,9 +81,7 @@ CFLAGS+=$(shell pkg-config --cflags-only-other $(DEPS))
 LDFLAGS+=$(shell pkg-config --libs-only-L $(DEPS))
 LIBS=-pthread $(shell pkg-config --libs-only-l $(DEPS))
 
-ifeq ($(CC), cc)
-CC=gcc
-else ifeq ($(CC), clang)
+ifeq ($(CC), clang)
 CFLAGS += -Wno-unknown-warning-option -Wno-cast-align
 endif
 

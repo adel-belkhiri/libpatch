@@ -268,18 +268,22 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   (utsname:machine (uname)))
 
 (define find-library-or-false
-  (let ((fhs-libs "/lib:/lib32:/lib64:/usr/lib:/usr/lib32:/usr/lib64"))
+  (let* ((fhs-libs "/lib:/lib32:/lib64:/usr/lib:/usr/lib32:/usr/lib64")
+         (libs (append (or (and=> (getenv "LIBRARY_PATH")
+                                  (cut string-split <> #\:))
+                           '())
+                       (string-split fhs-libs #\:))))
     (lambda (name)
       (let/ec return
         (for-each (lambda (path)
                     (let ((try (string-append path "/" name)))
                       (when (file-exists? try)
                         (return try))))
-                  (string-split (or (getenv "LIBRARY_PATH") fhs-libs) #\:))
+                  libs)
         #f))))
 
 (define find-binary-or-false
-  (let ((paths (string-split  (getenv "PATH") #\:)))
+  (let ((paths (string-split (getenv "PATH") #\:)))
     (lambda (name)
       (let/ec return
         (for-each (lambda (path)

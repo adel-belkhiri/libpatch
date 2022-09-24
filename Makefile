@@ -218,10 +218,11 @@ html: doc/libpatch.html
 	texi2any --html --output $@ --css-ref=https://dthompson.us/css/dthompson.css --css-include=doc/manual.css $<
 
 libpatch.tar.gz:
+	@echo "$@"
 	@git archive --format=tar.gz --prefix=libpatch/ --output $@ HEAD
 
 guix-build: libpatch.tar.gz
 	@guix time-machine --channels=.channels.scm -- \
 	build --keep-failed --rounds=2 --with-source=libpatch=$^ libpatch
 
-.PHONY: all check check-nocolor check-fuzz clean html info install install-cov guix-build pdf
+.PHONY: all check check-nocolor check-fuzz clean html info install install-cov guix-build libpatch.tar.gz pdf

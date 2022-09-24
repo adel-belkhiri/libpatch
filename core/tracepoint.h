@@ -3,7 +3,10 @@
 
 #ifdef ENABLE_TRACEPOINTS
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winline"
 #  include "tracepoint-def.h"
+#pragma GCC diagnostic pop
 
 #  ifndef tracepoint
 #    define tracepoint(ARGS...) lttng_ust_tracepoint(ARGS)

@@ -579,7 +579,8 @@ that subsequent output will not have any colors in effect."
      (append mk-options c-options)))
 
   (define libpatch-variables
-    '(("LIBPATCH_VERSION" . "1.0.0")))
+    `(("LIBPATCH_VERSION" . "1.0.0")
+      ("CC"               . ,toolchain)))
 
   (let ((variables (options->hash-table (filter mk-option? options))))
     (for-each (lambda (name+value)
@@ -619,7 +620,9 @@ CC=~a
 (define template-files
   (list
    (template-file
-    (input "etc/libpatch.pc.in"))))
+    (input "etc/libpatch.pc.in"))
+   (template-file
+    (input "tests/test-compile-header.scm.in"))))
 
 
 ;;; C configuration.

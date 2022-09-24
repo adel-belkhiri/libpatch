@@ -468,8 +468,11 @@ that subsequent output will not have any colors in effect."
   (call-with-output-file "config.status"
     (cut format <> "\
 #!/bin/sh
-~{~a ~}
-" (program-arguments)))
+[ \"$#\" == \"0\" ] && exec -c $0 \"\"
+~{export ~a\n~}
+exec ~{~a ~}
+" (environ)
+  (program-arguments)))
   (chmod "config.status" #o755))
 
 (define* (check-dependency name lib #:optional required?)

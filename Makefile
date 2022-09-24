@@ -12,8 +12,6 @@ QUIET_INSTALL = @echo    '     INSTALL  ';
 QUIET_TAR     = @echo    '     TAR      ' $@;
 QUIET_TEXI    = @echo    '     TEXI     ' $@;
 
-GCC_WARNINGS=-Warray-bounds=2 -Wno-override-init -Wattribute-alias -Wcast-align -Wchar-subscripts -Wdouble-promotion -Wduplicated-branches -Wduplicated-cond -Wunreachable-code -Wendif-labels -Wextra -Wfloat-equal -Winit-self -Winline -Wcast-align -Wmissing-include-dirs -Wno-unused-parameter -Wnonnull -Wnonnull-compare -Wnull-dereference -Wshadow -Wsign-compare -Wstrict-overflow=5 -Wstringop-overflow=4 -Wno-stringop-truncation -Wuninitialized -Wwrite-strings
-
 include .config.mk
 
 prefix?=$(DESTDIR)/usr/local
@@ -74,14 +72,16 @@ endif
 
 # Flags
 CPPFLAGS= $(DEFS) -I. -Iinclude -iprefix include/libpatch -Iarch/$(arch) -include include/.libpatch/def.h
-CFLAGS+=-Wall -Wextra $(GCC_WARNINGS) -fvisibility=hidden
+CFLAGS+=-Wall -Wextra -fvisibility=hidden
 
 CPPFLAGS+=$(shell pkg-config --cflags-only-I $(DEPS))
 CFLAGS+=$(shell pkg-config --cflags-only-other $(DEPS))
 LDFLAGS+=$(shell pkg-config --libs-only-L $(DEPS))
 LIBS=-pthread $(shell pkg-config --libs-only-l $(DEPS))
 
-ifeq ($(CC), clang)
+ifeq ($(CC), gcc)
+CFLAGS += -Warray-bounds=2 -Wno-override-init -Wattribute-alias -Wcast-align -Wchar-subscripts -Wdouble-promotion -Wduplicated-branches -Wduplicated-cond -Wunreachable-code -Wendif-labels -Wextra -Wfloat-equal -Winit-self -Winline -Wcast-align -Wmissing-include-dirs -Wno-unused-parameter -Wnonnull -Wnonnull-compare -Wnull-dereference -Wshadow -Wsign-compare -Wstrict-overflow=5 -Wstringop-overflow=4 -Wno-stringop-truncation -Wuninitialized -Wwrite-strings
+else ifeq ($(CC), clang)
 CFLAGS += -Wno-unknown-warning-option -Wno-cast-align
 endif
 

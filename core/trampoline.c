@@ -131,7 +131,13 @@ static void add_after_null_pool(void)
 
 	nread = fscanf(min_addr, "%lu", cast(long unsigned*, &begin));
 
-	if (1 == nread && (nread = fscanf(maps, "%p", &end)) == -1) {
+	if (1 != nread) {
+		goto bad_min_addr;
+	}
+
+	nread = fscanf(maps, "%p", &end);
+
+	if (1 != nread) {
 		goto bad_maps;
 	}
 
@@ -160,6 +166,7 @@ static void add_after_null_pool(void)
 		add_pool("null", pool_size, pool_write, pool_exec, true);
 	}
 
+bad_min_addr:
 bad_maps:
 	fclose(min_addr);
 failed_min_addr:

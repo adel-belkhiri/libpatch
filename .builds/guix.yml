@@ -16,7 +16,17 @@ tasks:
         guix build --with-source=libpatch --with-c-toolchain=libpatch=gcc-toolchain@10 libpatch
     - libpatch-gcc-9: |
         guix build --with-source=libpatch --with-c-toolchain=libpatch=gcc-toolchain@9 libpatch
-    - libpatch-gcc-toolchain-8: |
+    - libpatch-gcc-8: |
         guix build --with-source=libpatch --with-c-toolchain=libpatch=gcc-toolchain@8 libpatch
+    - libpatch-clang-12: |
+        guix build --with-source=libpatch --with-c-toolchain=libpatch=clang-toolchain@12 libpatch
+    - libpatch-clang-11: |
+        guix build --with-source=libpatch --with-c-toolchain=libpatch=clang-toolchain@11 libpatch
+    - libpatch-clang-10: |
+        guix build --with-source=libpatch --with-c-toolchain=libpatch=clang-toolchain@10 libpatch
+    - libpatch-clang-9: |
+        guix build --with-source=libpatch --with-c-toolchain=libpatch=clang-toolchain@9 libpatch
+    - libpatch-clang-8: |
+        guix build --with-source=libpatch --with-c-toolchain=libpatch=clang-toolchain@8 libpatch
 
 

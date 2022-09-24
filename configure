@@ -405,7 +405,7 @@ that subsequent output will not have any colors in effect."
     (exit EXIT_SUCCESS)))
 
   (match (string-split arg #\=)
-    ((left right ...)
+    ((left right ..1)
      (cond
       ((string-prefix? "--enable-" left)
        (let ((opt (find-option (substring left 9) options)))
@@ -470,9 +470,15 @@ that subsequent output will not have any colors in effect."
 #!/bin/sh
 [ \"$#\" == \"0\" ] && exec -c $0 \"\"
 ~{export ~a\n~}
-exec ~{~a ~}
-" (environ)
-  (program-arguments)))
+exec ~a~{ ~a~}
+" (filter
+   (lambda (env)
+     (match (string-split env #\=)
+       ((or ("_" _) ("SHLVL" _)) #f)
+       (_ #t)))
+   (environ))
+(canonicalize-path (car (program-arguments)))
+(cdr (program-arguments))))
   (chmod "config.status" #o755))
 
 (define* (check-dependency name lib #:optional required?)

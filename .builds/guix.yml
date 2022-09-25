@@ -18,6 +18,10 @@ tasks:
         guix build --with-source=libpatch --with-c-toolchain=libpatch=gcc-toolchain@9 libpatch
     - libpatch-gcc-8: |
         guix build --with-source=libpatch --with-c-toolchain=libpatch=gcc-toolchain@8 libpatch
+    - libpatch-clang-14: |
+       guix build --with-source=libpatch --with-c-toolchain=libpatch=clang-toolchain@14 libpatch
+    - libpatch-clang-13: |
+        guix build --with-source=libpatch --with-c-toolchain=libpatch=clang-toolchain@13 libpatch
     - libpatch-clang-12: |
         guix build --with-source=libpatch --with-c-toolchain=libpatch=clang-toolchain@12 libpatch
     - libpatch-clang-11: |

@@ -31,17 +31,20 @@ to have a shell setup for development.
 
 ### Compilation
 
-- GCC >= 8
-- Guile 3.0.8 (for testing and Scheme's bindings)
+- gcc >= 8 || clang >= 8
+- Guile 3
 - GNU Make
 - pkg-config
 
 ### Developments
 
+- dyninst
 - gdb
 - git
 - guix
 - lcov
+- guile-quickcheck (test fuzzing)
+- lttng-ust
 - perf
 
 ## Workflow
@@ -51,9 +54,15 @@ to have a shell setup for development.
 Keep it simple by using a single Makefile.  Architecture dependent sources
 should be set under `arch/ARCH` and `include/libpatch/ARCH`.
 
-Here's the list of commands you can use with the Makefile:
+Here's the workflow for hacking
 
 ```sh
+# Configure
+./configure [OPTION]... [VAR=VALUE]...
+
+# User configuration
+cat -> .local.mk
+
 # Compile
 make
 
@@ -81,8 +90,8 @@ make html
 make info
 ```
 
-You can customize the build using `.local.mk`. `.config.mk` is reserved for
-distributions.
+You can customize the build using `.local.mk`. `.config.mk` is reserved for the
+configuration script.
 
 ### Emacs
 

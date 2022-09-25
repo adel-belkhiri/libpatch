@@ -11,13 +11,6 @@
  * This example is intended to be run on x86-64 with SystemV ABI.  If you desire
  * to try it on a different system, you will need to change the register access
  * -- here RDI -- in the `probe(ctx)` function.
- *
- * On some toolchain, the example might not work.  This is a current limitation
- * of the example and the library because we're trying to add a probe at the
- * first possible instruction.  Thus, it's possible that the value of the RDI
- * register has already changed.  In the future, the library might add a flags
- * to `patch_queue()` such as `PATCH_FENTRY` to make this behavior more
- * reproducible across various toolchains.
  */
 
 #include <assert.h>
@@ -112,9 +105,10 @@ int main(void)
 
 	assert(x == func(x));
 
-	assert(PATCH_OK == patch_fini());
+	ensure_patch(patch_fini());
 
 	assert(x == func(x));
 
+	/* Two because of function entry and exit! */
 	return exit_value == 2 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

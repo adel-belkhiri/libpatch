@@ -8,7 +8,6 @@ guix shell                        \
      lcov                         \
      guile-quickcheck             \
      perf                         \
-     perf-tools                   \
      lttng-ust                    \
      lttng-tools                  \
      --development libpatch       \

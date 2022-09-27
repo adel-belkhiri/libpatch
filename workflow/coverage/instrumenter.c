@@ -1,1 +1,1 @@
-../../tools/instrumenter.c
+../../scripts/instrumenter.c

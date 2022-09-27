@@ -164,8 +164,38 @@ static void *spam_libpatch(void *barrier)
 		.addr.patch_addr = (uintptr_t)&main,
 	};
 
+	char **symbols;
+	size_t symbols_cnt;
+	size_t symbols_len;
 	patch_result *results;
 	size_t results_cnt;
+	size_t max_functions;
+	char *spam_count;
+
+	symbols_cnt = 0;
+	symbols_len = 16;
+
+	symbols = calloc(symbols_len, sizeof(char*));
+
+	spam_count = getenv("BENCHMARK_SPAM_COUNT");
+
+	assert(spam_count);
+
+	max_functions = atoll(spam_count);
+
+	for (size_t i=0; i<max_functions; ++i) {
+
+		char *func = malloc(32);
+
+		if (symbols_cnt == symbols_len) {
+			symbols_len *= 2;
+			symbols = realloc(symbols, symbols_len * sizeof(char*));
+		}
+
+		snprintf(func, 32, "dummy_%d", i);
+
+		symbols[symbols_cnt++] = func;
+	}
 
 	ensure_patch(patch_init, NULL, 0);
 	pthread_cleanup_push(finish_spammer, NULL);
@@ -173,12 +203,23 @@ static void *spam_libpatch(void *barrier)
 	pthread_barrier_wait(barrier);
 
 	for (;;) {
-		ensure_patch(patch_queue, 0, &op);
+
+		int oldstate;
+
+		pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &oldstate);
+		for (size_t i=0; i<symbols_cnt; ++i) {
+			op.addr.func_sym    = symbols[i];
+			op.addr.insn_offset = 0;
+			ensure_patch(patch_queue, 0, &op);
+		}
+
 		ensure_patch(patch_commit, &results, &results_cnt);
 		ensure_patch(patch_drop_results, results, results_cnt);
-		usleep(10000);
 		ensure_patch(patch_uninstall_all);
 		ensure_patch(patch_gc);
+
+		pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, &oldstate);
+		usleep(10000);
 	}
 
 	pthread_cleanup_pop(1);
@@ -290,3 +331,5 @@ int main (int argc, char *argv[])
 
 	return EXIT_SUCCESS;
 }
+
+#include "dummy.h"

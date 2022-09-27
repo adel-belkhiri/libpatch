@@ -99,12 +99,15 @@ check-fuzz: all tests/libtest.so $(EXAMPLES) $(NATIVES)
 print-%:
 	@echo $* = $($*)
 
-tools/benchmark: tools/benchmark.c libpatch.so
+tools/benchmark: tools/benchmark.c tools/dummy.h libpatch.so
 	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -o $@ $^ -pthread -lpatch
 
 # Because Dyninst segault otherwise...
-tools/benchmark-nopatch: tools/benchmark.c
+tools/benchmark-nopatch: tools/benchmark.c tools/dummy.h
 	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -DWITHOUT_PATCH -L . -Wl,-rpath=$(shell $(pwd)) -o $@ $^ -pthread
+
+tools/dummy.h:
+	@for i in $$(seq 0 4095); do echo "static void dummy_$$i(void) { asm volatile(\"call powmod\"); }" >> $@; done
 
 # Dyninst has no pkg-config file ...
 tools/dyninst: tools/dyninst.cpp

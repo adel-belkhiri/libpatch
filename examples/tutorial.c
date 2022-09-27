@@ -105,7 +105,7 @@ int main(void)
 
 	assert(x == func(x));
 
-	ensure_patch(patch_fini());
+	ensure_patch(patch_fini);
 
 	assert(x == func(x));
 

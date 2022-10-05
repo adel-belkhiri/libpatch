@@ -19,12 +19,10 @@
 static u8 trampoline_text[] = {
 	/* push %rdi */
 	0x57,
-	/* lea 0x0f(%rip), %rdi */
-	0x48, 0x8d, 0x3d, 0x0f, 0x00, 0x00, 0x00,
+	/* lea DISP(%rip), %rdi */
+	0x48, 0x8d, 0x3d, 0x00, 0x00, 0x00, 0x00,
 	/* call *DISP(%rip) */
 	0xff, 0x15, 0x00, 0x00, 0x00, 0x00,
-	/* Alignment */
-	0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc,
 };
 
 static u8 trampoline_leaf_text[] = {
@@ -32,17 +30,11 @@ static u8 trampoline_leaf_text[] = {
 	0x48, 0x8d, 0x64, 0x24, 0x80,
 	/* push %rdi */
 	0x57,
-	/* lea 0xa(%rip), %rdi */
-	0x48, 0x8d, 0x3d, 0x0a, 0x00, 0x00, 0x00,
+	/* lea DISP(%rip), %rdi */
+	0x48, 0x8d, 0x3d, 0x00, 0x00, 0x00, 0x00,
 	/* call *DISP(%rip) */
 	0xff, 0x15, 0x00, 0x00, 0x00, 0x00,
-	/* Alignment */
-	0xcc, 0xcc, 0xcc, 0xcc,
 };
-
-static_assert(sizeof(trampoline_text) ==
-	      sizeof(trampoline_leaf_text),
-	      "Trampoline sizes wrong assumption");
 
 static void sync_cores(void)
 {
@@ -448,8 +440,8 @@ out:
 static size_t patch_trampoline_alignment(const struct patch_struct *patch)
 {
 	return (is_patch_leaf(patch) && !is_patch_fentry(patch) ?
-		4 :
-		9);
+		cache_l1_size - (sizeof(struct trampoline_info) + sizeof(trampoline_leaf_text)) :
+		cache_l1_size - (sizeof(struct trampoline_info) + sizeof(trampoline_text)));
 }
 
 static u8 *patch_trampoline_text(const struct patch_struct *patch)
@@ -457,6 +449,13 @@ static u8 *patch_trampoline_text(const struct patch_struct *patch)
 	return (is_patch_leaf(patch) && !is_patch_fentry(patch) ?
 		trampoline_leaf_text :
 		trampoline_text);
+}
+
+static size_t patch_trampoline_text_size(const struct patch_struct *patch)
+{
+	return (is_patch_leaf(patch) && !is_patch_fentry(patch) ?
+		sizeof(trampoline_leaf_text) :
+		sizeof(trampoline_text));
 }
 
 static patch_err try_acquire_trampoline(struct patch_struct *patch,
@@ -489,22 +488,22 @@ static void fill_trampoline(struct patch_struct *patch)
 {
 	ptrdiff_t off;
 	s32 jmp_offset;
+	s32 lea_offset;
 	uint handler_tag;
 	u8 *text;
+	size_t text_size;
+	size_t padding_size;
 
 	struct trampoline_info *info;
 
-	info = cast(void*, patch->wr_trampoline + sizeof(trampoline_text));
+	text         = patch_trampoline_text(patch);
+	text_size    = patch_trampoline_text_size(patch);
+	padding_size = (patch_trampoline_alignment(patch) -
+			(patch->trampoline % cache_l1_size));
 
-	info->probe     = patch->tp.probe;
-	info->user_data = patch->tp.user_data;
-	info->olx_addr  = patch->olx.begin;
-	info->real_pc   = patch_origin(patch);
-	info->k         = patch_end(patch) - patch_origin(patch);
-
-	if (patch->tp.flags & PATCH_POST_PROBE) {
-		info->has_post_probe = 1;
-	}
+	assert((patch->trampoline % cache_l1_size) +
+	       text_size + padding_size + sizeof(struct trampoline_info) ==
+	       cache_l1_size);
 
 	if (is_patch_fentry(patch)) {
 		handler_tag = HANDLER_FENTRY;
@@ -514,30 +513,46 @@ static void fill_trampoline(struct patch_struct *patch)
 		handler_tag = HANDLER_GENERIC;
 	}
 
-	text = patch_trampoline_text(patch);
+	offset_to_trampoline_handler(cast(void*, patch->trampoline + text_size),
+				     handler_tag, &off);
 
-	{
-		uptr after_jmp = (patch->trampoline +
-				  sizeof(trampoline_text) -
-				  patch_trampoline_alignment(patch));
-
-		offset_to_trampoline_handler(cast(void*, after_jmp),
-					     handler_tag, &off);
+	if (unlikely(off < MAX_NEG_JMP_REL || off > MAX_POS_JMP_REL)) {
+		panic("Handler is too far away from trampoline");
 	}
 
-/* TODO: Check that off can fit in 32 bits value */
 	jmp_offset = off;
 
-	memcpy(cast(void*, patch->wr_trampoline), text,
-	       sizeof(trampoline_text));
+	/* Text */
+	memcpy(cast(void*, patch->wr_trampoline), text, text_size);
 
-	{
-		uptr jmp_rel = (patch->wr_trampoline +
-				sizeof(trampoline_text) -
-				ARCH_JMP_PATTERN_BYTE_CNT -
-				patch_trampoline_alignment(patch));
-		memcpy(cast(void*, jmp_rel),
-		       &jmp_offset, sizeof(jmp_offset));
+	/* Descriptor offset */
+	lea_offset = ABS_CALL_SIZE + padding_size;
+	memcpy(cast(void*,
+		    patch->wr_trampoline +
+		    text_size -
+		    ABS_CALL_SIZE -
+		    sizeof(lea_offset)),
+	       &lea_offset,
+	       sizeof(lea_offset));
+
+	/* call displacement */
+	memcpy(cast(void*, patch->wr_trampoline + text_size - sizeof(jmp_offset)),
+	       &jmp_offset, sizeof(jmp_offset));
+
+	/* Padding */
+	memset(cast(void*, patch->wr_trampoline + text_size), 0xcc, padding_size);
+
+	/* Descriptor */
+	info = cast(void*, patch->wr_trampoline + text_size + padding_size);
+
+	info->probe     = patch->tp.probe;
+	info->user_data = patch->tp.user_data;
+	info->olx_addr  = patch->olx.begin;
+	info->real_pc   = patch_origin(patch);
+	info->k         = patch_end(patch) - patch_origin(patch);
+
+	if (patch->tp.flags & PATCH_POST_PROBE) {
+		info->has_post_probe = 1;
 	}
 }
 

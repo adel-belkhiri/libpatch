@@ -20,6 +20,7 @@
 #define CALL_INSN_SIZE 5u
 #define JMP_INSN_SIZE  5u
 #define ABS_JMP_SIZE   6u
+#define ABS_CALL_SIZE  6u
 
 #define ARCH_JMP_PATTERN_BYTE_CNT 4
 

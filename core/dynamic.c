@@ -69,7 +69,28 @@ uptr dynamic_tp_entry(struct trampoline_info *tinfo,
 	infos = get_tls_infos();
 
 	if (tinfo) {
-		ret = do_dynamic_tp_entry(tinfo, ctx, infos);
+
+		ctx->pc        = tinfo->real_pc;
+		ctx->user_data = tinfo->user_data;
+
+		tinfo->probe(ctx, false);
+
+		if (tinfo->has_post_probe) {
+
+			struct post_handler_info *post_info;
+
+			infos = get_tls_infos();
+
+			post_info = &infos->post_info;
+
+			post_info->probe      = tinfo->probe;
+			post_info->real_pc    = tinfo->real_pc;
+			post_info->k          = tinfo->real_pc + tinfo->k;
+			post_info->user_data  = ctx->user_data;
+		}
+
+		ret =  tinfo->olx_addr;
+
 	} else {
 		ret = do_dynamic_post_tp_entry(ctx, infos);
 	}
@@ -216,7 +237,28 @@ uptr dynamic_tp_leaf_entry(struct trampoline_info *tinfo,
 	infos = get_tls_infos();
 
 	if (tinfo) {
-		ret = do_dynamic_tp_entry(tinfo, ctx, infos);
+
+		ctx->pc        = tinfo->real_pc;
+		ctx->user_data = tinfo->user_data;
+
+		tinfo->probe(ctx, false);
+
+		if (tinfo->has_post_probe) {
+
+			struct post_handler_info *post_info;
+
+			infos = get_tls_infos();
+
+			post_info = &infos->post_info;
+
+			post_info->probe      = tinfo->probe;
+			post_info->real_pc    = tinfo->real_pc;
+			post_info->k          = tinfo->real_pc + tinfo->k;
+			post_info->user_data  = ctx->user_data;
+		}
+
+		ret =  tinfo->olx_addr;
+
 	} else {
 		ret = do_dynamic_post_tp_leaf_entry(ctx, infos);
 	}

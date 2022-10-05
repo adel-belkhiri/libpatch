@@ -500,7 +500,7 @@ static void fill_trampoline(struct patch_struct *patch)
 	info->user_data = patch->tp.user_data;
 	info->olx_addr  = patch->olx.begin;
 	info->real_pc   = patch_origin(patch);
-	info->k         = patch_end(patch);
+	info->k         = patch_end(patch) - patch_origin(patch);
 
 	if (patch->tp.flags & PATCH_POST_PROBE) {
 		info->has_post_probe = 1;

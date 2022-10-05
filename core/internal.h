@@ -128,7 +128,7 @@ static inline uptr patch_end(const struct patch_struct *patch)
  */
 struct trampoline_info {
 	u8            has_post_probe:1;
-	uptr          k;
+	u8            k;
 	patch_probe   probe;
 	void         *user_data;
 	uptr          olx_addr;

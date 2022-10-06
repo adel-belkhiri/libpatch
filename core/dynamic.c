@@ -9,30 +9,6 @@
 #include "core/internal.h"
 #include "utils/buf.h"
 
-static uptr do_dynamic_tp_entry(struct trampoline_info *tinfo,
-				struct patch_probe_context *ctx,
-				struct tls_infos *infos)
-{
-	ctx->pc        = tinfo->real_pc;
-	ctx->user_data = tinfo->user_data;
-
-	tinfo->probe(ctx, false);
-
-	if (tinfo->has_post_probe) {
-
-		struct post_handler_info *post_info;
-
-		post_info = &infos->post_info;
-
-		post_info->probe      = tinfo->probe;
-		post_info->real_pc    = ctx->pc;
-		post_info->k          = tinfo->k;
-		post_info->user_data  = ctx->user_data;
-	}
-
-	return tinfo->olx_addr;
-}
-
 static uptr do_dynamic_post_tp_entry(struct patch_probe_context *ctx,
 				     struct tls_infos* infos)
 {
@@ -66,8 +42,6 @@ uptr dynamic_tp_entry(struct trampoline_info *tinfo,
 
 	saved_errno = errno;
 
-	infos = get_tls_infos();
-
 	if (tinfo) {
 
 		ctx->pc        = tinfo->real_pc;
@@ -92,7 +66,7 @@ uptr dynamic_tp_entry(struct trampoline_info *tinfo,
 		ret =  tinfo->olx_addr;
 
 	} else {
-		ret = do_dynamic_post_tp_entry(ctx, infos);
+		ret = do_dynamic_post_tp_entry(ctx, get_tls_infos());
 	}
 
 	errno = saved_errno;
@@ -118,6 +92,7 @@ static void push_ret_info(struct tls_infos *infos,
 
 static struct ret_handler_info *pop_ret_info(struct tls_infos *buf)
 {
+
 	struct ret_handler_info *ret = buf_pop(buf->ret_stack);
 
 	if (unlikely(!ret)) {
@@ -143,7 +118,12 @@ uptr dynamic_tp_fentry(struct trampoline_info *tinfo,
 		      tinfo->user_data,
 		      tinfo->probe);
 
-	ret = do_dynamic_tp_entry(tinfo, ctx, infos);
+	ctx->pc        = tinfo->real_pc;
+	ctx->user_data = tinfo->user_data;
+
+	tinfo->probe(ctx, false);
+
+	ret = tinfo->olx_addr;
 
 	errno = saved_errno;
 
@@ -154,17 +134,18 @@ uptr dynamic_tp_fentry_exit(struct patch_probe_context *ctx)
 {
 	const struct ret_handler_info *info;
 	struct tls_infos *infos;
+	uptr ret;
 
 	infos = get_tls_infos();
 
 	info = pop_ret_info(infos);
 
-	ctx->pc        = info->original_pc;
+	ctx->pc        = ret = info->original_pc;
 	ctx->user_data = info->user_data;
 
 	info->ret_probe(ctx, true);
 
-	return info->original_pc;
+	return ret;
 }
 
 static void restore_frame(const struct ret_handler_info *info)

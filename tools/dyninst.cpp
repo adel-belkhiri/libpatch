@@ -9,6 +9,8 @@
 #include <thread>
 #include <vector>
 
+#include <sched.h>
+
 #include <BPatch.h>
 #include <BPatch_addressSpace.h>
 #include <BPatch_process.h>
@@ -28,6 +30,7 @@ static void usage(const char *prog)
 static int wait_for_tracee(BPatch &bpatch, BPatch_process *process)
 {
     if (not process->continueExecution()) {
+        fprintf(stderr, "Could not continue execution\n");
         return EXIT_FAILURE;
     }
 
@@ -114,7 +117,6 @@ static void instrument_ret(BPatch &bpatch, BPatch_process *process)
 
     image->findFunction("powmod", targets);
 
-
     /* Entry */
     {
         auto points = targets[0]->findPoint(BPatch_locEntry);
@@ -140,7 +142,6 @@ static void instrument_toggle(BPatch &bpatch, BPatch_process *process,
     for (auto point : points) {
         snippets.push_back(process->insertSnippet(snippet, *point, BPatch_callBefore));
     }
-
     process->finalizeInsertionSet(true);
 
     process->beginInsertionSet();
@@ -148,8 +149,13 @@ static void instrument_toggle(BPatch &bpatch, BPatch_process *process,
         process->deleteSnippet(h);
     }
     process->finalizeInsertionSet(true);
+}
 
-    usleep(10000);
+static bool wait_for_inferior = true;
+
+static void on_usr1(int , siginfo_t *, void *)
+{
+    wait_for_inferior = false;
 }
 
 static int instrument(const char *how, const char *path, char **argv)
@@ -158,7 +164,13 @@ static int instrument(const char *how, const char *path, char **argv)
     int status;
     pid_t pid;
     std::vector<BPatch_point*>* points;
-    std::thread th;
+
+    struct sigaction act;
+
+    act.sa_sigaction = on_usr1;
+    act.sa_flags     = SA_SIGINFO;
+
+    sigaction(SIGUSR1, &act, NULL);
 
     auto process = bpatch.processCreate(path, (const char **)argv);
 
@@ -172,25 +184,26 @@ static int instrument(const char *how, const char *path, char **argv)
     } else if (0 == strcmp(how, "dyninst-ret")) {
         instrument_ret(bpatch, process);
     } else if (0 == strcmp(how, "dyninst-toggle")) {
-        th = std::thread([&]{
-            auto points = get_spam_points(process->getImage());
-            auto snippet = make_snippet(process, "empty_probe");
-            process->continueExecution();
-            while (not process->isTerminated()) {
-                instrument_toggle(bpatch, process, points, snippet);
-            }
-        });
-
+        auto pid = process->getPid();
+        process->detach(true);
+        while (wait_for_inferior) {
+            sched_yield();
+        }
+        process = bpatch.processAttach(path, pid);
+        if (not process) {
+            fprintf(stderr, "Failed to attach to inferior\n");
+            return EXIT_FAILURE;
+        }
+        process->continueExecution();
+        auto points = get_spam_points(process->getImage());
+        auto snippet = make_snippet(process, "empty_probe");
+        instrument_toggle(bpatch, process, points, snippet);
     } else {
         fprintf(stderr, "Unknown instrumentation type: %s\n", how);
         return EXIT_FAILURE;
     }
 
-    if (th.joinable()) {
-        th.join();
-    } else {
-        wait_for_tracee(bpatch, process);
-    }
+    wait_for_tracee(bpatch, process);
 
     return EXIT_SUCCESS;
 }
@@ -211,9 +224,6 @@ int main(int argc, char *argv[])
 
     argv[2] = path;
     argv    = &argv[2];
-
-    /* Make dyninst quiet abou ldconfig */
-    close(STDERR_FILENO);
 
     /* Dyninst cries for /sbin/ldconfig */
     guix_env = getenv("GUIX_ENVIRONMENT");

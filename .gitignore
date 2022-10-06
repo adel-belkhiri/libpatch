@@ -14,6 +14,9 @@ coverage-*
 *.so
 *.tar.gz
 *.tgz
+*.png
+*.svg
+perf.data*
 config.status
 .config.mk
 .config.h

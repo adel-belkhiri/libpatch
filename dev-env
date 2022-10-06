@@ -6,7 +6,10 @@ guix shell                        \
      git                          \
      guix                         \
      lcov                         \
+     guile-charting               \
+     guile-colorized              \
      guile-quickcheck             \
+     guile-readline               \
      perf                         \
      lttng-ust                    \
      lttng-tools                  \

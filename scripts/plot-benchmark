@@ -1,0 +1,316 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+(use-modules
+ (cairo)
+ (charting)
+ (charting draw)
+ (charting util)
+ (ice-9 format)
+ (ice-9 regex)
+ (ice-9 match)
+ (ice-9 textual-ports)
+ (srfi srfi-1)
+ (srfi srfi-9))
+
+;;; Redefine make-scatter-plot because it does not compute the minimum values of
+;;; the chart correctly.  We also want filled points on the chart.
+(define PI 3.141592653589793)
+
+(define-with-kwargs (draw-lines cr points label)
+  ((@@ (charting draw) with-color-for-series)
+   cr label
+   (let ((points (sort points
+                       (lambda (a b)
+                         (< (car a) (car b))))))
+     (cairo-new-path cr)
+     (for-each (lambda (point)
+                 (cairo-line-to cr (car point) (cdr point)))
+               points)
+     (cairo-stroke cr)
+
+     (for-each (lambda (point)
+                 (cairo-arc cr (car point) (cdr point) 2 0 (* 2 PI))
+                 (cairo-fill cr))
+               points)
+     (cairo-close-path cr))))
+
+(define* (make-sensible-ticks min max #:optional log-base (max-count 20))
+  (cond
+   (log-base
+    (let ((logn (lambda (n) (/ (log n) (log log-base))))
+          (exptn (lambda (n) (expt log-base n))))
+      (let lp ((x (ceiling (logn min))))
+        (if (< x (logn max))
+            (cons (exptn x) (lp (1+ x)))
+            '()))))
+   (else
+    (let ((range (- max min)))
+      (let lp ((step (/ (expt 10 (ceiling (log10 range))) 100)))
+        (if (> (/ range step) max-count)
+            (lp (* step 2))
+            (make-uniform-ticks (* step (ceiling/ min step)) max step)))))))
+
+(define (make-uniform-ticks min max step)
+  (let lp ((pos min) (out '()))
+    (if (> pos max)
+        (reverse! out)
+        (lp (+ pos step)
+            (cons pos out)))))
+
+(define-with-kwargs (text-measurer (family "Bitstream Vera Sans")
+                                   (size 10))
+  (lambda (text)
+    (if text
+        (let ((cr (cairo-create (cairo-image-surface-create 'argb32 100 100))))
+          (cairo-select-font-face cr family 'normal 'normal)
+          (cairo-set-font-size cr size)
+          (inexact->exact
+           (round (cairo-text-extents:width (cairo-text-extents cr text)))))
+        0)))
+
+
+(define-syntax-rule (with-move-to cr x y body ...)
+  (begin
+    (cairo-move-to cr x y)
+    body ...))
+
+(define* (default-formatter value #:optional (precision 3))
+  (cond
+   ((and (exact? value) (integer? value))
+    (number->string value))
+   ((zero? value)
+    "0")
+   (else
+    (let ((order (inexact->exact (floor (log10 (abs value))))))
+      (cond
+       ((>= order precision)
+        ;; integer
+        (number->string (inexact->exact (round value))))
+       ((>= order -1)
+        ;; decimal
+        (format #f "~,vf" (- precision order) value))
+       (else
+        ;; scientific
+        (format #f "~,v,,,,,'ee" (1- precision) value)))))))
+
+(define-with-kwargs (make-scatter-plot/line
+                     title
+                     data
+                     write-to-png
+                     (chart-height 300)
+                     (chart-width 400)
+                     (min-x 0)
+                     (max-x #f)
+                     (min-y 0)
+                     (max-y #f)
+                     (log-x-base #f)
+                     (log-y-base #f)
+                     (chart-params '())
+                     (legend-params '())
+                     (x-axis-label "")
+                     (y-axis-label "")
+                     (x-ticks #f)
+                     (y-ticks #f)
+                     (tick-label-formatter default-formatter))
+  "Make a scatter plot.
+
+A scatter plot shows a number of series as individual points.
+
+The format of @var{data} is defined as follows:
+
+@example
+ ((@var{series} (@var{x} . @var{y}) ...) ...)
+@end example
+
+@var{series} should be a string.  @var{x} and @var{y} should be numbers.
+
+This function returns the cairo surface. By default, make-chart
+will create an image surface, but you may override this by
+passing a @code{#:make-surface} function in the
+@var{chart-params}. In this way you can render charts to any
+surface supported by Cairo, e.g. PS, PDF, SVG, GDK, etc.
+
+The #:write-to-png option will write the chart out to the PNG file
+that you name.
+
+An example invocation might look like:
+
+@example
+ (make-scatter-plot
+  \"MPG for cars\"
+  '((\"ford\" (1 . 2) (2 . 3))
+    (\"opel\" (1.2 . 3.5) (4.5 . 1)))
+  #:write-to-png \"/tmp/graph.png\")
+@end example"
+  (let* ((datum-folder (lambda (f cxr)
+                         (lambda (series seed)
+                           (fold (lambda (pair seed)
+                                   (f (cxr pair) seed))
+                                 seed (cdr series)))))
+         (num-series (length data))
+         (series-names (map car data))
+         (max-x* (fold (datum-folder max car) 0 data))
+         (min-x* (fold (datum-folder min car) max-x* data))
+         (max-y* (fold (datum-folder max cdr) 0 data))
+         (min-y* (fold (datum-folder min cdr) max-y* data))
+         (min-y (or min-y (max (- min-y* (* 1/6 (- max-y* min-y*))) 0)))
+         (max-y (or max-y (+ max-y* (* 1/6 (- max-y* min-y*)))))
+         (min-x (or min-x (max (- min-x* (* 1/6 (- max-x* min-x*))) 0)))
+         (max-x (or max-x (+ max-x* (* 1/6 (- max-x* min-x*)))))
+         (width (- max-x min-x))
+         (height (- max-y min-y))
+         (translate-x (if log-x-base
+                          (lambda (x)
+                            (* (/ (log (- x min-x)) (log width)) chart-width))
+                          (lambda (x)
+                            (* (/ (- x min-x) width) chart-width))))
+         (translate-y (if log-y-base
+                          (lambda (y)
+                            (* (/ (log (- y min-y)) (log height)) chart-height))
+                          (lambda (y)
+                            (* (/ (- y min-y) height) chart-height))))
+         (width-scale (/ chart-width width))
+         (height-scale (/ chart-height height))
+         (xticks-unscaled (or x-ticks
+                              (make-sensible-ticks min-x max-x log-x-base)))
+         (xticks (map translate-x xticks-unscaled))
+         (xtick-labels (map (lambda (x pos) (cons (tick-label-formatter x) pos))
+                            xticks-unscaled xticks))
+         (yticks-unscaled (or y-ticks
+                              (make-sensible-ticks min-y max-y log-y-base)))
+         (yticks (map translate-y yticks-unscaled))
+         (ytick-labels (map (lambda (y pos) (cons (tick-label-formatter y) pos))
+                            yticks-unscaled yticks))
+         (legend-dimensions
+          (call-with-values (lambda ()
+                              (apply draw-legend #f #:measure-only? #t
+                                     #:series-list (map car data)
+                                     #:text-measurer
+                                     (lambda (size)
+                                       (text-measurer #:size size))
+                                     legend-params))
+            cons))
+         (cr (apply make-chart title chart-height chart-width
+                    #:y-axis-ticks yticks #:y-axis-tick-labels ytick-labels
+                    #:x-axis-ticks xticks #:x-axis-tick-labels xtick-labels
+                    #:x-axis-label x-axis-label
+                    #:y-axis-label y-axis-label
+                    #:padding-right (car legend-dimensions)
+                    #:x-axis-tick-mode 'grid
+                    chart-params)))
+
+    (for-each
+     (match-lambda
+       ((series (x . y) ...)
+        (draw-lines cr
+                    (map cons
+                         (map translate-x x)
+                         (map translate-y y))
+                    series)))
+     data)
+
+    (with-move-to
+     cr (+ chart-width 5) (- chart-height 5)
+     (apply draw-legend cr #t #t #:series-list (map car data)
+            #:draw-outlines? #f #:draw-background? #f
+            legend-params))
+
+    (if write-to-png
+        (cairo-surface-write-to-png (cairo-get-target cr) write-to-png))
+    (cairo-get-target cr)))
+
+
+(define-record-type <benchmark>
+  (make-benchmark% name thread time)
+  benchmark?
+  (name benchmark-name)
+  (thread benchmark-thread)
+  (time benchmark-time))
+
+(define-record-type <benchmark-suite>
+  (make-benchmark-suite loop results)
+  benchmark-suite?
+  (loop benchmark-suite-loop)
+  (results benchmark-suite-results))
+
+(define (make-benchmark name thread time)
+  (make-benchmark% name
+                   (inexact->exact (/ (log thread) (log 2)))
+                   time))
+
+(define (main args)
+
+  (define suite
+    (eval
+     (call-with-input-file (match args ((_ path) path)) read)
+     (current-module)))
+
+  (define results
+    (sort
+     (fold
+      (lambda (result acc)
+        (let* ((name (benchmark-name result))
+               (value (cons (benchmark-thread result)
+                            (benchmark-time result)))
+               (serie (assoc-ref acc name)))
+          (assoc-set! acc name
+                      (if serie
+                          (cons value serie)
+                          (list value)))))
+      '()
+      (benchmark-suite-results suite))
+     (lambda (a b)
+       (string< (car a) (car b)))))
+
+  (define (filter-results by-name)
+    (filter
+     (lambda (result)
+       (string-match by-name (car result)))
+     results))
+
+  (define (make-scatter-plot/line* title filter output)
+    (make-scatter-plot/line
+     title
+     (filter-results filter)
+     #:x-ticks (iota 5)
+     #:min-y #f
+     #:x-axis-label "Number of threads (log2 scale)"
+     #:y-axis-label "Time [ns]"
+     #:chart-params `(#:title-text-height 20
+                      #:axis-text-height 16
+                      #:margin 10)
+     #:legend-params '(#:draw-outlines? #t
+                       #:draw-background? #t
+                       #:text-height 16)
+     #:write-to-png output)
+    (reset-colors!))
+
+  (make-scatter-plot/line* "Time for simple probe"
+                           "^(base|dyninst|patch|uprobe)$"
+                           "simple.png")
+
+  (make-scatter-plot/line* "Time for simple probe (without uprobe)"
+                           "^(base|dyninst|patch)$"
+                           "simple-no-uprobe.png")
+
+  (make-scatter-plot/line* "Time for function entry probe"
+                           "^(base|dyninst-ret|patch-ret|uprobe-ret)$"
+                           "ret.png")
+
+  (make-scatter-plot/line* "Time for function entry probe (without uprobe)"
+                           "^(base|dyninst-ret|patch-ret)$"
+                           "ret-no-uprobe.png")
+
+  (for-each (lambda (x)
+              (make-scatter-plot/line*
+               (format #f
+                       "Time for [un]installation (~a patch~:[~;es~])"
+                       x (> x 1))
+               (format #f
+                       "^(base|dyninst-toggle:~a|patch-toggle:~a)$"
+                       x x)
+               (format #f "toggle-~a.png" x)))
+            (list 1 2 4 8 16 32 64 128 256 512 1024 2048 4096)))

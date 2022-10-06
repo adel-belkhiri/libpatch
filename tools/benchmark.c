@@ -11,10 +11,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include <unistd.h>
 
 #include <pthread.h>
@@ -53,15 +53,14 @@ static uint64_t powmod(uint64_t b, uint64_t e, uint64_t m)
 {
 	uint64_t c;
 
+	not_a_leaf();
+
 	c = 1;
 	for(size_t i=0; i<e; ++i) {
 		c = (c * b) % m;
-		not_a_leaf();
-		asm volatile("":::"memory");
 	}
 
 	return c;
-
 }
 
 /* From uftrace. */
@@ -98,13 +97,13 @@ static void mcount(struct patch_probe_context *ctx, bool post)
 	}
 }
 
-static double run_benchmark(size_t loop)
+static double do_run_benchmark(size_t loop, size_t i)
 {
 	uint64_t start, end;
-	uint64_t avg;
-	uint64_t acc;
 
-	acc  = 0;
+	if (i < 128) {
+		return do_run_benchmark(loop, i + 1);
+	}
 
 	start = gettime();
 	for (size_t i=0; i<loop; ++i) {
@@ -114,12 +113,15 @@ static double run_benchmark(size_t loop)
 		b = i % 128;
 
 		r = powmod(b, b + 1, b + 2);
-		end = gettime();
-		acc += end - start;
-		start = end;
 	}
+	end = gettime();
 
-	return acc / (double)loop;
+	return (end - start) / (double)loop;
+}
+
+static double run_benchmark(size_t loop)
+{
+	return do_run_benchmark(loop, 0);
 }
 
 #ifndef WITHOUT_PATCH
@@ -150,14 +152,10 @@ static void init_libpatch(uint64_t flags)
 
 static pthread_t spammer;
 
-static void finish_spammer(void *nil)
+static void *spam_libpatch(void *nil)
 {
 	(void)nil;
-	ensure_patch(patch_fini);
-}
 
-static void *spam_libpatch(void *barrier)
-{
 	patch_op op = {
 		.type            = PATCH_OP_INSTALL,
 		.probe           = empty_probe,
@@ -171,6 +169,7 @@ static void *spam_libpatch(void *barrier)
 	size_t results_cnt;
 	size_t max_functions;
 	char *spam_count;
+	int oldstate;
 
 	symbols_cnt = 0;
 	symbols_len = 16;
@@ -198,47 +197,25 @@ static void *spam_libpatch(void *barrier)
 	}
 
 	ensure_patch(patch_init, NULL, 0);
-	pthread_cleanup_push(finish_spammer, NULL);
 
-	pthread_barrier_wait(barrier);
-
-	for (;;) {
-
-		int oldstate;
-
-		pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &oldstate);
-		for (size_t i=0; i<symbols_cnt; ++i) {
-			op.addr.func_sym    = symbols[i];
-			op.addr.insn_offset = 0;
-			ensure_patch(patch_queue, 0, &op);
-		}
-
-		ensure_patch(patch_commit, &results, &results_cnt);
-		ensure_patch(patch_drop_results, results, results_cnt);
-		ensure_patch(patch_uninstall_all);
-		ensure_patch(patch_gc);
-
-		pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, &oldstate);
-		usleep(10000);
+	for (size_t i=0; i<symbols_cnt; ++i) {
+		op.addr.func_sym    = symbols[i];
+		op.addr.insn_offset = 0;
+		ensure_patch(patch_queue, 0, &op);
 	}
 
-	pthread_cleanup_pop(1);
+	ensure_patch(patch_fini);
 
 	return NULL;
 }
 
 static void spawn_spammer(void)
 {
-	pthread_barrier_t barrier;
-
-	pthread_barrier_init(&barrier, NULL, 2);
-	pthread_create(&spammer, NULL, spam_libpatch, &barrier);
-	pthread_barrier_wait(&barrier);
+	pthread_create(&spammer, NULL, spam_libpatch, NULL);
 }
 
 static void kill_spammer(void)
 {
-	pthread_cancel(spammer);
 	pthread_join(spammer, NULL);
 }
 
@@ -289,11 +266,8 @@ int main (int argc, char *argv[])
 	threads = calloc(sizeof(pthread_t), N_thread);
 
 	pthread_barrier_init(&barrier, NULL, N_thread + 1);
-
 	for (size_t i=0; i<N_thread; ++i) {
-		pthread_create(&threads[i], NULL,
-			       do_benchmark,
-			       &barrier);
+		pthread_create(&threads[i], NULL, do_benchmark, &barrier);
 	}
 
 	/* Start base */
@@ -307,14 +281,18 @@ int main (int argc, char *argv[])
 		init_libpatch(PATCH_FENTRY);
 		pthread_barrier_wait(&barrier);
 	} else if (streq("patch-toggle", type)) {
+		pthread_barrier_wait(&barrier);
 		spawn_spammer();
 		has_spammer = true;
-		pthread_barrier_wait(&barrier);
 #endif
 	} else {
 		fprintf(stderr, "Unknown type %s\n", type);
 		return EXIT_FAILURE;
 	}
+
+#ifdef WITHOUT_PATCH
+	kill(getppid(), SIGUSR1);
+#endif
 
 	avg = 0.0f;
 	for (size_t i=0; i<N_thread; ++i) {

@@ -126,19 +126,6 @@ static void compute_patch_region(struct patch_struct *patch)
 #undef JMP32
 }
 
-#include <signal.h>
-#include <sys/syscall.h>
-#include <unistd.h>
-#include <dirent.h>
-#include <sys/types.h>
-#include <fcntl.h>
-#include <stdio.h>
-
-int tgkill(pid_t tgid, pid_t tid, int sig)
-{
-	return syscall(SYS_tgkill, tgid, tid, sig);
-}
-
 static struct patch_struct **patches_list;
 
 static void lock_patch(struct patch_struct *patch)

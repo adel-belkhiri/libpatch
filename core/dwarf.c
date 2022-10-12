@@ -333,8 +333,7 @@ patch_err init_dwarf(char **dpaths, const char *filter_module)
 		goto fail_report;
 	}
 
-	/* FIXME:  What does this return? */
-	dwfl_report_end(handle, NULL, NULL);
+	(void) dwfl_report_end(handle, NULL, NULL);
 
 	if (filter_module) {
 		regcomp(&preg, filter_module, REG_EXTENDED | REG_NOSUB);

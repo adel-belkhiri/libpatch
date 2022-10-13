@@ -203,7 +203,7 @@ static void do_instrumentation(struct function *functions, size_t *functions_cnt
 	ensure_patch(patch_drop_results, results, results_cnt);
 
 	patch_uninstall_all();
-	patch_gc();
+	patch_gc(PATCH_GC_ALL, 0);
 }
 
 static uint64_t do_fentry_instrumentation(struct function *functions,
@@ -250,7 +250,7 @@ static uint64_t do_fentry_instrumentation(struct function *functions,
 
 	patch_commit(&results, &results_cnt);
 	patch_uninstall_all();
-	patch_gc();
+	patch_gc(PATCH_GC_ALL, 0);
 
 	*fentry_total = total;
 

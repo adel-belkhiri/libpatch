@@ -29,7 +29,9 @@
     (queue                   (int "patch_queue" uint64 '*))
     (cancel                  (int "patch_cancel" uint64))
     (commit                  (int "patch_commit" '* '*))
-    (drop-results            (int "patch_drop_results" '* size_t)))
+    (drop-results            (int "patch_drop_results" '* size_t))
+    (gc                      (int "patch_gc" uint64 uint64))
+    (unwind                  (int "patch_unwind" size_t)))
 
   (load-and-link-interface <patch-public-api>
                            "libpatch"
@@ -72,6 +74,12 @@
 
 (define-public PATCH_FENTRY (ash 1 0))
 (define-public PATCH_POST_PROBE (ash 1 1))
+
+(define-public PATCH_GC_PFLOW (ash 1 0))
+(define-public PATCH_GC_DFUNC (ash 1 0))
+(define-public PATCH_GC_ALL (logior PATCH_GC_PFLOW PATCH_GC_DFUNC))
+
+(define-public PATCH_GC_PFLOW_SYNC (ash 1 0))
 
 ;;; Typedefs.
 (define <patch-type/probe> '*)

@@ -349,14 +349,22 @@ static void wait_for_thread_pflow(struct pflow *pflow, pid_t tid)
 	tracef("thread %d is now out of all critical regions", tid);
 }
 
-static int wait_for_thread(void *nil, pid_t tid)
-{
-	(void)nil;
+struct closure {
+	u64            policies;
+	struct pflow **preserved;
+	size_t         preserved_cnt;
+	size_t         preserved_len;
+};
 
+static int check_pflows(void *closure_raw, pid_t tid)
+{
 	unw_addr_space_t as;
 	void *handle;
 	unw_cursor_t cur;
 	struct pflow *pflow;
+	struct closure *closure;
+
+	closure = cast(struct closure*, closure_raw);
 
 	as     = unw_create_addr_space(&_UPT_accessors, 0);
 	handle = _UPT_create(tid);
@@ -377,7 +385,18 @@ static int wait_for_thread(void *nil, pid_t tid)
 	unw_destroy_addr_space(as);
 
 	if (pflow) {
-		wait_for_thread_pflow(pflow, tid);
+		if (PATCH_GC_PFLOW_SYNC & closure->policies) {
+			wait_for_thread_pflow(pflow, tid);
+		} else {
+			if (closure->preserved_cnt == closure->preserved_len){
+				closure->preserved_len *= 2;
+				closure->preserved = xrealloc(closure->preserved,
+							      sizeof(struct pflow) *
+							      closure->preserved_len);
+			}
+
+			closure->preserved[closure->preserved_cnt++] = pflow;
+		}
 	}
 
 	return 0;
@@ -410,19 +429,67 @@ static void sort_modules_reclamations(void)
 	}
 }
 
-static patch_err run_gc(void)
+static patch_err run_gc(uint64_t policies,
+			struct pflow ***preserved,
+			size_t *preserved_cnt)
 {
+	struct closure c;
+	patch_err err;
+
 	sort_modules_reclamations();
-	return apply_to_all_threads(wait_for_thread, NULL);
+
+	c.policies      = policies;
+	c.preserved     = xmalloc(sizeof(struct pflow*));
+	c.preserved_cnt = 0;
+	c.preserved_len = 1;
+
+	err = apply_to_all_threads(check_pflows, &c);
+
+	*preserved     = c.preserved;
+	*preserved_cnt = c.preserved_cnt;
+
+	return err;
 }
 
-static void notify_modules(void)
+/* FIXME: O(k * n * m) */
+static void filter_module_reclamation(struct mod *mod,
+				      struct pflow **preserved,
+				      size_t preserved_cnt)
+{
+	for (size_t i=0; i<preserved_cnt; ++i) {
+		for (size_t j=0; j<buf_cnt(mod->to_reclaim); ++j) {
+
+			struct pflow_entry *entry;
+
+			cds_list_for_each_entry(entry, &(preserved[i]->head), node) {
+				if (entry->region.begin == mod->to_reclaim[j].begin) {
+					struct mod_region *last;
+
+					last = buf_pop(mod->to_reclaim);
+
+					if (!last) {
+						return;
+					}
+
+					mod->to_reclaim[j] = *last;
+
+					goto next;
+				}
+			}
+		}
+	next: { }
+	}
+}
+
+static void notify_modules(struct pflow **preserved, size_t preserved_cnt)
 {
 	struct mod *mod;
 
 	buf_for_each(mod, modules) {
 
 		struct mod_region *region;
+
+		filter_module_reclamation(mod, preserved, preserved_cnt);
 
 		mod->reclaim(mod->to_reclaim, buf_cnt(mod->to_reclaim));
 
@@ -435,16 +502,30 @@ static void notify_modules(void)
 }
 
 __public
-patch_err patch_gc(void)
+patch_err patch_gc(uint64_t what, uint64_t policies)
 {
 	patch_err err;
 
 	tracef("patch_gc()");
 
-	err = run_gc();
+	err = PATCH_OK;
 
-	if (PATCH_OK == err) {
-		notify_modules();
+	if (PATCH_GC_DFUNC & what) {
+		/* TODO: Implement reclamation of dfunc. */
+	}
+
+	if (PATCH_GC_PFLOW & what) {
+
+		struct pflow **preserved;
+		size_t preserved_cnt;
+
+		err = run_gc(policies, &preserved, &preserved_cnt);
+
+		if (PATCH_OK == err) {
+			notify_modules(preserved, preserved_cnt);
+		}
+
+		xfree(preserved);
 	}
 
 	return err;

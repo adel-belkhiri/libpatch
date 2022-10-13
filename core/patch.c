@@ -750,7 +750,7 @@ patch_err patch_fini(void)
 
 	ret = patch_uninstall_all();
 
-	patch_gc();
+	patch_gc(PATCH_GC_PFLOW, PATCH_GC_PFLOW_SYNC);
 
 	synchronize_maps(NULL);
 

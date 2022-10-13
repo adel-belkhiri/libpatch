@@ -14,6 +14,30 @@
 #  include <libpatch/x86_64/patch.h>
 #endif
 
+/*
+ * Operation flags.
+ */
+#define PATCH_FENTRY                 (1 << 0x0)
+#define PATCH_POST_PROBE             (1 << 0x1)
+
+/**
+ * Garbage collector.
+ *
+ * PATCH_GC_PFLOW: Reclaim patch flow nodes.
+ * PATCH_GC_DFUNC: Reclaim disassembled functions.
+ * PATCH_GC_ALL: Reclaim everything.
+ */
+#define PATCH_GC_PFLOW               (1 << 0x0)
+#define PATCH_GC_DFUNC               (1 << 0x1)
+#define PATCH_GC_ALL                 (PATCH_GC_PFLOW | PATCH_GC_DFUNC)
+
+/**
+ * Garbage collector policies.
+ *
+ * PATCH_GC_PFLOW_SYNC: Busy loop until all pflow can be reclaimed.
+ */
+#define PATCH_GC_PFLOW_SYNC          (1 << 0x0)
+
 typedef enum patch_err {
 	PATCH_BUG = -1,		/*< Internal use only.	        */
 	PATCH_OK,
@@ -98,16 +122,10 @@ typedef struct patch_op {
 	void         *data;	  /*< User data for this operation.  Can be useful in result. */
 } patch_op;
 
-/*
- * Operation flags.
- */
-#define PATCH_FENTRY                 (1 << 0x0)
-#define PATCH_POST_PROBE             (1 << 0x1)
-
 /**
  * patch_init() - Initialize libpatch before doing anything else.
  *
- * @opts:  Some options to enable.
+ * @opts:  Some options to configure.
  *
  * @opts_cnt:  Number of options in @opts.
  *
@@ -116,6 +134,8 @@ typedef struct patch_op {
  * %PATCH_OK if initialization succeeded.
  *
  * %PATCH_ECONF if there was a configuration error dues to @opts.
+ *
+ * NOTE: Options unsupported by the library are silently ignored.
  */
 extern patch_err patch_init(const patch_opt *opts, size_t opts_cnt);
 
@@ -151,15 +171,7 @@ extern patch_err patch_fini(void);
  *
  * %PATCH_OK: The operation has been scheduled and @op->cookie was written to.
  *
- * If @op->type is %PATCH_OP_INSTALL:
- *
- * %PATCH_EINVAL: @addr is zero and @func is %NULL.
- * %PATCH_EINVAL: @addr is not on an instruction boundary.
- * %PATCH_EINVAL: @addr can not be resolved by dladdr().
- * %PATCH_EINVAL: @addr is not in a function.
- * %PATCH_EINVAL: @func can not be resolved by dlsym().
- * %PATCH_EINVAL: @func_insn_offset is bigger than instruction count of @func.
- * %PATCH_EINVAL: @op is not a valid operation.
+ * Many thing can fail here.  Lookups for the error code or enable tracing.
  */
 extern patch_err patch_queue(uint64_t flags, patch_op *op);
 
@@ -172,10 +184,19 @@ extern patch_err patch_queue(uint64_t flags, patch_op *op);
  *
  * %PATCH_OK if the pending operation was canceled.
  *
- * %PATCH_EINVAL if not pending operation match @cookie.
+ * %PATCH_EINVAL if no pending operation has @cookie.
  */
 extern patch_err patch_cancel(uint64_t cookie);
 
+/**
+ * patch_uninstall_all() - Uninstall all patches.
+ *
+ * Return:
+ *
+ * %PATCH_OK if all patches have been uninstalled.
+ *
+ * Otherwise, an error from patch_commit() is returned.
+ */
 extern patch_err patch_uninstall_all(void);
 
 /**
@@ -199,6 +220,8 @@ extern patch_err patch_commit(patch_result **results, size_t *results_count);
  *
  * @results:  Results to free.
  *
+ * @results_cnt: Size of @results.
+ *
  * Return: %PATCH_OK.
  */
 extern patch_err patch_drop_results(patch_result *results, size_t results_cnt);
@@ -206,15 +229,21 @@ extern patch_err patch_drop_results(patch_result *results, size_t results_cnt);
 /**
  * patch_gc() -	Garbage collect memory used by patches.
  *
+ * @what: What to reclaim.
+ *
+ * @policies: How to reclaim.
+ *
  * Return:
  *
  * %PATCH_OK: Garbage collection was correcty done.
  *
  * %PATCH_ESYS: System error while trying to garbage collect.
  *
- * %PATCH_EGC: Error in gabage collector process.
+ * %PATCH_EGC: Error in garbage collector sub-process.
+ *
+ * NOTE: Error in the GC are only for PATCH_GC_PFLOW.
  */
-extern patch_err patch_gc(void);
+extern patch_err patch_gc(uint64_t what, uint64_t policies);
 
 
 /* The following functions act on the calling thread. */

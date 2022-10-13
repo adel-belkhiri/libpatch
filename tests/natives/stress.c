@@ -188,7 +188,7 @@ int main(void)
 	for (size_t i=0; i<max_loop; ++i) {
 		install_probe();
 		uninstall_probe();
-		patch_gc();
+		patch_gc(PATCH_GC_PFLOW, 0);
 	}
 
 	ensure_patch(patch_fini);

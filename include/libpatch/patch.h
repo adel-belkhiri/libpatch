@@ -269,4 +269,49 @@ extern patch_err patch_gc(uint64_t what, uint64_t policies);
  */
 extern patch_err patch_unwind(size_t at);
 
+typedef void *patch_coroutine_t;
+
+/**
+ * patch_make_coroutine() - Create a handle for a new coroutine.
+ *
+ * @handle: Pointer filled with a handle for a new coroutine.
+ *
+ * Return:
+ *
+ * Always returns %PATCH_OK.
+ */
+extern patch_err patch_make_coroutine(patch_coroutine_t *handle);
+
+/**
+ * patch_switch_coroutine() - Notify libpatch about switch of coroutine.
+ *
+ * @handle: Handle of the coroutine to switch to.
+ *
+ * Return:
+ *
+ * %PATCH_OK: If the switch was made.
+ *
+ * %PATCH_EINVAL: If @handle is not a valid.
+ *
+ * NOTE: After that call, the current coroutine of the thread is the one
+ * identified by @handle.
+ */
+extern patch_err patch_switch_coroutine(patch_coroutine_t handle);
+
+/**
+ * patch_switch_coroutine() - Drop a coroutine.
+ *
+ * @handle: Handle of the coroutine to drop.
+ *
+ * Return:
+ *
+ * %PATCH_OK: If the coroutine was freed.
+ *
+ * %PATCH_EINVAL: If @handle is not a valid.
+ *
+ * NOTE: If dropping the current coroutine, then libpatch will switch to the
+ * default stack, that is the one for real thread from the view of the kernel.
+ */
+extern patch_err patch_drop_coroutine(patch_coroutine_t handle);
+
 #endif

@@ -9,6 +9,8 @@
 
 #include "libpatch/patch.h"
 
+#include "utils/list.h"
+
 struct post_handler_info {
 	patch_probe probe;
 	uptr        k;
@@ -23,9 +25,17 @@ struct ret_handler_info {
 	void        *user_data;
 };
 
+struct coroutine {
+	struct cds_list_head     node;
+	struct ret_handler_info *ret_stack;
+};
+
+
 struct tls_infos {
 	struct post_handler_info  post_info;
-	struct ret_handler_info  *ret_stack;
+	struct ret_handler_info  *current_ret_stack;
+	struct ret_handler_info  *default_ret_stack;
+	struct cds_list_head      coroutines;
 	void                     *dyn_execute;
 	void                     *dyn_write;
 };

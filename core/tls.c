@@ -14,6 +14,10 @@
 
 static pthread_key_t tls_infos_key;
 
+/*
+ * FIXME: Should we also free coroutines?  Is it a bug from the runtime if not
+ * all coroutines from a user thread are freed?
+ */
 static void drop_tls_infos(void *olx_raw)
 {
 	struct tls_infos *olx;
@@ -26,7 +30,7 @@ static void drop_tls_infos(void *olx_raw)
 		munmap(olx->dyn_write, system_page_size);
 	}
 
-	buf_del(olx->ret_stack);
+	buf_del(olx->default_ret_stack);
 
 	xfree(olx);
 }
@@ -39,7 +43,7 @@ static struct tls_infos *make_tls_infos(void)
 	flags = 0;
 	infos = xmalloc(sizeof(*infos));
 
-	buf_new(infos->ret_stack);
+	buf_new(infos->default_ret_stack);
 
 	if (enable_wxe) {
 		flags |= ALLOC_PAGE_WXORX;
@@ -48,6 +52,10 @@ static struct tls_infos *make_tls_infos(void)
 	infos->dyn_write = alloc_page("tls-infos",
 				      flags, 1, 0,
 				      &infos->dyn_execute);
+
+	infos->current_ret_stack = infos->default_ret_stack;
+
+	CDS_INIT_LIST_HEAD(&infos->coroutines);
 
 	return infos;
 }

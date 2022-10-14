@@ -9,6 +9,7 @@
 
 static inline bool is_patch_leaf(const struct patch_struct *patch)
 {
+	assert(patch->tp.dfunc);
 	return 1 == patch->tp.dfunc->arch.is_leaf;
 }
 

@@ -29,10 +29,33 @@ static patch_err make_patch(const struct patch_tp *tp, struct patch_struct **ppa
 {
 	struct patch_struct *patch;
 	patch_err err;
+	size_t region_size;
 
 	patch = xmalloc(sizeof(*patch));
 
-	patch->tp = *tp;
+	patch->patch_addr.ex = cast(void*, tp_origin(tp));
+
+	/*
+	 * FIXME:
+	 *
+	 * It's possible that the program as dlopened a library.  We should
+	 * parse /proc/self/maps again.
+	 */
+	if (!wxe_fill_writable(&patch->patch_addr)) {
+		panic("Unknown mapping %p", patch->patch_addr.ex);
+	}
+
+	memcpy(&patch->tp, tp, sizeof(struct patch_tp));
+
+	region_size = patch->tp.dfunc->insns_cnt - patch->tp.func_off;
+
+	if (region_size > MAX_REGION_INSN) {
+		region_size = MAX_REGION_INSN;
+	}
+
+	for (size_t i=0; i<region_size; ++i) {
+		patch->insn_sizes[i] = patch_insn(patch, i)->size;
+	}
 
 	err = make_patch_arch(patch);
 
@@ -139,13 +162,18 @@ struct patch_struct_ref *find_patch(uptr at, struct cds_hlist_head *map)
 	cds_hlist_for_each_entry_2(ref, head, hnode) {
 
 		struct patch_struct *patch;
+		uptr addr;
 
 		patch = ref->patch;
 
+		addr = cast(uptr, patch->patch_addr.ex);
+
 		for (size_t i=0; i<patch->region_insns_cnt; ++i) {
-			if (patch_insn(patch, i)->address == at) {
+			if (addr == at) {
 				return ref;
 			}
+
+			addr += patch->insn_sizes[i];
 		}
 	}
 
@@ -214,23 +242,11 @@ static patch_err add_patch(struct patch_tp *tp,
 		goto cant_patch;
 	}
 
-	/* For W^X. */
-	patch->patch_addr.ex = cast(void*, patch_insn(patch, 0)->address);
-
-	/*
-	 * FIXME:
-	 *
-	 * It's possible that the program as dlopened a library.  We should
-	 * parse /proc/self/maps again.
-	 */
-	if (!wxe_fill_writable(&patch->patch_addr)) {
-		panic("Unknown mapping %p", patch->patch_addr.ex);
-	}
 
 	/* Check if collision. */
 	for (size_t i=0; i<patch->region_insns_cnt; ++i) {
 
-		uptr addr = patch_insn(patch, i)->address;
+		uptr addr = patch_insn_addr(patch, i);
 
 		if (find_patch(addr, map)) {
 			ret = PATCH_EEXIST;
@@ -252,7 +268,7 @@ static patch_err add_patch(struct patch_tp *tp,
 
 		assert_pow2(hash_table_bucket_count);
 
-		addr  = patch_insn(patch, i)->address;
+		addr  = patch_insn_addr(patch, i);
 		index = addr & (hash_table_bucket_count - 1);
 		head  = &map[index];
 
@@ -276,7 +292,7 @@ static void remove_patch(struct patch_struct *patch, struct cds_hlist_head *map)
 		uptr addr;
 		size_t index;
 
-		addr  = patch_insn(patch, i)->address;
+		addr  = patch_insn_addr(patch, i);
 		index = addr & (hash_table_bucket_count - 1);
 		head  = &map[index];
 
@@ -300,6 +316,7 @@ struct pending_op {
 
 static void drop_pending_op(struct pending_op *op)
 {
+	release_dfunc(op->tp.dfunc);
 	cds_list_del(&op->node);
 	xfree(op);
 }
@@ -396,6 +413,8 @@ patch_err patch_queue(u64 flags, patch_op *op)
 	pop->tp.func_off   = func_insn_offset;
 	pop->err           = false;
 
+	acquire_dfunc(dfunc);
+
 	pop->cookie = op->cookie = next_cookie++;
 
 	cds_list_add_tail(&pop->node, Q);
@@ -421,16 +440,13 @@ patch_err patch_uninstall_all(void)
 	ret = PATCH_OK;
 
 	cds_list_for_each_entry(patch, &patches_list, node) {
-		struct pending_op *pop;
 
-		pop = make_pending_op();
+		patch_op op = {
+			.type            = PATCH_OP_UNINSTALL,
+			.addr.patch_addr = patch_origin(patch)
+		};
 
-		pop->type = PATCH_OP_UNINSTALL;
-		pop->err  = false;
-
-		memcpy(&pop->tp, &patch->tp, sizeof(struct patch_tp));
-
-		cds_list_add_tail(&pop->node, &to_unpatch);
+		patch_queue(0, &op);
 	}
 
 	if (PATCH_OK != patch_commit(&results, &results_count)) {
@@ -750,7 +766,7 @@ patch_err patch_fini(void)
 
 	ret = patch_uninstall_all();
 
-	patch_gc(PATCH_GC_PFLOW, PATCH_GC_PFLOW_SYNC);
+	patch_gc(PATCH_GC_ALL, PATCH_GC_PFLOW_SYNC);
 
 	synchronize_maps(NULL);
 

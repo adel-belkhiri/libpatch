@@ -27,12 +27,12 @@
 
 #include "begin-arch-internal.h"
 
-#define RETURN_ERR_PRIMITIVE(var, val)         \
-       ({                                      \
-               typeof(val) var = val;          \
-               assert(var >= PATCH_OK);        \
-               return var;                     \
-       })
+#define RETURN_ERR_PRIMITIVE(var, val)		\
+	({                                      \
+		typeof(val) var = val;          \
+		assert(var >= PATCH_OK);        \
+		return var;                     \
+	})
 #define RETURN_ERR(val) RETURN_ERR_PRIMITIVE(MAKE_ID(check_err_), val)
 
 #define MAX_INSN_SIZE 16
@@ -59,6 +59,7 @@ struct patch_tp {
 
 static inline uptr tp_origin(const struct patch_tp *tp)
 {
+	assert(tp->dfunc);
 	return tp->dfunc->insns[tp->func_off].address;
 }
 
@@ -73,11 +74,13 @@ struct patch_struct {
 	struct region olx;
 	struct wxe_addr patch_addr;
 
+	struct patch_tp tp;
+
 	uptr trampoline;
 	uptr wr_trampoline;
 
-	struct patch_tp tp;
 	u16 olx_offsets[MAX_REGION_INSN];
+	u8 insn_sizes[MAX_REGION_INSN];
 	u8 region[MAX_REGION_SIZE];
 	u8 region_insns_cnt;
 };
@@ -89,13 +92,21 @@ struct patch_struct_ref {
 
 static inline cs_insn *patch_insns(const struct patch_struct *patch)
 {
+	assert(patch->tp.dfunc);
 	return &patch->tp.dfunc->insns[patch->tp.func_off];
 }
 
 static inline cs_insn *patch_insn(const struct patch_struct *patch, size_t i)
 {
+	assert(patch->tp.dfunc);
 	assert(i < patch->tp.dfunc->insns_cnt - patch->tp.func_off);
 	return &patch_insns(patch)[i];
+}
+
+static inline u8 patch_insn_size(const struct patch_struct *patch, size_t i)
+{
+	assert(i < patch->region_insns_cnt);
+	return patch->insn_sizes[i];
 }
 
 static inline uptr patch_head(const struct patch_struct *patch)
@@ -105,16 +116,31 @@ static inline uptr patch_head(const struct patch_struct *patch)
 
 static inline uptr patch_origin(const struct patch_struct *patch)
 {
-	return cast(uptr, patch_insn(patch, 0)->address);
+	return cast(uptr, patch->patch_addr.ex);
 }
 
 static inline size_t patch_size(const struct patch_struct *patch)
 {
 	size_t size = 0;
 	for (size_t i=0; i<patch->region_insns_cnt; ++i){
-		size += patch_insn(patch, i)->size;
+		size += patch->insn_sizes[i];
 	}
 	return size;
+}
+
+static inline uptr patch_insn_addr(const struct patch_struct *patch, size_t at)
+{
+	size_t addr;
+
+	assert(at < patch->region_insns_cnt);
+
+	addr = patch_origin(patch);
+
+	for (size_t i=0; i<at; ++i) {
+		addr += patch->insn_sizes[i];
+	}
+
+	return addr;
 }
 
 static inline uptr patch_end(const struct patch_struct *patch)

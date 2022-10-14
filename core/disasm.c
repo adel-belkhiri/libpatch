@@ -73,6 +73,22 @@ static struct dfunc *lookup_dfunc(uptr addr)
 	return NULL;
 }
 
+void flush_disasm_cache(void)
+{
+	for (size_t i=0; i<hash_table_bucket_count; ++i) {
+
+		struct dfunc *dfunc, *tmp;
+
+		cds_hlist_for_each_entry_safe_2(dfunc, tmp,
+						&dfunc_cache[i],
+						hnode) {
+			if (0 == dfunc->ref_cnt) {
+				drop_dfunc(dfunc);
+			}
+		}
+	}
+}
+
 patch_err init_disasm(void)
 {
 	struct opt {
@@ -101,8 +117,8 @@ patch_err init_disasm(void)
 		err = cs_option(disassembler, opts[i].type, opts[i].value);
 		if (err) {
 			tracef("cs_option(%d, %zu): %s",
-				 opts[i].type, opts[i].value,
-				 cs_strerror(err));
+			       opts[i].type, opts[i].value,
+			       cs_strerror(err));
 			ret = PATCH_EDISASM;
 			goto option_err;
 		}
@@ -127,16 +143,7 @@ patch_err fini_disasm(void)
 	patch_err ret;
 	cs_err err;
 
-	for (size_t i=0; i<hash_table_bucket_count; ++i) {
-
-		struct dfunc *dfunc, *tmp;
-
-		cds_hlist_for_each_entry_safe_2(dfunc, tmp,
-						&dfunc_cache[i],
-						hnode) {
-			drop_dfunc(dfunc);
-		}
-	}
+	flush_disasm_cache();
 
 	err = cs_close(&disassembler);
 
@@ -199,7 +206,7 @@ static patch_err found_offset(uptr addr, const struct dfunc *dfunc, size_t *insn
 
 		if (insn_addr > addr) {
 			tracef("Found %p in <%s> but address is not aligned on instruction boundary",
-				 cast(void*, addr), dfunc->sym);
+			       cast(void*, addr), dfunc->sym);
 			break;
 		}
 

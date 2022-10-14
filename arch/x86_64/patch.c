@@ -58,7 +58,24 @@ static void store_jmp(struct patch_struct *patch, uptr at)
 	store_byte(at, 0xe9);
 }
 
-static void compute_patch_region(struct patch_struct *patch)
+static void compute_restored_region(struct patch_struct *patch)
+{
+	u8 *region;
+
+	region = patch->region;
+	for (size_t i=0; i<patch->region_insns_cnt; ++i) {
+
+		cs_insn *insn = patch_insn(patch, i);
+
+		memcpy(region, insn->bytes, insn->size);
+
+		region += insn->size;
+	}
+
+	assert(MAX_REGION_SIZE >= region - patch->region);
+}
+
+static void compute_patched_region(struct patch_struct *patch)
 {
 #define JMP8  0xeb
 #define JMP32 0xe9
@@ -93,12 +110,12 @@ static void compute_patch_region(struct patch_struct *patch)
 		break;
 	case ARCH_ALGO_ALIAS:
 		region[k++] = JMP32;
-		for (size_t bi=patch->arch.nop_pad+1; bi<patch_insn(patch, 0)->size; ++bi) {
+		for (size_t bi=patch->arch.nop_pad+1; bi<patch_insn_size(patch, 0); ++bi) {
 			region[k++] = jmp_off & 0xff;
 			jmp_off >>= 8;
 		}
 		for (size_t i=1; i<patch->region_insns_cnt; ++i) {
-			for (size_t bi=0; bi<patch_insn(patch, i)->size; ++bi) {
+			for (size_t bi=0; bi<patch_insn_size(patch, i); ++bi) {
 				region[k++] = patch_insn(patch, i)->bytes[bi];
 			}
 		}
@@ -140,7 +157,7 @@ static void lock_patch(struct patch_struct *patch)
 
 		ptrdiff_t diff;
 
-		diff = cast(void*, patch_insn(patch, i)->address) - origin;
+		diff = cast(void*, patch_insn_addr(patch, i)) - origin;
 
 		assert(diff >= 0);
 		head[diff] = trap_byte;
@@ -291,11 +308,11 @@ void patch_end_arch(void)
 
 			ptrdiff_t diff;
 
-			diff = (cast(void*, patch_insn(patch, i)->address) -
+			diff = (cast(void*, patch_insn_addr(patch, i)) -
 				origin);
 
 			assert(diff >= 0);
-			for (size_t bi=1; bi<patch_insn(patch, i)->size; ++bi) {
+			for (size_t bi=1; bi<patch_insn_size(patch, i); ++bi) {
 				head[diff + bi] = patch->region[diff + bi];
 			}
 		}
@@ -321,7 +338,7 @@ void patch_end_arch(void)
 
 			ptrdiff_t diff;
 
-			diff = (cast(void*, patch_insn(patch, i)->address) -
+			diff = (cast(void*, patch_insn_addr(patch, i)) -
 				origin);
 
 			assert(diff >= 0);
@@ -331,10 +348,17 @@ void patch_end_arch(void)
 
 	sync_cores();
 
-	/* Set jump at the head of the first instruction */
+	/*
+	 * Set jump at the head of the first instruction.
+	 *
+	 * We also don't need the disassembled instruction anymore, but we do
+	 * need the original bytes.
+	 */
 	buf_for_each(it, patches_list) {
 		patch = *it;
 		cast(u8*, patch_head(patch))[0] = patch->region[0];
+		compute_restored_region(patch);
+		patch->tp.dfunc = NULL;
 	}
 
 	sync_cores();
@@ -378,12 +402,12 @@ void unpatch_end_arch(void)
 
 			ptrdiff_t diff;
 
-			diff = (cast(void*, patch_insn(patch, i)->address) -
+			diff = (cast(void*, patch_insn_addr(patch, i)) -
 				origin);
 
 			assert(diff >= 0);
-			for (size_t bi=1; bi<patch_insn(patch, i)->size; ++bi) {
-				head[diff + bi] = patch_insn(patch, i)->bytes[bi];
+			for (size_t bi=1; bi<patch_insn_size(patch, i); ++bi) {
+				head[diff + bi] = patch->region[diff + bi];
 			}
 		}
 	}
@@ -404,11 +428,11 @@ void unpatch_end_arch(void)
 
 			ptrdiff_t diff;
 
-			diff = (cast(void*, patch_insn(patch, i)->address) -
+			diff = (cast(void*, patch_insn_addr(patch, i)) -
 				origin);
 
 			assert(diff >= 0);
-			head[diff] = patch_insn(patch, i)->bytes[0];
+			head[diff] = patch->region[diff];
 		}
 	}
 
@@ -416,7 +440,7 @@ void unpatch_end_arch(void)
 
 	buf_for_each(it, patches_list) {
 		patch = *it;
-		cast(u8*, patch_head(patch))[0] = patch_insn(patch, 0)->bytes[0];
+		cast(u8*, patch_head(patch))[0] = patch->region[0];
 	}
 
 	sync_cores();
@@ -572,7 +596,9 @@ static bool is_insn_bb_entry(const struct patch_struct *patch, size_t i)
 	uptr *bb_entry;
 	uptr addr;
 
-	addr = patch_insn(patch, i)->address;
+	addr = patch_insn_addr(patch, i);
+
+	assert(patch->tp.dfunc);
 
 	buf_for_each(bb_entry, patch->tp.dfunc->arch.bb_entries) {
 		if (*bb_entry == addr) {
@@ -595,7 +621,7 @@ static void compute_patch_window(struct patch_struct *patch, size_t nop_pad)
 
 	patch->region_insns_cnt = 1;
 
-	total_size = patch_insn(patch, 0)->size - nop_pad;
+	total_size = patch_insn_size(patch, 0) - nop_pad;
 
 	for (i=1; i<max_i && total_size < CALL_INSN_SIZE; ++i) {
 		total_size += patch_insn(patch, i)->size;
@@ -745,7 +771,7 @@ static patch_err try_nop_jmp(struct patch_struct *patch)
 	base = patch_origin(patch) + 2;
 
 	/* Our single instruction is large enough. */
-	if (patch_insn(patch, 0)->size >= 2) {
+	if (patch_insn_size(patch, 0) >= 2) {
 		goto fit;
 	}
 
@@ -852,8 +878,8 @@ static patch_err do_try_alias(struct patch_struct *patch, size_t padding)
 	k   = 0;
 
 	/* Any bytes for first instruction. */
-	assert(patch_insn(patch, 0)->size >= padding + 1U);
-	for (size_t j=0; j<patch_insn(patch, 0)->size - padding - 1U; ++j) {
+	assert(patch_insn_size(patch, 0) >= padding + 1U);
+	for (size_t j=0; j<patch_insn_size(patch, 0) - padding - 1U; ++j) {
 		assert(k < ARCH_JMP_PATTERN_BYTE_CNT);
 		pattern.bytes[k++].type = PATTERN_ANY;
 	}
@@ -909,7 +935,7 @@ static patch_err do_try_punning(struct patch_struct *patch, size_t padding)
 	k = 0;
 
 	/* First instruction is any. */
-	for (size_t j=0; j<patch_insn(patch, 0)->size - padding - 1U; ++j) {
+	for (size_t j=0; j<patch_insn_size(patch, 0) - padding - 1U; ++j) {
 		assert(k < ARCH_JMP_PATTERN_BYTE_CNT);
 		pattern.bytes[k++].type = PATTERN_ANY;
 	}
@@ -974,7 +1000,7 @@ static patch_err try_alias(struct patch_struct *patch)
 		goto out;
 	}
 
-	for (size_t padding=0; padding<patch_insn(patch, 0)->size; ++padding) {
+	for (size_t padding=0; padding<patch_insn_size(patch, 0); ++padding) {
 		ret = do_try_alias(patch, padding);
 		if (PATCH_OK == ret) {
 			break;
@@ -989,7 +1015,7 @@ static patch_err try_punning(struct patch_struct *patch)
 
 	ret = PATCH_EFAIL;
 
-	for (size_t padding=0; padding<patch_insn(patch, 0)->size; ++padding) {
+	for (size_t padding=0; padding<patch_insn_size(patch, 0); ++padding) {
 		ret = do_try_punning(patch, padding);
 		if (PATCH_OK == ret) {
 			break;
@@ -1081,7 +1107,7 @@ patch_err make_patch_arch(struct patch_struct *patch)
 	ret = do_make_patch_arch(patch);
 
 	if (PATCH_OK == ret) {
-		compute_patch_region(patch);
+		compute_patched_region(patch);
 		make_patch_olx(patch);
 		fill_trampoline(patch);
 	} else {

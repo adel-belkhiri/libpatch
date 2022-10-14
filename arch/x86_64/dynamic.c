@@ -47,13 +47,18 @@ void on_trap(int sig, siginfo_t *info, void *ucontext)
 			mctx->gregs[REG_RIP] = patch->trampoline;
 		} else {
 			ssize_t olx_offset;
+			uptr addr;
+
+			addr = (cast(uptr, patch_origin(patch)) +
+				patch->insn_sizes[0]);
 
 			olx_offset = -1;
 			for (size_t i=1; i<patch->region_insns_cnt; ++i) {
-				if (patch_insn(patch, i)->address == rip) {
+				if (addr == rip) {
 					olx_offset = patch->olx_offsets[i];
 					break;
 				}
+				addr += patch->insn_sizes[i];
 			}
 
 			assert(olx_offset >= 0);

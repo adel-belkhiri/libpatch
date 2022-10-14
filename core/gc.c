@@ -511,7 +511,7 @@ patch_err patch_gc(uint64_t what, uint64_t policies)
 	err = PATCH_OK;
 
 	if (PATCH_GC_DFUNC & what) {
-		/* TODO: Implement reclamation of dfunc. */
+		flush_disasm_cache();
 	}
 
 	if (PATCH_GC_PFLOW & what) {

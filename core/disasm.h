@@ -18,6 +18,7 @@
  * Disassembled function.
  */
 struct dfunc {
+	u64                   ref_cnt;
 	struct cds_hlist_node hnode;
 	char                 *sym;
 	cs_insn              *insns;
@@ -26,10 +27,23 @@ struct dfunc {
 	struct dfunc_arch     arch;
 };
 
+static inline void acquire_dfunc(struct dfunc *dfunc)
+{
+	++dfunc->ref_cnt;
+}
+
+static inline void release_dfunc(struct dfunc *dfunc)
+{
+	assert(dfunc->ref_cnt > 0);
+	--dfunc->ref_cnt;
+}
+
 extern patch_err disasm_at(u64 flags, uptr addr, size_t *insn_offset, struct dfunc **pdfunc);
 extern patch_err disasm_at2(u64 flags, const char *fsym, size_t *insn_offset, struct dfunc **pdfunc);
 extern patch_err init_disasm(void);
 extern patch_err fini_disasm(void);
+
+extern void flush_disasm_cache(void);
 
 /* Arch specific. */
 extern void make_dfunc_arch(struct dfunc *dfunc, struct dfunc_arch *dfunca);

@@ -9,6 +9,19 @@
 
 #include <lttng/tracepoint.h>
 
+LTTNG_UST_TRACEPOINT_EVENT(
+    libpatch,
+    x86_64_patch,
+    LTTNG_UST_TP_ARGS(
+        uintptr_t, origin,
+        const char *, algorithm
+    ),
+    LTTNG_UST_TP_FIELDS(
+        lttng_ust_field_integer(uintptr_t, origin, origin)
+        lttng_ust_field_string(algorithm, algorithm)
+    )
+)
+
 #endif	/* LIBPATCH_CORE_TRACEPOINT_DEF_H */
 
 #include <lttng/tracepoint-event.h>

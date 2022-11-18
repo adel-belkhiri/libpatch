@@ -1089,6 +1089,19 @@ static patch_err check_head(const struct patch_struct *patch)
 		PATCH_OK;
 }
 
+static const char *fmt_algo(enum patch_arch_algo algo)
+{
+	switch (algo) {
+	case ARCH_ALGO_FIT:         return "fit";
+	case ARCH_ALGO_PUNNING:     return "punning";
+	case ARCH_ALGO_ALIAS:       return "alias";
+	case ARCH_ALGO_NOP_JMP_FIT: /* fall through */
+	case ARCH_ALGO_NOP_JMP:     return "nop";
+	}
+
+	panic("Invalid algorithm: %d", algo);
+}
+
 patch_err make_patch_arch(struct patch_struct *patch)
 {
 	patch_err ret;
@@ -1110,6 +1123,9 @@ patch_err make_patch_arch(struct patch_struct *patch)
 		compute_patched_region(patch);
 		make_patch_olx(patch);
 		fill_trampoline(patch);
+		tracepoint_if_enabled(x86_64_patch,
+				      patch_origin(patch),
+				      fmt_algo(patch->arch.algo));
 	} else {
 		tracef("All patching algorithms failed");
 	}

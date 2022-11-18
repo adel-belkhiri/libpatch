@@ -84,13 +84,12 @@ static void *worker(void *nil)
 
 	int x;
 
-	pthread_detach(pthread_self());
-
 	x = random();
+
+	printf("worker: %d\n", gettid());
 
 	while (__atomic_load_n(&run, __ATOMIC_RELAXED)) {
 		assert(x == identity(x));
-
 	}
 
 	return NULL;
@@ -105,6 +104,17 @@ static void on_sigusr1(int sig, siginfo_t *info, void *ucontext)
 	sched_yield();
 }
 
+static void on_segv(int sig, siginfo_t *info, void *ucontext)
+{
+	(void)sig;
+	(void)info;
+	(void)ucontext;
+
+	printf("SEGV: %d\n", gettid());
+	fflush(stdout);
+	_exit(EXIT_FAILURE);
+}
+
 static void setup_signal()
 {
 	struct sigaction act;
@@ -116,21 +126,33 @@ static void setup_signal()
 	act.sa_flags     = SA_SIGINFO;
 	act.sa_mask      = sa_mask;
 
-	assert(0 == sigaction(SIGUSR1, &act, NULL));
+	if (0 != sigaction(SIGUSR1, &act, NULL)) {
+		die("sigaction SIGUSR1: %m");
+	}
+
+	act.sa_sigaction = on_segv;
+	act.sa_flags     = SA_SIGINFO;
+	act.sa_mask      = sa_mask;
+
+
+	if (0 != sigaction(SIGSEGV, &act, NULL)) {
+		die("sigaction SIGSEGV: %m");
+	}
 }
 
 static pthread_t *threads;
 static size_t threads_cnt;
 
-static void *spammer(void *barrier)
+static void *do_spammer(void *barrier)
 {
 	pid_t ppid;
 	int r;
 
 	ppid = getppid();
 
-	pthread_detach(pthread_self());
-	while (1) {
+	printf("spammer: %d\n", gettid());
+
+	while (__atomic_load_n(&run, __ATOMIC_RELAXED)) {
 
 		pthread_t th = threads[rand() % threads_cnt];
 
@@ -142,12 +164,14 @@ static void *spammer(void *barrier)
 	return NULL;
 }
 
-static void spawn_signal_spammer()
+static pthread_t spawn_signal_spammer()
 {
 	sigset_t set;
-	pthread_t dummy;
+	pthread_t spammer;
 
-	pthread_create(&dummy, NULL, spammer, NULL);
+	pthread_create(&spammer, NULL, do_spammer, NULL);
+
+	return spammer;
 }
 
 int main(void)
@@ -157,6 +181,7 @@ int main(void)
 	};
 	long max_loop;
 	const char *max_loop_env;
+	pthread_t spammer;
 
 	max_loop_env = getenv("LIBPATCH_STRESS_MAX_LOOP");
 
@@ -181,7 +206,7 @@ int main(void)
 		pthread_create(&threads[i], NULL, worker, NULL);
 	}
 
-	spawn_signal_spammer();
+	spammer = spawn_signal_spammer();
 
 	ensure_patch(patch_init, opts, array_size(opts));
 
@@ -194,6 +219,8 @@ int main(void)
 	ensure_patch(patch_fini);
 
 	__atomic_store_n(&run, false, __ATOMIC_RELAXED);
+	pthread_join(spammer, NULL);
+
 	for (size_t i=0; i<ncpu-1; ++i) {
 		pthread_join(threads[i], NULL);
 	}

@@ -20,6 +20,7 @@
 #define die(FMT, ARGS...)				\
 	({						\
 		fprintf(stderr, FMT "\n", ##ARGS);	\
+		fflush(stderr);				\
 		exit(EXIT_FAILURE);			\
 	})
 
@@ -27,8 +28,10 @@
 	({					\
 		patch_err err = FN(ARGS);	\
 		if (PATCH_OK != err) {		\
-			die(#FN "(): %d", err); \
-		}				\
+			die("%s:%d " #FN "(): %d",	\
+			    __FILE__, __LINE__,		\
+			    err);			\
+		}					\
 	})
 
 static inline bool streq(const char *A, const char *B)
@@ -122,6 +125,8 @@ static void do_delayed_instrumentation(uint64_t *failure)
 
 		dfunc = next;
 	}
+
+	delayed_functions = NULL;
 }
 
 static void do_instrumentation(struct function *functions, size_t *functions_cnt, uint64_t *total, uint64_t *failure)
@@ -339,7 +344,10 @@ static void init(void)
 		do {
 			do_instrumentation(functions, &cnt, &total, &failure);
 			patch_gc(PATCH_GC_PFLOW, 0);
+			printf("left %zu ..\n", cnt);
 		} while (cnt > 0);
+
+		fprintf(stderr, "instrumenting delayed ..\n");
 
 		do_delayed_instrumentation(&failure);
 		patch_gc(PATCH_GC_ALL, 0);

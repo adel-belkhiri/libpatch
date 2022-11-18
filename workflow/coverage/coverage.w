@@ -57,6 +57,18 @@ process list-symbols (with package
       sort | uniq > {{outputs:list}}
   }
 
+
+process start-tracing-session
+   synopsis "Prepare tracing session."
+   packages "lttng-tools"
+   outputs : file "coverage-trace"
+   # {
+      rm -rf {{outputs}}
+      lttng create --output={{outputs}}
+      lttng enable-event --userspace "libpatch:x86_64_patch"
+      lttng start
+   }
+
 process instrument-package (with package
                             #:key (launch-command package)
                                   (work-dir (file package))
@@ -64,10 +76,17 @@ process instrument-package (with package
   synopsis "Instrument a package."
   description "Given a PACKAGE and a list of
   symbols compute the coverage results by runnning LAUNCH-COMMAND."
-  packages "coreutils" package : string-append package ":debug"
+  packages
+    list
+       . "coreutils"
+       . "lttng-tools"
+       . package
+       string-append package ":debug"
   inputs
     . instrumenter:
     file "instrumenter"
+    . trace:
+    file "coverage-trace"
     . symbols:
     file work-dir / "symbol-list.txt"
     . of:
@@ -95,8 +114,11 @@ process instrument-package (with package
 
 process unify-results (with pkgs)
   synopsis "Unify the results of all packages PKGS."
-  packages "gawk" "util-linux"
+  packages "babeltrace" "gawk" "lttng-tools" "util-linux"
   inputs
+    . trace:
+    file "coverage-trace"
+    . rest:
     map
       lambda (pkg)
         file pkg / "results.txt"
@@ -106,9 +128,15 @@ process unify-results (with pkgs)
     file "results.txt"
     . latex:
     file "results.tex"
+    . trace:
+    file "trace-results.txt"
   # {
-    awk -f make-text-results.awk {{inputs}} | column --table > {{outputs:text}}
+    awk -f make-text-results.awk {{inputs::rest}} | column --table > {{outputs:text}}
     awk -f make-latex-results.awk {{outputs:text}} > {{outputs:latex}}
+
+    lttng stop
+    lttng destroy
+    babeltrace2 {{inputs:trace}} | awk -f parse-trace.awk | column --table > {{outputs:trace}}
   }
 
 define : make-instrument-processes . args
@@ -269,8 +297,8 @@ define other-packages
                    . #:launch-command "pngfix"
     ' "make"
     use-wf-package "mozjs"
-                   . #:debug-file "js78.debug"
-                   . #:launch-command "js78"
+                   . #:debug-file "js102.debug"
+                   . #:launch-command "js102"
     use-wf-package "mysql"
     use-wf-package "nginx"
     use-wf-package "opencv"
@@ -299,12 +327,16 @@ define other-packages
     use-wf-package "xz"
 
 define all-packages
-  append other-packages coreutils-commands
+  append
+    . coreutils-commands
+    . other-packages
+
 
 define processes
   append
     list
       . instrumenter
+      . start-tracing-session
       unify-results
         map
           lambda* (args)

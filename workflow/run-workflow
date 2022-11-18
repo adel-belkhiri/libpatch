@@ -21,11 +21,12 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
    "--"
    "workflow"
    "run"
+   "-f"
    (append args (list workflow))))
 
 (define (run-coverage)
   (run-workflow "coverage"
-                "--input=list-symbol.awk"
+                "--input=filter-symbols.awk"
                 "--input=make-latex-results.awk"
                 "--input=make-text-results.awk"
                 "--input=instrumenter.c"))

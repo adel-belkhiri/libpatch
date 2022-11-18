@@ -42,20 +42,14 @@ struct function {
 	size_t          insns_count;
 };
 
-static struct function *get_functions(size_t *pcnt)
+static void get_functions(FILE *fsymbols, struct function *functions, size_t *pcnt, size_t max)
 {
-	FILE *fsymbols;
-	struct function *functions;
 	size_t cnt;
 	size_t len;
 
-	fsymbols = fopen(getenv("GWL_INPUT"), "r");
+	cnt = 0;
 
-	cnt       = 0;
-	len       = 1;
-	functions = calloc(len, sizeof(*functions));
-
-	while (!feof(fsymbols)) {
+	while (!feof(fsymbols) && cnt < max) {
 
 		char *line;
 		size_t n;
@@ -73,22 +67,13 @@ static struct function *get_functions(size_t *pcnt)
 
 		line[m - 1] = '\0';
 
-		if (cnt == len) {
-			len      *= 2;
-			functions = realloc(functions, len * sizeof(*functions));
-		}
-
 		func = &functions[cnt++];
 
-		func->symbol        = line;
-		func->insns_count   = 0;
+		func->symbol      = line;
+		func->insns_count = 0;
 	}
 
-	fclose(fsymbols);
-
 	*pcnt = cnt;
-
-	return realloc(functions, cnt * sizeof(*functions));
 }
 
 static void dummy_probe(struct patch_probe_context *ctx, bool post_or_ret)
@@ -112,7 +97,7 @@ static void do_delayed_instrumentation(uint64_t *failure)
 	patch_result *results;
 	size_t results_cnt;
 
-	for (struct delayed_function *dfunc=delayed_functions; dfunc; dfunc=dfunc->next) {
+	for (struct delayed_function *dfunc=delayed_functions; dfunc;) {
 
 		patch_op op = {
 			.type             = PATCH_OP_INSTALL,
@@ -120,6 +105,7 @@ static void do_delayed_instrumentation(uint64_t *failure)
 			.addr.insn_offset = dfunc->insn_offset,
 			.probe            = dummy_probe,
 		};
+		struct delayed_function *next;
 
 		ensure_patch(patch_queue, 0, &op);
 
@@ -129,6 +115,12 @@ static void do_delayed_instrumentation(uint64_t *failure)
 
 		ensure_patch(patch_drop_results, results, results_cnt);
 		ensure_patch(patch_uninstall_all);
+
+		next = dfunc->next;
+
+		free(dfunc);
+
+		dfunc = next;
 	}
 }
 
@@ -203,7 +195,6 @@ static void do_instrumentation(struct function *functions, size_t *functions_cnt
 	ensure_patch(patch_drop_results, results, results_cnt);
 
 	patch_uninstall_all();
-	patch_gc(PATCH_GC_ALL, 0);
 }
 
 static uint64_t do_fentry_instrumentation(struct function *functions,
@@ -250,7 +241,6 @@ static uint64_t do_fentry_instrumentation(struct function *functions,
 
 	patch_commit(&results, &results_cnt);
 	patch_uninstall_all();
-	patch_gc(PATCH_GC_ALL, 0);
 
 	*fentry_total = total;
 
@@ -290,8 +280,10 @@ __attribute__((constructor))
 static void init(void)
 {
 	FILE *fresults;
+	FILE *fsymbols;
 	struct function *functions;
-	size_t functions_cnt, saved_functions_cnt;
+	size_t max_fn;
+	size_t functions_cnt;
 	patch_opt options[] = {
 		{
 			.what = PATCH_OPT_DEBUG_PATH_STR,
@@ -311,33 +303,57 @@ static void init(void)
 
 	fresults  = fopen(getenv("GWL_RESULTS"), "w");
 	stderr    = freopen(getenv("GWL_ERROR"), "w", stderr);
+	fsymbols  = fopen(getenv("GWL_INPUT"), "r");
 
-	functions = get_functions(&functions_cnt);
+	assert(fsymbols);
 
-	ensure_patch(patch_init, options, array_size(options));
+	max_fn    = 1000;
+	functions = calloc(max_fn, sizeof(struct function));
 
 	failure             = 0;
 	total               = 0;
-	saved_functions_cnt = functions_cnt;
+	fentry_total        = 0;
+	fentry_failure      = 0;
+	functions_cnt       = 0;
 
-	fentry_failure = do_fentry_instrumentation(functions,
-						   functions_cnt,
-						   &fentry_total);
+	ensure_patch(patch_init, options, array_size(options));
+	while (1) {
 
-	while (functions_cnt) {
-		do_instrumentation(functions, &functions_cnt, &total, &failure);
+		size_t cnt;
+
+		get_functions(fsymbols, functions, &cnt, max_fn);
+
+		if (0 == cnt) {
+			break;
+		}
+
+		fprintf(stderr, "instrumenting %zu functions ..\n", cnt);
+
+		functions_cnt += cnt;
+
+		fentry_failure = do_fentry_instrumentation(functions, cnt,
+							   &fentry_total);
+
+		patch_gc(PATCH_GC_PFLOW, 0);
+
+		do {
+			do_instrumentation(functions, &cnt, &total, &failure);
+			patch_gc(PATCH_GC_PFLOW, 0);
+		} while (cnt > 0);
+
+		do_delayed_instrumentation(&failure);
+		patch_gc(PATCH_GC_ALL, 0);
 	}
+	ensure_patch(patch_fini);
 
-	do_delayed_instrumentation(&failure);
+	fclose(fsymbols);
 
 	fprintf(fresults, "%s\t%zu\t%f\t%zu\t%f\n",
 		getenv("GWL_SYMBOL_OF"),
 		total,
 		(total - failure) / (float)total,
-		saved_functions_cnt,
+		functions_cnt,
 		(fentry_total - fentry_failure) / (float)fentry_total);
-
-	assert(PATCH_OK == patch_fini());
 
 	fclose(fresults);
 	fclose(stderr);

@@ -58,6 +58,22 @@ static void store_jmp(struct patch_struct *patch, uptr at)
 	store_byte(at, 0xe9);
 }
 
+static bool is_insn_patchable(cs_insn *insn)
+{
+#define CHECK_FOR(NAME, BYTES...)				\
+	u8 NAME[] = { BYTES };					\
+								\
+	if (insn->size == sizeof(NAME) &&			\
+	    (0 == memcmp(insn->bytes, NAME, sizeof(NAME)))) {	\
+		return false;					\
+	}							\
+
+	CHECK_FOR(endbr64, 0xf3, 0x0f, 0x1e, 0xfa);
+
+#undef CHECK_FOR
+	return true;
+}
+
 static void compute_restored_region(struct patch_struct *patch)
 {
 	u8 *region;
@@ -624,7 +640,11 @@ static void compute_patch_window(struct patch_struct *patch, size_t nop_pad)
 	total_size = patch_insn_size(patch, 0) - nop_pad;
 
 	for (i=1; i<max_i && total_size < CALL_INSN_SIZE; ++i) {
-		total_size += patch_insn(patch, i)->size;
+		cs_insn *insn = patch_insn(patch, i);
+		if (!is_insn_patchable(insn)) {
+			break;
+		}
+		total_size += insn->size;
 	}
 
 	patch->region_insns_cnt = i;
@@ -1078,15 +1098,9 @@ out:
 
 static patch_err check_head(const struct patch_struct *patch)
 {
-	u8 endbr64[] = { 0xf3, 0x0f, 0x1e, 0xfa };
-	cs_insn *insn;
-
-	insn = patch_insn(patch, 0);
-
-	return ((insn->size == sizeof(endbr64)) &&
-		(0 == memcmp(insn->bytes, endbr64, sizeof(endbr64)))) ?
-		PATCH_EFAIL :
-		PATCH_OK;
+	return (is_insn_patchable(patch_insn(patch, 0)) ?
+		PATCH_OK :
+		PATCH_EFAIL);
 }
 
 static const char *fmt_algo(enum patch_arch_algo algo)

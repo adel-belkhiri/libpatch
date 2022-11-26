@@ -9,6 +9,8 @@
 #include "core/disasm.h"
 #include "utils/buf.h"
 
+#define NOTRACK_PREFIX 0x3e
+
 static uptr *annotate_bb(uptr *bb_entries, const struct dfunc *dfunc, uptr addr)
 {
 	buf_push(bb_entries, &addr);
@@ -91,7 +93,16 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 			case CS_GRP_JUMP:
 				for (size_t oi=0; oi<x86->op_count; ++oi) {
 					if (X86_OP_IMM != x86->operands[oi].type) {
-						dfunca->has_indirect_jump = 1;
+						bool notrack = false;
+						for (size_t pi=0; pi<array_size(x86->prefix); ++pi) {
+							if (NOTRACK_PREFIX == x86->prefix[pi]) {
+								notrack = true;
+								break;
+							}
+						}
+						if (!notrack) {
+							dfunca->has_indirect_jump = 1;
+						}
 						break;
 					}
 				}

@@ -119,7 +119,7 @@ scripts/libinstrumenter.so: scripts/instrumenter.c libpatch.so
 	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^
 
 scripts/libftrace.so: scripts/libftrace.c libpatch.so
-	$(QUIET_LINK) $(CC) -I include -O0 -ggdb3 -L . -Wl,-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^
+	$(QUIET_LINK) $(CC) -I include -O0 -ggdb3 -L . -Wl,-rpath=$(libdir),-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^
 
 libpatch.so: $(OBJECTS)
 	$(QUIET_LINK) $(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -shared -o $@ $^ $(LIBS)
@@ -186,6 +186,7 @@ clean:
 install-libpatch:
 	@install -d $(libdir)
 	@install -t $(libdir) libpatch.so
+	@install -t $(libdir) scripts/libftrace.so
 	@install -d $(includedir)/libpatch
 	@install --mode 444 -t $(includedir)/libpatch include/libpatch/patch.h
 	@install -d $(includedir)/libpatch/x86_64

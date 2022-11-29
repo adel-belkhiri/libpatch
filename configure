@@ -185,6 +185,10 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
    #:init-value #f
    #:init-keyword #:input
    #:type string?)
+  (mode
+   #:getter template-mode
+   #:init-value #o644
+   #:init-keyword #:mode)
   (output
    #:getter template-file-output%
    #:init-value #f
@@ -536,7 +540,9 @@ exec ~a~{ ~a~}
                           "Unknown template variable"))))))
                'post)
               (newline output)
-              (lp (get-line input)))))))))
+              (lp (get-line input))))))))
+  (chmod (template-file-output tpl)
+         (template-mode tpl)))
 
 (define (auto-detect-toolchain)
 
@@ -631,7 +637,10 @@ CC=~a
    (template-file
     (input "etc/libpatch.pc.in"))
    (template-file
-    (input "tests/test-compile-header.scm.in"))))
+    (input "tests/test-compile-header.scm.in"))
+   (template-file
+    (input "scripts/ftrace.in")
+    (mode #o744))))
 
 
 ;;; C configuration.

@@ -41,7 +41,7 @@
   (shell
    "\
 eu-nm --format=sysv ~a | \
-awk --field-separator=\"|\" --file=./scripts/filter-symbols.awk | \
+awk --field-separator=\"|\" --file=./tools/filter-symbols.awk | \
 sort | uniq | tee ~a"
    (package-debuginfo debuginfo)
    outfile))

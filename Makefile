@@ -51,9 +51,6 @@ EXAMPLES=$(patsubst %.c,%,$(wildcard examples/*.c))
 # Native tests
 NATIVES=$(patsubst %.c,%,$(wildcard tests/natives/*.c))
 
-# Scripts
-SCRIPTS=scripts/libinstrumenter.so scripts/libftrace.so
-
 # Tools
 TOOLS=tools/benchmark
 
@@ -71,32 +68,32 @@ CFLAGS+=-fprofile-arch -ftest-coverage
 endif
 
 # Flags
-CPPFLAGS= $(DEFS) -I. -Iinclude -iprefix include/libpatch -Iarch/$(arch) -include include/.libpatch/def.h
-CFLAGS+=-Wall -Wextra -fvisibility=hidden
+BASE_CPPFLAGS= $(DEFS) -I. -Iinclude -iprefix include/libpatch -include include/.libpatch/def.h
+BASE_CFLAGS+=-Wall -Wextra -fvisibility=hidden -Wno-unused-function
 
-CPPFLAGS+=$(shell pkg-config --cflags-only-I $(DEPS))
-CFLAGS+=$(shell pkg-config --cflags-only-other $(DEPS))
+ifeq ($(CC), gcc)
+BASE_CFLAGS += -Warray-bounds=2 -Wno-override-init -Wattribute-alias -Wcast-align -Wchar-subscripts -Wdouble-promotion -Wduplicated-branches -Wduplicated-cond -Wunreachable-code -Wendif-labels -Wextra -Wfloat-equal -Winit-self -Winline -Wcast-align -Wmissing-include-dirs -Wno-unused-parameter -Wnonnull -Wnonnull-compare -Wnull-dereference -Wshadow -Wsign-compare -Wstrict-overflow=5 -Wstringop-overflow=4 -Wno-stringop-truncation -Wuninitialized -Wwrite-strings
+else ifeq ($(CC), clang)
+BASE_CFLAGS += -Wno-unknown-warning-option -Wno-cast-align -Wno-unused-parameter
+endif
+
+CPPFLAGS=$(BASE_CPPFLAGS) -Iarch/$(arch) $(shell pkg-config --cflags-only-I $(DEPS))
+CFLAGS+=$(BASE_CFLAGS) $(shell pkg-config --cflags-only-other $(DEPS))
 LDFLAGS+=$(shell pkg-config --libs-only-L $(DEPS))
 LIBS=-pthread $(shell pkg-config --libs-only-l $(DEPS))
 
-ifeq ($(CC), gcc)
-CFLAGS += -Warray-bounds=2 -Wno-override-init -Wattribute-alias -Wcast-align -Wchar-subscripts -Wdouble-promotion -Wduplicated-branches -Wduplicated-cond -Wunreachable-code -Wendif-labels -Wextra -Wfloat-equal -Winit-self -Winline -Wcast-align -Wmissing-include-dirs -Wno-unused-parameter -Wnonnull -Wnonnull-compare -Wnull-dereference -Wshadow -Wsign-compare -Wstrict-overflow=5 -Wstringop-overflow=4 -Wno-stringop-truncation -Wuninitialized -Wwrite-strings
-else ifeq ($(CC), clang)
-CFLAGS += -Wno-unknown-warning-option -Wno-cast-align -Wno-unused-parameter
-endif
+LIB_SOURCES=$(wildcard lib/lib*.c)
 
-CFLAGS+=-Wno-unused-function
-
-all: libpatch.so $(SCRIPTS) $(TOOLS) $(GOBJECTS) $(DOCUMENTATION)
+all: libpatch.so $(LIB_SOURCES:%.c=%.so)  $(TOOLS) $(GOBJECTS) $(DOCUMENTATION)
 
 check: all tests/libtest.so $(EXAMPLES) $(NATIVES)
-	$(QUIET_TESTS) ./pre-inst-env ./scripts/run-tests $(SIMPLE_GTESTS)
+	$(QUIET_TESTS) ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
 
 check-nocolor: all tests/libtest.so $(EXAMPLES) $(NATIVES)
-	$(QUIET_TESTS) NOCOLOR=1 ./pre-inst-env ./scripts/run-tests $(SIMPLE_GTESTS)
+	$(QUIET_TESTS) NOCOLOR=1 ./pre-inst-env ./tools/run-tests $(SIMPLE_GTESTS)
 
 check-fuzz: all tests/libtest.so $(EXAMPLES) $(NATIVES)
-	$(QUIET_TESTS) ./pre-inst-env ./scripts/run-fuzz-tests $(SIMPLE_GTESTS)
+	$(QUIET_TESTS) ./pre-inst-env ./tools/run-fuzz-tests $(SIMPLE_GTESTS)
 
 print-%:
 	@echo $* = $($*)
@@ -115,11 +112,16 @@ tools/dummy.h:
 tools/dyninst: tools/dyninst.cpp
 	$(QUIET_LINK) $(CXX) -O0 -ggdb3 -I include -I $(GUIX_ENVIRONMENT)/include -L $(GUIX_ENVIRONMENT)/lib -o $@ $^ -pthread -ldyninstAPI
 
-scripts/libinstrumenter.so: scripts/instrumenter.c libpatch.so
-	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^
+# tools/libinstrumenter.so: tools/instrumenter.c libpatch.so
+# 	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^
 
-scripts/libftrace.so: scripts/libftrace.c libpatch.so
-	$(QUIET_LINK) $(CC) -I include -O0 -ggdb3 -L . -Wl,-rpath=$(libdir),-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^
+LIBS_CPPFLAGS=$(BASE_CPPFLAGS) $(shell pkg-config --cflags-only-I lttng-ust)
+LIBS_CLAGS=$(BASE_CFLAGS) $(shell pkg-config --cflags-only-other lttng-ust)
+LIBS_LDFLAGS=$(BASE_LDFLAGS) $(shell pkg-config --libs-only-L lttng-ust)
+LIBS_LIBS=$(BASE_LDFLAGS) $(shell pkg-config --libs-only-l lttng-ust)
+
+lib/lib%.so: lib/lib%.c libpatch.so
+	$(QUIET_LINK) $(CC) $(LIBS_CPPFLAGS) $(LIBS_CFLAGS) $(LIBS_LDFALGS) -L . -Wl,-rpath=$(libdir),-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^ $(LIBS_LIBS) -ldl
 
 libpatch.so: $(OBJECTS)
 	$(QUIET_LINK) $(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -shared -o $@ $^ $(LIBS)
@@ -139,7 +141,7 @@ tests/%.o: tests/%.S
 	$(QUIET_ASM) $(CC) -I arch/$(arch) -c -o $@ $<
 
 %.go: %.scm libpatch.so
-	$(QUIET_GUILD) ./pre-inst-env ./scripts/compile-scheme $< $@ | awk '$$0 !~ /wrote.+/'
+	$(QUIET_GUILD) ./pre-inst-env ./tools/compile-scheme $< $@ | awk '$$0 !~ /wrote.+/'
 
 examples/%: examples/%.c libpatch.so
 	$(QUIET_CC) $(CC) -O0 -falign-functions -falign-jumps -falign-labels -falign-loops -g -Wl,-rpath=$(shell pwd) -L. -I include/ -o $@ $< -lpatch
@@ -186,7 +188,9 @@ clean:
 install-libpatch:
 	@install -d $(libdir)
 	@install -t $(libdir) libpatch.so
-	@install -t $(libdir) scripts/libftrace.so
+	@install -t $(libdir) $(wildcard lib/*.so)
+	@install -d $(bindir)
+	@install -t $(bindir) scripts/ftrace
 	@install -d $(includedir)/libpatch
 	@install --mode 444 -t $(includedir)/libpatch include/libpatch/patch.h
 	@install -d $(includedir)/libpatch/x86_64

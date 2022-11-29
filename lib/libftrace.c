@@ -21,10 +21,9 @@
 
 #include <libpatch/patch.h>
 
-#define likely(x)   __builtin_expect(!!(x), 1)
-#define unlikely(x) __builtin_expect(!!(x), 0)
-
-#define array_size(arr) ((sizeof(arr) / sizeof(arr[0])))
+#define LTTNG_UST_TRACEPOINT_CREATE_PROBES
+#define LTTNG_UST_TRACEPOINT_DEFINE
+#include "./ftrace-tracepoint.h"
 
 #define die(FMT, ARGS...)				\
 	({						\
@@ -40,16 +39,6 @@
 		}				\
 	})
 
-struct ret_info {
-	uint64_t start_time;
-};
-
-struct ret_stack {
-	size_t cnt;
-	size_t len;
-	struct ret_info infos[];
-};
-
 struct jmp_entry {
 	struct jmp_entry *next;
 	void *env;
@@ -59,34 +48,8 @@ struct jmp_entry {
 static FILE *fout;
 static FILE *fsymbols;
 
-static __thread struct ret_stack *ret_stack;
+static __thread size_t stack_index = 0;
 static __thread struct jmp_entry *jmp_list;
-
-static struct ret_stack *make_ret_stack(size_t len)
-{
-	struct ret_stack *stack = malloc(sizeof(struct ret_stack) +
-					 sizeof(struct ret_info) * len);
-
-	stack->cnt = 0;
-	stack->len = len;
-
-	return stack;
-}
-
-static void expand_ret_stack(struct ret_stack **stack)
-{
-	struct ret_stack *old, *new;
-
-	old = *stack;
-
-	old->len *= 2;
-
-	new = realloc(old,
-		      sizeof(struct ret_stack) +
-		      sizeof(struct ret_info) * old->len);
-
-	*stack = new;
-}
 
 static struct jmp_entry *find_jmp_entry(void *env)
 {
@@ -114,12 +77,7 @@ static struct jmp_entry *make_jmp_entry(void *env)
 
 static void mark_jmpbuf_index(void *env)
 {
-	size_t i;
 	struct jmp_entry *entry;
-
-	if (!ret_stack) {
-		return;
-	}
 
 	entry = find_jmp_entry(env);
 
@@ -127,7 +85,7 @@ static void mark_jmpbuf_index(void *env)
 		entry = make_jmp_entry(env);
 	}
 
-	entry->index = ret_stack->cnt;
+	entry->index = stack_index;
 }
 
 static void unwind_to_index(void *env)
@@ -135,17 +93,13 @@ static void unwind_to_index(void *env)
 	struct jmp_entry *entry;
 	size_t current_cnt;
 
-	if (!ret_stack) {
-		return;
-	}
-
 	entry = find_jmp_entry(env);
 
 	if (unlikely(!entry)) {
 		die("Unwinding to unknown location");
 	}
 
-	current_cnt = ret_stack->cnt;
+	current_cnt = stack_index;
 
 	if (unlikely(current_cnt < entry->index)) {
 		die("Bad unwinding index");
@@ -155,67 +109,18 @@ static void unwind_to_index(void *env)
 		die("Bad synchronization of stack with libpatch");
 	}
 
-	ret_stack->cnt = entry->index;
-}
-
-/* From uftrace. */
-#define NSEC_PER_SEC  1000000000
-static uint64_t gettime(void)
-{
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint64_t)ts.tv_sec * NSEC_PER_SEC + ts.tv_nsec;
-}
-
-static void mcount_entry(struct patch_probe_context *ctx)
-{
-	struct ret_info *info;
-
-	if (NULL == ret_stack) {
-		ret_stack = make_ret_stack(128);
-	} else if (ret_stack->cnt == ret_stack->len) {
-		expand_ret_stack(&ret_stack);
-	}
-
-	info = &ret_stack->infos[ret_stack->cnt++];
-
-	info->start_time = gettime();
-
-	for (size_t i=0; i<2*(ret_stack->cnt - 1); ++i) {
-		fputc(' ', fout);
-	}
-
-	fprintf(fout, "%s() {\n",
-		(char*)ctx->user_data);
-}
-
-static void mcount_exit(struct patch_probe_context *ctx)
-{
-	(void)ctx;
-
-	struct ret_info *info;
-
-	if (unlikely(NULL == ret_stack || ret_stack->cnt < 1)) {
-		die("mcount_exit before mcount_entry!");
-	}
-
-	info = &ret_stack->infos[--ret_stack->cnt];
-
-	for (size_t i=0; i<2*ret_stack->cnt; ++i) {
-		fputc(' ', fout);
-	}
-
-	fprintf(fout, "} [%lu ns]\n",
-		gettime() - info->start_time);
+	stack_index = entry->index;
 }
 
 __attribute__((flatten))
 static void mcount(struct patch_probe_context *ctx, bool post)
 {
 	if (post) {
-		mcount_exit(ctx);
+		--stack_index;
+		lttng_ust_tracepoint(ftrace, pop);
 	} else {
-		mcount_entry(ctx);
+		++stack_index;
+		lttng_ust_tracepoint(ftrace, push, (const char *)ctx->user_data);
 	}
 }
 static void init(void)
@@ -271,12 +176,12 @@ static void on_longjmp(struct patch_probe_context *ctx, bool entry)
 
 static void install_setjmp(void)
 {
-	char *setjmps[] = {
+	const char *setjmps[] = {
 		"setjmp",
 		"__sigsetjmp"
 	};
 
-	char *longjmps[] = {
+	const char *longjmps[] = {
 		"longjmp",
 		"siglongjmp"
 	};
@@ -388,7 +293,7 @@ static void install(void)
 	fprintf(fout, "Successfully instrument %zu functions out of %zu (%f%%)\n",
 		total - failure,
 		total,
-		(total - failure) / (float)total);
+		(total - failure) / (double)total);
 }
 
 __attribute__((destructor))

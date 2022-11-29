@@ -28,7 +28,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
         "-e"
         "main"
         "-s"
-        "./scripts/test-driver"
+        "./tools/test-driver"
         "--test-name" name
         "--log-file" (string-append name ".log")
         "--trs-file" (string-append name ".trs")

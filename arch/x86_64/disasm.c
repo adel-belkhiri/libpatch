@@ -68,7 +68,6 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 
 	dfunca->is_leaf           = 1;
 	dfunca->has_indirect_jump = 0;
-	dfunca->has_ret           = 0;
 
 	for (size_t i=0; i<dfunc->insns_cnt; ++i) {
 
@@ -117,9 +116,6 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 				bb_entries = annotate_bb(bb_entries, dfunc,
 							 insn->address +
 							 insn->size);
-				break;
-			case CS_GRP_RET:
-				dfunca->has_ret = 1;
 				break;
 			}
 		}

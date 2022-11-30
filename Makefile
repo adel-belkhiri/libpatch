@@ -147,7 +147,7 @@ examples/%: examples/%.c libpatch.so
 	$(QUIET_CC) $(CC) -O0 -falign-functions -falign-jumps -falign-labels -falign-loops -g -Wl,-rpath=$(shell pwd) -L. -I include/ -o $@ $< -lpatch
 
 tests/natives/%: tests/natives/%.c libpatch.so
-	$(QUIET_CC) $(CC) -O0 -falign-functions -falign-jumps -falign-labels -falign-loops -g -Wl,-rpath=$(shell pwd) -L. -I include/ -o $@ $< -lpatch -pthread
+	$(QUIET_CC) $(CC) -O0 -falign-functions -falign-jumps -falign-labels -falign-loops -foptimize-sibling-calls -g -Wl,-rpath=$(shell pwd) -L. -I include/ -o $@ $< -lpatch -pthread
 
 LCOV=lcov --rc lcov_branch_coverage=1
 

@@ -147,10 +147,6 @@ patch_err found_fentry_arch(const struct dfunc *dfunc, size_t *insn_offset)
 {
 	u8 endbr64[] = { 0xf3, 0x0f, 0x1e, 0xfa };
 
-	if (!dfunc->arch.has_ret) {
-		goto fail;
-	}
-
 	for (size_t i=0; i<dfunc->insns_cnt; ++i) {
 
 		if (dfunc->insns[i].size != sizeof(endbr64) ||
@@ -159,6 +155,6 @@ patch_err found_fentry_arch(const struct dfunc *dfunc, size_t *insn_offset)
 			return PATCH_OK;
 		}
 	}
-fail:
+
 	return PATCH_EFAIL;
 }

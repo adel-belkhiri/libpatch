@@ -1,1 +1,1 @@
-../../scripts/filter-symbols.awk
+../../tools/filter-symbols.awk

@@ -65,7 +65,8 @@ process start-tracing-session
    # {
       rm -rf {{outputs}}
       lttng create --output={{outputs}}
-      lttng enable-event --userspace "libpatch:x86_64_patch"
+      lttng enable-channel --userspace --buffers-pid --userspace channel0
+      lttng enable-event --userspace --channel=channel0 "libpatch:x86_64_patch"
       lttng start
    }
 

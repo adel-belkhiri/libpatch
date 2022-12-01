@@ -1,17 +1,20 @@
 #!/bin/sh
 guix shell                        \
      --pure                       \
+     coreutils                    \
      dyninst                      \
      gdb                          \
      git                          \
-     guix                         \
-     lcov                         \
      guile-charting               \
      guile-colorized              \
      guile-quickcheck             \
      guile-readline               \
-     perf                         \
-     lttng-ust                    \
+     guix                         \
+     lcov                         \
      lttng-tools                  \
+     lttng-ust                    \
+     perf                         \
+     strace                       \
+     uftrace                      \
      --development libpatch       \
      -- $@

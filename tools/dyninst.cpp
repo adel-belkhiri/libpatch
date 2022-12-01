@@ -5,9 +5,11 @@
  */
 
 #include <cassert>
+#include <ctime>
 #include <memory>
 #include <thread>
 #include <vector>
+#include <thread>
 
 #include <sched.h>
 
@@ -130,32 +132,16 @@ static void instrument_ret(BPatch &bpatch, BPatch_process *process)
     }
 }
 
-static void instrument_toggle(BPatch &bpatch, BPatch_process *process,
-                              std::vector<BPatch_point*> &points,
-                              BPatch_funcCallExpr &snippet)
+static pid_t pidstat(pid_t pid)
 {
-    std::vector<BPatchSnippetHandle*> snippets;
-
-    auto image = process->getImage();
-
-    process->beginInsertionSet();
-    for (auto point : points) {
-        snippets.push_back(process->insertSnippet(snippet, *point, BPatch_callBefore));
+    pid_t cpid = fork();
+    if (cpid == 0) {
+        char cmd[4096];
+        snprintf(cmd, sizeof(cmd), "./tools/cpu-usage -p %d 100000", pid);
+        system(cmd);
+        _exit(EXIT_SUCCESS);
     }
-    process->finalizeInsertionSet(true);
-
-    process->beginInsertionSet();
-    for ( auto h : snippets) {
-        process->deleteSnippet(h);
-    }
-    process->finalizeInsertionSet(true);
-}
-
-static bool wait_for_inferior = true;
-
-static void on_usr1(int , siginfo_t *, void *)
-{
-    wait_for_inferior = false;
+    return cpid;
 }
 
 static int instrument(const char *how, const char *path, char **argv)
@@ -164,13 +150,9 @@ static int instrument(const char *how, const char *path, char **argv)
     int status;
     pid_t pid;
     std::vector<BPatch_point*>* points;
-
-    struct sigaction act;
-
-    act.sa_sigaction = on_usr1;
-    act.sa_flags     = SA_SIGINFO;
-
-    sigaction(SIGUSR1, &act, NULL);
+    pid_t stat = -1;
+    std::atomic<bool> spam {true};
+    std::thread spammer;
 
     auto process = bpatch.processCreate(path, (const char **)argv);
 
@@ -184,26 +166,63 @@ static int instrument(const char *how, const char *path, char **argv)
     } else if (0 == strcmp(how, "dyninst-ret")) {
         instrument_ret(bpatch, process);
     } else if (0 == strcmp(how, "dyninst-toggle")) {
+
         auto pid = process->getPid();
-        process->detach(true);
-        while (wait_for_inferior) {
-            sched_yield();
-        }
-        process = bpatch.processAttach(path, pid);
-        if (not process) {
-            fprintf(stderr, "Failed to attach to inferior\n");
-            return EXIT_FAILURE;
-        }
+        struct timespec last;
+
+        stat = pidstat(pid);
+
         process->continueExecution();
-        auto points = get_spam_points(process->getImage());
-        auto snippet = make_snippet(process, "empty_probe");
-        instrument_toggle(bpatch, process, points, snippet);
+
+        clock_gettime(CLOCK_REALTIME, &last);
+
+        spammer = std::thread([&] {
+            while (not process->isTerminated()) {
+
+                struct timespec now;
+
+                clock_gettime(CLOCK_REALTIME, &now);
+
+                if (now.tv_sec - last.tv_sec > 5) {
+
+                    auto points = get_spam_points(process->getImage());
+                    auto snippet = make_snippet(process, "empty_probe");
+                    auto image = process->getImage();
+                    std::vector<BPatchSnippetHandle*> snippets;
+
+                    process->beginInsertionSet();
+                    for (auto point : points) {
+                        snippets.push_back(process->insertSnippet(snippet, *point, BPatch_callBefore));
+                    }
+                    process->finalizeInsertionSet(true);
+
+                    process->beginInsertionSet();
+                    for ( auto h : snippets) {
+                        process->deleteSnippet(h);
+                    }
+                    process->finalizeInsertionSet(true);
+
+                    last = now;
+                }
+
+                bpatch.pollForStatusChange();
+            }
+        });
+
     } else {
         fprintf(stderr, "Unknown instrumentation type: %s\n", how);
         return EXIT_FAILURE;
     }
 
-    wait_for_tracee(bpatch, process);
+    if (spammer.joinable()) {
+        spammer.join();
+    } else {
+        wait_for_tracee(bpatch, process);
+    }
+
+    if (stat > 0) {
+        kill(stat, SIGTERM);
+    }
 
     return EXIT_SUCCESS;
 }

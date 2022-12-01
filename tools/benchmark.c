@@ -151,6 +151,7 @@ static void init_libpatch(uint64_t flags)
 }
 
 static pthread_t spammer;
+static bool spam;
 
 static void *spam_libpatch(void *nil)
 {
@@ -198,10 +199,22 @@ static void *spam_libpatch(void *nil)
 
 	ensure_patch(patch_init, NULL, 0);
 
-	for (size_t i=0; i<symbols_cnt; ++i) {
-		op.addr.func_sym    = symbols[i];
-		op.addr.insn_offset = 0;
-		ensure_patch(patch_queue, 0, &op);
+	while (__atomic_load_n(&spam, __ATOMIC_RELAXED)) {
+
+		patch_result *results;
+		size_t results_cnt;
+
+		for (size_t i=0; i<symbols_cnt; ++i) {
+			op.addr.func_sym    = symbols[i];
+			op.addr.insn_offset = 0;
+			ensure_patch(patch_queue, 0, &op);
+		}
+
+		patch_commit(&results, &results_cnt);
+		patch_drop_results(results, results_cnt);
+		patch_uninstall_all();
+		patch_gc(PATCH_GC_ALL, PATCH_GC_PFLOW_SYNC);
+		sleep(5);
 	}
 
 	ensure_patch(patch_fini);
@@ -211,11 +224,13 @@ static void *spam_libpatch(void *nil)
 
 static void spawn_spammer(void)
 {
+	__atomic_store_n(&spam, true, __ATOMIC_RELAXED);
 	pthread_create(&spammer, NULL, spam_libpatch, NULL);
 }
 
 static void kill_spammer(void)
 {
+	__atomic_store_n(&spam, false, __ATOMIC_RELAXED);
 	pthread_join(spammer, NULL);
 }
 
@@ -290,10 +305,6 @@ int main (int argc, char *argv[])
 		return EXIT_FAILURE;
 	}
 
-#ifdef WITHOUT_PATCH
-	kill(getppid(), SIGUSR1);
-#endif
-
 	avg = 0.0f;
 	for (size_t i=0; i<N_thread; ++i) {
 		void *result;
@@ -305,7 +316,9 @@ int main (int argc, char *argv[])
 		kill_spammer();
 	}
 #endif
-	printf("%g\n", avg / N_thread);
+	if (!getenv("QUIET")) {
+		printf("%g\n", avg / N_thread);
+	}
 
 	return EXIT_SUCCESS;
 }

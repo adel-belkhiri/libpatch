@@ -1,0 +1,130 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+;; SPDX-License-Identifier: GPL-3.0-or-later
+;;
+;; Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca
+;;
+;; Commentary:
+;;
+;; Print CPU usage of a process.  We define the CPU usage to be the sum of utime
+;; and stime over total time of the sytem during a period of time.  The process
+;; can either be forked or it can already exist.
+;;
+;; If it's forked, then the program will print the CPU usage of it until it
+;; exits.
+;;
+;; Otherwise, the program will print the CPU usage of the targeted process until
+;; it dies or the user presses interrupts the program.
+;;
+;; Code:
+
+(use-modules
+ (ice-9 format)
+ (ice-9 getopt-long)
+ (ice-9 match)
+ (ice-9 textual-ports)
+ (ice-9 threads)
+ (srfi srfi-11))
+
+(define-syntax-rule (printf fmt args ...)
+  (format (current-output-port) fmt args ...))
+
+(define (%total-time port)
+  (match (string-split (get-line port) #\space)
+    (("cpu" "" jiffies ...)
+     (apply + (map string->number jiffies)))))
+
+(define (total-time)
+  (call-with-input-file "/proc/stat" %total-time))
+
+(define (%time-of port)
+  (let ((infos
+         (list-tail
+          (string-split (get-line port) #\space) 13)))
+    (+
+     (string->number (car infos))
+     (string->number (cadr infos)))))
+
+(define (time-of proc-stat)
+  (call-with-input-file proc-stat %time-of))
+
+(define (cpu-usage% stat old-total old-proc)
+  (let ((new-proc (time-of stat))
+        (new-total (total-time)))
+    (values
+     new-total
+     new-proc
+     (exact->inexact
+      (* 100
+         (/ (- new-proc old-proc)
+            (- new-total old-total)))))))
+
+(define* (cpu-usage pid delay port)
+  (let* ((stat (format #f "/proc/~a/stat" pid))
+         (proc-seed (time-of stat))
+         (total-seed (total-time)))
+    (false-if-exception
+     (let lp ((old-total total-seed)
+              (old-proc proc-seed))
+       (usleep delay)
+       (let-values (((new-total new-proc usage) (cpu-usage% stat old-total old-proc)))
+         (format port "~a,~a\n~!" (current-time) usage)
+         (lp new-total new-proc))))))
+
+(define (cpu-usage/follow pid delay port)
+  (let* ((stat (format #f "/proc/~a/stat" pid))
+         (proc-seed (time-of stat))
+         (total-seed (total-time)))
+    (false-if-exception
+     (let lp ((old-total total-seed)
+              (old-proc proc-seed))
+       (usleep delay)
+       (when (zero? (car (waitpid pid WNOHANG)))
+         (let-values (((new-total new-proc usage) (cpu-usage% stat old-total old-proc)))
+           (format port "~a,~a\n~!" (current-time) usage)
+           (lp new-total new-proc)))))))
+
+(define option-spec
+  '((delay (single-char #\d) (value #t))
+    (exec (single-char #\e) (value #t))
+    (help (single-char #\h) (value #f))
+    (output (single-char #\o) (value #t))
+    (pid (single-char #\p) (value #t))))
+
+(define* (usage #:optional (error-code EXIT_SUCCESS))
+  (printf "\
+Usage: ~a [options]
+
+OPTIONS:
+  -d, --delay=D       Sleep D micro-seconds between samplings [default=100000]
+  -h, --help          Display this message
+  -e, --exec=ARGS     Display CPU usage of process from execution of ARGS
+  -o, --output=PATH   Print results to PATH instead of stdout
+  -p, --pid=PID       Display CPU usage of process with PID
+" (car (program-arguments)))
+  (exit error-code))
+
+(define (main args)
+  (let* ((options (getopt-long args option-spec))
+         (delay (option-ref options 'delay 100000))
+         (exec (option-ref options 'exec #f))
+         (help-wanted (option-ref options 'help #f))
+         (output (option-ref options 'output #f))
+         (pid (option-ref options 'pid #f)))
+    (let ((port
+           (if output
+               (open-output-file output)
+               (current-output-port))))
+      (cond
+       (help-wanted (usage))
+       (pid (cpu-usage pid delay port))
+       (exec
+        (let ((cpid (primitive-fork))
+              (args (string-split exec #\space)))
+          (if (zero? cpid)
+              (apply execlp (car args) args)
+              (cpu-usage/follow cpid delay port))))
+       (else (usage EXIT_FAILURE))))))

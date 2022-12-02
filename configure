@@ -663,6 +663,12 @@ CC=~a
     (value (delay has-lttng-ust?))
     (synopsis "Enable static tracepoints"))
    (c-option
+    (switch "ftrace")
+    (feature? #t)
+    (name "ENABLE_FTRACE")
+    (value (delay has-lttng-ust?))
+    (synopsis "Compile libftrace.so"))
+   (c-option
     (switch "coverage")
     (feature? #t)
     (name "ENABLE_COVERAGE")

@@ -69,7 +69,7 @@ endif
 
 # Flags
 BASE_CPPFLAGS= $(DEFS) -I. -Iinclude -iprefix include/libpatch -include include/.libpatch/def.h
-BASE_CFLAGS+=-Wall -Wextra -fvisibility=hidden -Wno-unused-function
+BASE_CFLAGS=-Wall -Wextra -fvisibility=hidden -Wno-unused-function $(CFLAGS)
 
 ifeq ($(CC), gcc)
 BASE_CFLAGS += -Warray-bounds=2 -Wno-override-init -Wattribute-alias -Wcast-align -Wchar-subscripts -Wdouble-promotion -Wduplicated-branches -Wduplicated-cond -Wunreachable-code -Wendif-labels -Wextra -Wfloat-equal -Winit-self -Winline -Wcast-align -Wmissing-include-dirs -Wno-unused-parameter -Wnonnull -Wnonnull-compare -Wnull-dereference -Wshadow -Wsign-compare -Wstrict-overflow=5 -Wstringop-overflow=4 -Wno-stringop-truncation -Wuninitialized -Wwrite-strings
@@ -77,12 +77,16 @@ else ifeq ($(CC), clang)
 BASE_CFLAGS += -Wno-unknown-warning-option -Wno-cast-align -Wno-unused-parameter
 endif
 
-CPPFLAGS=$(BASE_CPPFLAGS) -Iarch/$(arch) $(shell pkg-config --cflags-only-I $(DEPS))
-CFLAGS+=$(BASE_CFLAGS) $(shell pkg-config --cflags-only-other $(DEPS))
+CPPFLAGS:=$(BASE_CPPFLAGS) -Iarch/$(arch) $(shell pkg-config --cflags-only-I $(DEPS))
+CFLAGS:=$(BASE_CFLAGS) $(shell pkg-config --cflags-only-other $(DEPS))
 LDFLAGS+=$(shell pkg-config --libs-only-L $(DEPS))
 LIBS=-pthread $(shell pkg-config --libs-only-l $(DEPS))
 
-LIB_SOURCES=$(wildcard lib/lib*.c)
+LIB_SOURCES=
+
+ifdef ENABLE_LIBFTRACE
+LIB_SOURCE+=lib/libftrace.c
+endif
 
 all: libpatch.so $(LIB_SOURCES:%.c=%.so)  $(TOOLS) $(GOBJECTS) $(DOCUMENTATION)
 
@@ -116,7 +120,7 @@ tools/dyninst: tools/dyninst.cpp
 # 	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^
 
 LIBS_CPPFLAGS=$(BASE_CPPFLAGS) $(shell pkg-config --cflags-only-I lttng-ust)
-LIBS_CLAGS=$(BASE_CFLAGS) $(shell pkg-config --cflags-only-other lttng-ust)
+LIBS_CFLAGS=$(BASE_CFLAGS) $(shell pkg-config --cflags-only-other lttng-ust)
 LIBS_LDFLAGS=$(BASE_LDFLAGS) $(shell pkg-config --libs-only-L lttng-ust)
 LIBS_LIBS=$(BASE_LDFLAGS) $(shell pkg-config --libs-only-l lttng-ust)
 

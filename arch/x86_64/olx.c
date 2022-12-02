@@ -123,6 +123,63 @@ static void push_call(bv_t **pdisps, bv_t **pilist, bv_t **pdlist, uptr from, up
 	push_abs_jump(pdisps, pilist, pdlist, to);
 }
 
+/*
+ * We want to emulate jmp *DISP(%rip).
+ *
+ * Do to this, save the value at DISP(%rip) into the stack and execute a RET.
+ * This might be problematic with a shadow stack ..
+ *
+ */
+static void push_relative_jmp(bv_t **pilist, const cs_insn *insn)
+{
+	u8 emulate_jmp[] = {
+		/* push %rax              */ 0x50,
+		/* push %rax              */ 0x50,
+		/* movabs PC + DISP, %rax */ 0x48, 0xb8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* mov (%rax), %rax       */ 0x48, 0x8b, 0x00,
+		/* mov %rax, 0x8(%rsp)    */ 0x48, 0x89, 0x44, 0x24, 0x08,
+		/* pop %rax               */ 0x58,
+		/* ret                    */ 0xc3,
+	};
+
+	uptr pc_disp;
+
+	pc_disp = insn->address + insn->size + insn->detail->x86.disp;
+
+	memcpy(emulate_jmp + 4, &pc_disp, sizeof(pc_disp));
+
+	*pilist = push_bytevector(*pilist, &emulate_jmp, sizeof(emulate_jmp));
+}
+
+/*
+ * Same as push_relative_jmp, but keep PC on stack.
+ */
+static void push_relative_call(bv_t **pilist, const cs_insn *insn)
+{
+	u8 emulate_call[] = {
+		/* push %rax              */ 0x50,
+		/* push %rax              */ 0x50,
+		/* push %rax              */ 0x50,
+		/* movabs PC + DISP, %rax */ 0x48, 0xb8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* mov (%rax), %rax       */ 0x48, 0x8b, 0x00,
+		/* mov %rax, 0x8(%rsp)    */ 0x48, 0x89, 0x44, 0x24, 0x08,
+		/* movabs PC, %rax        */ 0x48, 0xb8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* mov %rax, 0x10(%rsp)   */ 0x48, 0x89, 0x44, 0x24, 0x10,
+		/* pop %rax               */ 0x58,
+		/* ret                    */ 0xc3,
+	};
+
+	uptr pc, pc_disp;
+
+	pc      = insn->address + insn->size;
+	pc_disp = pc + insn->detail->x86.disp;
+
+	memcpy(emulate_call + 5, &pc_disp, sizeof(pc_disp));
+	memcpy(emulate_call + 23, &pc, sizeof(pc));
+
+	*pilist = push_bytevector(*pilist, &emulate_call, sizeof(emulate_call));
+}
+
 static void push_relative_push(bv_t **pilist, const cs_insn *insn)
 {
 	u8 emulate_push[] = {
@@ -253,19 +310,25 @@ static void phase1(bool redzone_skipped,
 
 	for (size_t i=0; i<insns_cnt; ++i) {
 
-		cs_x86 *x86;
+		cs_insn   *insn;
 		cs_detail *detail;
+		cs_x86    *x86;
+
 		bool is_relative_branch;
 		bool is_call;
-		bool is_jump __unused;
-		bool is_ret __unused;
+		bool is_jump;
+		bool is_ret;
+
+		(void)is_jump;
+		(void)is_ret;
 
 		/* This should not be a problem if correctly initialized. */
 		assert(insns[i].detail);
 
 		offsets[i] = ilist->cnt;
 
-		detail             = insns[i].detail;
+		insn               = &insns[i];
+		detail             = insn->detail;
 		x86                = &detail->x86;
 		is_relative_branch = false;
 		is_call            = false;
@@ -315,7 +378,7 @@ static void phase1(bool redzone_skipped,
 
 			/* NOTE:  Capstone calculate the target for us.*/
 			target = x86->operands[0].imm;
-			source = insns[i].address;
+			source = insn->address;
 
 			/* We have to emulate the call. */
 			if (is_call) {
@@ -336,7 +399,7 @@ static void phase1(bool redzone_skipped,
 					continue;
 				}
 
-				alternative = insns[i].address + insns[i].size;
+				alternative = insn->address + insn->size;
 
 				push_cond_jump(&ilist, x86, ABS_JMP_SIZE);
 				push_abs_jump(&disps, &ilist, &dlist, alternative);
@@ -403,23 +466,25 @@ static void phase1(bool redzone_skipped,
 
 			if (relative_operand >= 0) {
 
-				u32 opcode;
-
-				memcpy(&opcode, x86->opcode, sizeof(opcode));
-
-				switch (opcode) {
-				case 0xff: /* push DISP(%rip) */
-					push_relative_push(&ilist, &insns[i]);
+				switch (insn->id) {
+				case X86_INS_PUSH: /* push DISP(%rip) */
+					push_relative_push(&ilist, insn);
+					break;
+				case X86_INS_JMP: /* jmp DISP(%rip) */
+					push_relative_jmp(&ilist, insn);
+					break;
+				case X86_INS_CALL: /* call DISP(%rip) */
+					push_relative_call(&ilist, insn);
 					break;
 				default:
-					push_relative_generic(&ilist, &insns[i], free_reg);
+					push_relative_generic(&ilist, insn, free_reg);
 					break;
 				}
 
 			} else {
 				ilist = push_bytevector(ilist,
-							insns[i].bytes,
-							insns[i].size);
+							insn->bytes,
+							insn->size);
 			}
 		}
 	}

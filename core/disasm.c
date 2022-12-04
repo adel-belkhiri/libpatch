@@ -289,3 +289,25 @@ patch_err disasm_at2(u64 flags, const char *fsym,
 out:
 	return ret;
 }
+
+patch_err regs_access(const cs_insn *insn,
+		      cs_regs regs_read, u8 *read_count,
+		      cs_regs regs_write, u8 *write_count)
+{
+	cs_err err;
+	patch_err ret;
+
+	err = cs_regs_access(disassembler, insn,
+			     regs_read, read_count,
+			     regs_write, write_count);
+
+	if (CS_ERR_OK == err) {
+		ret = PATCH_OK;
+	} else {
+		tracef("Error while getting registers accesses of instruction: %s",
+		       cs_strerror(err));
+		ret = PATCH_EDISASM;
+	}
+
+	return ret;
+}

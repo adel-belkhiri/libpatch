@@ -41,7 +41,7 @@ static void install_probe(void)
 	patch_op op = {
 		.type             = PATCH_OP_INSTALL,
 		.addr.func_sym    = "func",
-		.addr.insn_offset = 0,
+		.addr.insn_offset = 1,
 		.probe            = probe,
 		.user_data        = &exit_value
 	};
@@ -51,7 +51,7 @@ static void install_probe(void)
 	 */
 	ensure_patch(patch_init, NULL, 0);
 
-	ensure_patch(patch_queue, PATCH_FENTRY, &op);
+	ensure_patch(patch_queue, PATCH_POST_PROBE, &op);
 	ensure_patch(patch_commit, &results, &results_count);
 	ensure_patch(patch_drop_results, results, results_count);
 }

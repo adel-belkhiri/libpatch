@@ -121,7 +121,6 @@ patch_err patch_init_arch(const patch_opt *opts, size_t opts_cnt)
 	}
 
 	set_trampoline_handler(HANDLER_GENERIC, cast(uptr, &generic_handler));
-	set_trampoline_handler(HANDLER_LEAF, cast(uptr, &leaf_handler));
 	set_trampoline_handler(HANDLER_FENTRY, cast(uptr, &fentry_handler));
 
 	err = PATCH_ESYS;

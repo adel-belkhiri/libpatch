@@ -14,7 +14,6 @@
 
 enum handler_type {
 	HANDLER_GENERIC,
-	HANDLER_LEAF,
 	HANDLER_FENTRY,
 };
 
@@ -52,9 +51,6 @@ extern void fentry_post_handler(void);
 
 extern void generic_handler(void);
 extern void generic_post_handler(void);
-
-extern void leaf_handler(void);
-extern void leaf_post_handler(void);
 
 extern void on_trap(int sig, siginfo_t *info, void *ucontext);
 

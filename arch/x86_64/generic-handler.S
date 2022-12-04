@@ -4,21 +4,21 @@
 	 * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
 	 */
 	.text
-	.global leaf_handler
-	.type leaf_handler, %function
-	.global leaf_post_handler
-	.type leaf_post_handler, %function
+	.global generic_handler
+	.type generic_handler, %function
+	.global generic_post_handler
+	.type generic_post_handler, %function
 
 	/*
 	 * We're coming from the OLX buffer.  We need to simulate a call to
 	 * change the return value.
 	 */
-leaf_post_handler:
+generic_post_handler:
 	lea -128(%rsp), %rsp
 	push %rdi
 	push %rax
 	xor %rdi, %rdi
-leaf_handler:
+generic_handler:
 	.cfi_startproc
 	/*
 	 * [ctx...]:   <- SP
@@ -73,7 +73,7 @@ leaf_handler:
 	push %rbp
 	push %rbp
 
-	call dynamic_tp_leaf_entry
+	call dynamic_tp_entry
 
 	/* Restore original stack pointer. */
 	pop %rsp
@@ -88,8 +88,8 @@ leaf_handler:
 	movq 32(%rsp),	%rcx
 	movq 40(%rsp),	%rdx
 	movq 48(%rsp),	%rsi
-	/* movq 56(%rsp), %rdi ; Restored by OLX buffer. */
-	movq 64(%rsp), %rbp
+	movq 56(%rsp),  %rdi
+	movq 64(%rsp),  %rbp
 	movq 72(%rsp),	%r8
 	movq 80(%rsp),	%r9
 	movq 88(%rsp),	%r10
@@ -105,5 +105,6 @@ leaf_handler:
 	popf
 	.cfi_adjust_cfa_offset -0x8
 
-	retq
+        /* rdi + red zone */
+	retq $0x88
 	.cfi_endproc

@@ -45,6 +45,8 @@ extern patch_err fini_disasm(void);
 
 extern void flush_disasm_cache(void);
 
+extern patch_err regs_access(const cs_insn *insn, cs_regs regs_read, u8 *read_count, cs_regs regs_write, u8 *write_count);
+
 /* Arch specific. */
 extern void make_dfunc_arch(struct dfunc *dfunc, struct dfunc_arch *dfunca);
 extern void drop_dfunc_arch(struct dfunc_arch *dfunca);

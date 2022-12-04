@@ -33,63 +33,13 @@ static void push_abs_jump(bv_t **pdisps, bv_t **pilist, bv_t **pdlist, uptr to)
 }
 
 static void push_loop(bv_t **pdisps, bv_t **pilist, bv_t **pdlist,
-		      u8 opcode, uptr target, uptr k)
+		      u8 opcode, uptr target, uptr alternative)
 {
-	u8 popf = 0x9d;
-	u8 dec_rcx[] = { 0x48, 0x8d, 0x49, 0xff }; /* lea -0x1(%rcx), %rcx */
-	u8 je[] = { 0x74, 0x6 };		   /* je 0x6 */
-	u8 jne[] = { 0x75, 0x6 };                  /* jne 0x6 */
-	u8 jz_or_jnz;
+	u8 loop[] = { 0x00, ABS_JMP_SIZE };
 
-	/* jrcxz */
-	if (0xe3 == opcode) {
-		jz_or_jnz = 0x75; /* jnz */
-		goto skip_loop;
-	}
+	loop[0] = opcode;
 
-	jz_or_jnz = 0x74; 	/*jz */
-
-	*pilist = push_bytevector(*pilist, &dec_rcx, sizeof(dec_rcx));
-
-	switch (opcode) {
-	case 0xe0:		/* loopne */
-		*pilist = push_bytevector(*pilist, &jne, sizeof(jne));
-		break;
-	case 0xe1:		/* loope */
-		*pilist = push_bytevector(*pilist, &je, sizeof(je));
-		break;
-	default:
-		goto skip_k;
-
-	}
-
-	push_abs_jump(pdisps, pilist, pdlist, k);
-
-skip_loop:
-skip_k: { }
-
-	u8 simulate_loop[] = {
-
-		/* pushf */
-		0x9c,
-
-		/* test %rcx, %rcx */
-		0x48, 0x85, 0xc9,
-
-		/* jz|jnz 0x7 */
-		jz_or_jnz, 0x7,
-
-		popf,
-	};
-
-
-	*pilist = push_bytevector(*pilist, &simulate_loop, sizeof(simulate_loop));
-
-	/* Take the target. */
-	push_abs_jump(pdisps, pilist, pdlist, target);
-
-	/* Restore flags in every branches. */
-	*pilist = push_bytevector(*pilist, &popf, 1);
+	*pilist = push_bytevector(*pilist, &loop, sizeof(loop));
 }
 
 static void push_cond_jump(bv_t **pilist, cs_x86 *x86, s32 rel)
@@ -101,119 +51,89 @@ static void push_cond_jump(bv_t **pilist, cs_x86 *x86, s32 rel)
 	*pilist = push_bytevector(*pilist, &rel, x86->encoding.imm_size);
 }
 
-static void push_call(bv_t **pdisps, bv_t **pilist, bv_t **pdlist, uptr from, uptr to)
+static void push_call(bv_t **pdisps, bv_t **pilist, bv_t **pdlist,
+		      uptr from, uptr to)
 {
 	u8 emulate_call[] = {
-		/* 2x push rax */
-		0x50, 0x50,
-		/* movabs from, %rax */
-		0x48, 0xb8, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
-		/* mov %rax, 0x8(%rsp) */
-		0x48, 0x89, 0x44, 0x24, 0x08,
-		/* pop %rax */
-		0x58
+		/* push %rax         */ 0x50,
+		/* movabs from, %rax */ 0x48, 0xb8, -1, -1, -1, -1, -1, -1, -1, -1,
+		/* xchg %rax, (%rsp) */ 0x48, 0x87, 0x04, 0x24,
 	};
 
 	from += CALL_INSN_SIZE;
 
-	memcpy(emulate_call + 4, &from, sizeof(from));
+	memcpy(emulate_call + 3, &from, sizeof(from));
 
 	*pilist = push_bytevector(*pilist, &emulate_call, sizeof(emulate_call));
 
 	push_abs_jump(pdisps, pilist, pdlist, to);
 }
 
-/*
- * We want to emulate jmp *DISP(%rip).
- *
- * Do to this, save the value at DISP(%rip) into the stack and execute a RET.
- * This might be problematic with a shadow stack ..
- *
- */
-static void push_relative_jmp(bv_t **pilist, const cs_insn *insn)
+static void push_rip_jmp(bv_t **pilist, const cs_insn *insn)
 {
 	u8 emulate_jmp[] = {
-		/* push %rax              */ 0x50,
-		/* push %rax              */ 0x50,
-		/* movabs PC + DISP, %rax */ 0x48, 0xb8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-		/* mov (%rax), %rax       */ 0x48, 0x8b, 0x00,
-		/* mov %rax, 0x8(%rsp)    */ 0x48, 0x89, 0x44, 0x24, 0x08,
-		/* pop %rax               */ 0x58,
-		/* ret                    */ 0xc3,
+		/* lea -0x80(%rsp), %rsp    */ 0x48, 0x8d, 0x64, 0x24, 0x80,
+		/* push %rax                */ 0x50,
+		/* movabs RIP + DISP, %rax  */ 0x48, 0xb8, -1, -1, -1, -1, -1, -1, -1, -1,
+		/* mov (%rax), %rax         */ 0x48, 0x8b, 0x00,
+		/* xchg %rax, (%rsp)        */ 0x48, 0x87, 0x04, 0x24,
+		/* ret $0x80                */ 0xc2, 0x80, 0x00,
 	};
 
-	uptr pc_disp;
+	uptr rip_disp;
 
-	pc_disp = insn->address + insn->size + insn->detail->x86.disp;
+	rip_disp = insn->address + insn->size + insn->detail->x86.disp;
 
-	memcpy(emulate_jmp + 4, &pc_disp, sizeof(pc_disp));
+	memcpy(emulate_jmp + 8, &rip_disp, sizeof(rip_disp));
 
 	*pilist = push_bytevector(*pilist, &emulate_jmp, sizeof(emulate_jmp));
 }
 
-/*
- * Same as push_relative_jmp, but keep PC on stack.
- */
-static void push_relative_call(bv_t **pilist, const cs_insn *insn)
+static void push_rip_call(bv_t **pilist, const cs_insn *insn)
 {
 	u8 emulate_call[] = {
 		/* push %rax              */ 0x50,
-		/* push %rax              */ 0x50,
-		/* push %rax              */ 0x50,
-		/* movabs PC + DISP, %rax */ 0x48, 0xb8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-		/* mov (%rax), %rax       */ 0x48, 0x8b, 0x00,
-		/* mov %rax, 0x8(%rsp)    */ 0x48, 0x89, 0x44, 0x24, 0x08,
-		/* movabs PC, %rax        */ 0x48, 0xb8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-		/* mov %rax, 0x10(%rsp)   */ 0x48, 0x89, 0x44, 0x24, 0x10,
-		/* pop %rax               */ 0x58,
-		/* ret                    */ 0xc3,
+		/* mov %rax, -0x80(%rsp)  */ 0x48, 0x89, 0x44, 0x24, 0x80,
+		/* movabs RIP, %rax       */ 0x48, 0xb8, -1, -1, -1, -1, -1, -1, -1, -1,
+		/* mov %rax, (%rsp)       */ 0x48, 0x89, 0x04, 0x24,
+		/* mov DISP(%rax), %rax   */ 0x48, 0x8b, 0x80, -1, -1, -1, -1,
+		/* xchg %rax, -0x80(%rsp) */ 0x48, 0x87, 0x44, 0x24, 0x80,
+		/* jmp *-0x80(%rsp)       */ 0xff, 0x64, 0x24, 0x80,
 	};
 
-	uptr pc, pc_disp;
+	uptr pc, disp;
 
-	pc      = insn->address + insn->size;
-	pc_disp = pc + insn->detail->x86.disp;
+	pc   = insn->address + insn->size;
+	disp = insn->detail->x86.disp;
 
-	memcpy(emulate_call + 5, &pc_disp, sizeof(pc_disp));
-	memcpy(emulate_call + 23, &pc, sizeof(pc));
+	memcpy(emulate_call + 8, &pc, sizeof(pc));
+	memcpy(emulate_call + 23, &disp, sizeof(disp));
 
 	*pilist = push_bytevector(*pilist, &emulate_call, sizeof(emulate_call));
 }
 
-static void push_relative_push(bv_t **pilist, const cs_insn *insn)
+static void push_rip_push(bv_t **pilist, const cs_insn *insn)
 {
 	u8 emulate_push[] = {
-
-		/* 2x push %rax */
-		0x50, 0x50,
-
-		/* movabs PC, %rax */
-		0x48, 0xb8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-
-		/* mov (%rax), %rax */
-		0x48, 0x8b, 0x00,
-
-		/* mov %rax, 0x8(%rsp) */
-		0x48, 0x89, 0x44, 0x24, 0x08,
-
-		/* pop %rax */
-		0x58
+		/* push %rax         */ 0x50,
+		/* movabs RIP, %rax  */ 0x48, 0xb8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* mov (%rax), %rax  */ 0x48, 0x8b, 0x00,
+		/* xchg %rax, (%rsp) */ 0x48, 0x87, 0x04, 0x24,
 	};
 
 	uptr pc;
 
 	pc = insn->address + insn->size + insn->detail->x86.disp;
 
-	memcpy(emulate_push + 4, &pc, sizeof(pc));
+	memcpy(emulate_push + 3, &pc, sizeof(pc));
 
 	*pilist = push_bytevector(*pilist, &emulate_push, sizeof(emulate_push));
 }
 
-static void push_relative_generic(bv_t **pilist, const cs_insn *insn, enum x86_reg free_reg)
+static void push_rip_generic(bv_t **pilist, const cs_insn *insn, enum x86_reg free_reg)
 {
 	u8 buf[MAX_INSN_SIZE];
-	u8 push, pop, dest;
-	u8 new_rm;
+	u8 new_rm, mov, dest;
 	uptr rip;
 	cs_x86 *x86;
 
@@ -225,26 +145,22 @@ static void push_relative_generic(bv_t **pilist, const cs_insn *insn, enum x86_r
 	switch (free_reg) {
 	case X86_REG_RBX:
 		new_rm = 0b011;
-		push   = 0x53;
-		pop    = 0x5b;
+		mov    = 0x5c;
 		dest   = 0xbb;
 		break;
 	case X86_REG_RCX:
 		new_rm = 0b001;
-		push   = 0x51;
-		pop    = 0x59;
+		mov    = 0x4c;
 		dest   = 0xb9;
 		break;
 	case X86_REG_RDI:
 		new_rm = 0b111;
-		push   = 0x57;
-		pop    = 0x5f;
+		mov    = 0x7c;
 		dest   = 0xbf;
 		break;
 	case X86_REG_RDX:
 		new_rm = 0b010;
-		push   = 0x52;
-		pop    = 0x5a;
+		mov    = 0x54;
 		dest   = 0xba;
 		break;
 	default:
@@ -253,14 +169,21 @@ static void push_relative_generic(bv_t **pilist, const cs_insn *insn, enum x86_r
 		break;
 	}
 
-	/* push %r */
-	*pilist = push_bytevector(*pilist, &push, sizeof(pop));
 
-	/* movabs $RIP, %r */
+	u8 push_rsp[] = {
+		/* push -0x8(%rsp) */ 0xff, 0x74, 0x24, 0xf8,
+	};
+	*pilist = push_bytevector(*pilist, &push_rsp, sizeof(push_rsp));
+
+	u8 mov_R[] = {
+		/* mov R, -0x80(%rsp) */ 0x48, 0x89, mov, 0x24, 0x80,
+	};
+	*pilist = push_bytevector(*pilist, &mov_R, sizeof(mov_R));
+
+	/* movabs $RIP, R */
 	u8 movabs[] = {
 		0x48, dest, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 	};
-
 	memcpy(movabs + 2, &rip, sizeof(rip));
 	*pilist = push_bytevector(*pilist, &movabs, sizeof(movabs));
 
@@ -268,31 +191,27 @@ static void push_relative_generic(bv_t **pilist, const cs_insn *insn, enum x86_r
 	buf[x86->encoding.modrm_offset] = (x86->modrm & ~(0b11000111)) | new_rm | 0b10000000;
 	*pilist = push_bytevector(*pilist, buf, insn->size);
 
-	/* pop %r */
-	*pilist = push_bytevector(*pilist, &pop, sizeof(pop));
-}
-
-static void restore_redzone(bv_t **pilist)
-{
-	u8 lea[] = {
-		/* lea 0x128(%rsp), %rsp */
-		0x48, 0x8d, 0xa4, 0x24, 0x80, 0x00, 0x00, 0x00
+	u8 R_mov[] = {
+		/* mov -0x80(%rsp), R */ 0x48, 0x8b, mov, 0x24, 0x80,
 	};
+	*pilist = push_bytevector(*pilist, &R_mov, sizeof(R_mov));
 
-	*pilist = push_bytevector(*pilist, &lea, sizeof(lea));
-}
-
-static void pop_rdi(bv_t **pilist)
-{
 	u8 pop[] = {
-		0x5f
+		/* pop -0x8(%rsp) */ 0x8f, 0x44, 0x24, 0xf8,
 	};
-
 	*pilist = push_bytevector(*pilist, &pop, sizeof(pop));
 }
 
-static void phase1(bool redzone_skipped,
-		   cs_insn *insns, size_t insns_cnt, uptr k,
+static void ensure_no_rsp(cs_regs regs, u8 count)
+{
+	for (size_t i=0; i<count; ++i) {
+		if (X86_REG_RSP == regs[i]) {
+			panic("False assumption");
+		}
+	}
+}
+
+static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 		   u16 *offsets,
 		   bv_t **pdisps, bv_t **pilist, bv_t **pdlist)
 {
@@ -301,12 +220,6 @@ static void phase1(bool redzone_skipped,
 	disps = make_bytevector(16 * sizeof(size_t));
 	ilist = make_bytevector(16);
 	dlist = make_bytevector(16);
-
-	pop_rdi(&ilist);
-
-	if (redzone_skipped) {
-		restore_redzone(&ilist);
-	}
 
 	for (size_t i=0; i<insns_cnt; ++i) {
 
@@ -372,6 +285,7 @@ static void phase1(bool redzone_skipped,
 
 			uptr source;
 			uptr target;
+			uptr alternative;
 
 			assert(1 == x86->op_count);
 			assert(X86_OP_IMM == x86->operands[0].type);
@@ -383,118 +297,106 @@ static void phase1(bool redzone_skipped,
 			/* We have to emulate the call. */
 			if (is_call) {
 				push_call(&disps, &ilist, &dlist, source, target);
-			} else {
-
-				uptr alternative;
-
-				switch (x86->opcode[0]) {
-				case 0xe9:
-				case 0xeb:
-					goto non_conditional;
-				case 0xe0:
-				case 0xe1:
-				case 0xe2:
-				case 0xe3:
-					push_loop(&disps, &ilist, &dlist, x86->opcode[0], target, k);
-					continue;
-				}
-
-				alternative = insn->address + insn->size;
-
-				push_cond_jump(&ilist, x86, ABS_JMP_SIZE);
-				push_abs_jump(&disps, &ilist, &dlist, alternative);
-
-			non_conditional:
-				push_abs_jump(&disps, &ilist, &dlist, target);
+				continue;
 			}
+
+			alternative = insn->address + insn->size;
+
+			switch (x86->opcode[0]) {
+			case 0xe9:
+			case 0xeb:
+				goto non_conditional;
+			case 0xe0: /* loops */
+			case 0xe1:
+			case 0xe2:
+			case 0xe3:
+				push_loop(&disps, &ilist, &dlist, x86->opcode[0], target, k);
+				break;
+			default: /* conditionals */
+				push_cond_jump(&ilist, x86, ABS_JMP_SIZE);
+				break;
+			}
+
+			push_abs_jump(&disps, &ilist, &dlist, alternative);
+
+		non_conditional:
+			push_abs_jump(&disps, &ilist, &dlist, target);
 		} else {
 
-			int relative_operand;
+			patch_err err;
+			cs_regs	regs_read, regs_write;
+			u8 read_count, write_count;
 			enum x86_reg free_reg;
+			u8 rip_access;
 
-			relative_operand = -1;
-			free_reg         = X86_REG_RBX;
+			err = regs_access(insn,
+					  regs_read, &read_count,
+					  regs_write, &write_count);
 
-			/* Check operands. */
-			for (size_t opi=0; opi<x86->op_count; ++opi) {
-
-				cs_x86_op *op = &x86->operands[opi];
-
-				switch (op->type) {
-				case X86_OP_MEM:
-
-					if (X86_REG_RIP == op->mem.base) {
-						relative_operand = opi;
-					} else if (free_reg == op->mem.base) {
-						++free_reg;
-					}
-
-					if (op->mem.segment == free_reg) {
-						++free_reg;
-					}
-
-					if (op->mem.index == free_reg){
-						++free_reg;
-					}
-
-					break;
-
-				case X86_OP_REG:
-					if (free_reg == op->reg){
-						++free_reg;
-					}
-					break;
-				default:
-					break;
-				}
+			if (PATCH_OK != err) {
+				/* FIXME */
+				panic("Disassembler error");
 			}
 
-			/* Check implicites. */
-			for (size_t ri=0; ri<detail->regs_read_count; ++ri) {
-				if (detail->regs_read[ri] == free_reg) {
+			free_reg   = X86_REG_RBX;
+			rip_access = CS_AC_INVALID;
+
+
+			for (size_t ri=0; ri<read_count; ++ri) {
+
+				if (X86_REG_RIP == regs_read[ri]) {
+					assert(CS_AC_INVALID == rip_access);
+					rip_access = CS_AC_READ;
+				}
+
+				else if (free_reg == regs_read[ri]) {
 					++free_reg;
 				}
 			}
 
-			for (size_t wi=0; wi<detail->regs_write_count; ++wi) {
-				if (detail->regs_write[wi] == free_reg) {
+			for (size_t wi=0; wi<write_count; ++wi) {
+				if (X86_REG_RIP == regs_write[wi]) {
+					assert(CS_AC_INVALID == rip_access);
+					rip_access = CS_AC_WRITE;
+				} else if (free_reg == regs_write[wi]) {
 					++free_reg;
 				}
 			}
 
 			assert(free_reg < X86_REG_RIP);
 
-			if (relative_operand >= 0) {
-
-				switch (insn->id) {
-				case X86_INS_PUSH: /* push DISP(%rip) */
-					push_relative_push(&ilist, insn);
-					break;
-				case X86_INS_JMP: /* jmp DISP(%rip) */
-					push_relative_jmp(&ilist, insn);
-					break;
-				case X86_INS_CALL: /* call DISP(%rip) */
-					push_relative_call(&ilist, insn);
-					break;
-				default:
-					push_relative_generic(&ilist, insn, free_reg);
-					break;
-				}
-
-			} else {
+			switch (rip_access) {
+			case CS_AC_INVALID:
 				ilist = push_bytevector(ilist,
 							insn->bytes,
 							insn->size);
+				break;
+			case CS_AC_READ:
+				switch (insn->id) {
+				case X86_INS_PUSH: /* push DISP(%rip) */
+					push_rip_push(&ilist, insn);
+					break;
+				case X86_INS_JMP: /* jmp DISP(%rip) */
+					push_rip_jmp(&ilist, insn);
+					break;
+				case X86_INS_CALL: /* call DISP(%rip) */
+					push_rip_call(&ilist, insn);
+					break;
+				default:
+					goto do_generic;
+				}
+				break;
+			case CS_AC_WRITE:
+			do_generic:
+				ensure_no_rsp(regs_read, read_count);
+				ensure_no_rsp(regs_write, write_count);
+				push_rip_generic(&ilist, insn, free_reg);
+				break;
 			}
 		}
 	}
 
-	/*
-	 * TODO: We dont need this last jump if last instruction is an
-	 * inconditional branch.
-	 */
 	push_abs_jump(&disps, &ilist, &dlist, k);
-
 
 	*pdisps = disps;
 	*pilist = ilist;
@@ -554,8 +456,7 @@ void make_olx(bool redzone_skipped,
 	bv_t *instruction_list;
 	bv_t *data_list;
 
-	phase1(redzone_skipped,
-	       insns, insns_cnt, k,
+	phase1(insns, insns_cnt, k,
 	       offsets,
 	       &displacements,
 	       &instruction_list,
@@ -569,4 +470,3 @@ void make_olx(bool redzone_skipped,
 	xfree(instruction_list);
 	xfree(data_list);
 }
-

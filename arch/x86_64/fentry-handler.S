@@ -78,8 +78,8 @@ fentry_handler:
 	movq 32(%rsp),	%rcx
 	movq 40(%rsp),	%rdx
 	movq 48(%rsp),	%rsi
-	/* movq 56(%rsp), %rdi ; Restored by OLX buffer. */
-	movq 64(%rsp), %rbp
+	movq 56(%rsp),  %rdi
+	movq 64(%rsp),  %rbp
 	movq 72(%rsp),	%r8
 	movq 80(%rsp),	%r9
 	movq 88(%rsp),	%r10
@@ -95,7 +95,8 @@ fentry_handler:
 	popf
 	.cfi_adjust_cfa_offset -0x8
 
-	retq
+        /* rdi */
+	retq $0x8
 	.cfi_endproc
 
 fentry_post_handler:

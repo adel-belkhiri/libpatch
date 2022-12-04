@@ -16,7 +16,7 @@
 #include "core/internal.h"
 #include "utils/buf.h"
 
-static u8 trampoline_text[] = {
+static u8 trampoline_fentry_text[] = {
 	/* push %rdi */
 	0x57,
 	/* lea DISP(%rip), %rdi */
@@ -25,7 +25,7 @@ static u8 trampoline_text[] = {
 	0xff, 0x15, 0x00, 0x00, 0x00, 0x00,
 };
 
-static u8 trampoline_leaf_text[] = {
+static u8 trampoline_generic_text[] = {
 	/* lea -128(%rsp), %rsp */
 	0x48, 0x8d, 0x64, 0x24, 0x80,
 	/* push %rdi */
@@ -466,23 +466,24 @@ out:
 
 static size_t patch_trampoline_alignment(const struct patch_struct *patch)
 {
-	return (is_patch_leaf(patch) && !is_patch_fentry(patch) ?
-		cache_l1_size - (sizeof(struct trampoline_info) + sizeof(trampoline_leaf_text)) :
-		cache_l1_size - (sizeof(struct trampoline_info) + sizeof(trampoline_text)));
+	return (is_patch_fentry(patch) ?
+		cache_l1_size - (sizeof(struct trampoline_info) + sizeof(trampoline_fentry_text)) :
+		cache_l1_size - (sizeof(struct trampoline_info) + sizeof(trampoline_generic_text)));
 }
 
 static u8 *patch_trampoline_text(const struct patch_struct *patch)
 {
-	return (is_patch_leaf(patch) && !is_patch_fentry(patch) ?
-		trampoline_leaf_text :
-		trampoline_text);
+	return (is_patch_fentry(patch) ?
+		trampoline_fentry_text :
+		trampoline_generic_text);
+
 }
 
 static size_t patch_trampoline_text_size(const struct patch_struct *patch)
 {
-	return (is_patch_leaf(patch) && !is_patch_fentry(patch) ?
-		sizeof(trampoline_leaf_text) :
-		sizeof(trampoline_text));
+	return (is_patch_fentry(patch) ?
+		sizeof(trampoline_fentry_text) :
+		sizeof(trampoline_generic_text));
 }
 
 static patch_err try_acquire_trampoline(struct patch_struct *patch,
@@ -534,8 +535,6 @@ static void fill_trampoline(struct patch_struct *patch)
 
 	if (is_patch_fentry(patch)) {
 		handler_tag = HANDLER_FENTRY;
-	} else if (is_patch_leaf(patch)) {
-		handler_tag = HANDLER_LEAF;
 	} else {
 		handler_tag = HANDLER_GENERIC;
 	}
@@ -590,8 +589,6 @@ static void make_patch_olx(struct patch_struct *patch)
 	if (patch->tp.flags & PATCH_POST_PROBE) {
 		if (is_patch_fentry(patch)) {
 			olx_k = patch_end(patch);
-		} else if (is_patch_leaf(patch)) {
-			olx_k = cast(uptr, &leaf_post_handler);
 		} else {
 			olx_k = cast(uptr, &generic_post_handler);
 		}

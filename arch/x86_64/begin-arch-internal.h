@@ -44,7 +44,7 @@ static inline int membarrier(int cmd, unsigned int flags, int cpu_id)
 	return syscall(SYS_membarrier, cmd, flags, cpu_id);
 }
 
-extern void make_olx(bool redzone_skipped, cs_insn *insns, size_t insns_cnt, uptr k, u16 *offsets, struct region *olx);
+extern void make_olx(cs_insn *insns, size_t insns_cnt, uptr k, u16 *offsets, struct region *olx);
 
 extern void fentry_handler(void);
 extern void fentry_post_handler(void);

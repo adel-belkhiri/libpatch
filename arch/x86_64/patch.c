@@ -596,8 +596,7 @@ static void make_patch_olx(struct patch_struct *patch)
 		olx_k = patch_end(patch);
 	}
 
-	make_olx(!is_patch_fentry(patch) && is_patch_leaf(patch),
-		 patch_insns(patch),
+	make_olx(patch_insns(patch),
 		 patch->region_insns_cnt,
 		 olx_k,
 		 patch->olx_offsets,

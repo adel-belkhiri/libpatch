@@ -447,8 +447,7 @@ static void merge(bv_t *ilist, bv_t *dlist, struct region *olx)
 	memset(buf + ilist->cnt + dlist->cnt, 0xcc, padding);
 }
 
-void make_olx(bool redzone_skipped,
-	      cs_insn *insns, size_t insns_cnt, uptr k,
+void make_olx(cs_insn *insns, size_t insns_cnt, uptr k,
 	      u16 *offsets,
 	      struct region *olx)
 {

@@ -192,7 +192,7 @@ clean:
 install-libpatch:
 	@install -d $(libdir)
 	@install -t $(libdir) libpatch.so
-	@install -t $(libdir) $(wildcard lib/*.so)
+	@install -t $(libdir) $(wildcard lib/*.so) || true
 	@install -d $(bindir)
 	@install -t $(bindir) scripts/ftrace
 	@install -d $(includedir)/libpatch

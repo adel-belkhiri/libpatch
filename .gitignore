@@ -20,3 +20,4 @@ perf.data*
 config.status
 .config.mk
 .config.h
+pre-inst-env

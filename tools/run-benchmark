@@ -31,12 +31,10 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   '("base"
     "patch"
     "patch-ret"
-    "patch-toggle"
     "uprobe"
     "uprobe-ret"
     "dyninst"
-    "dyninst-ret"
-    "dyninst-toggle"))
+    "dyninst-ret"))
 
 (define benchmark-program
   (canonicalize-path "./tools/benchmark"))
@@ -98,7 +96,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 (define (run-benchmark% name loop thread)
   (reset-tracing)
   (match name
-    ((or "base" "patch" "patch-ret" "patch-toggle")
+    ((or "base" "patch" "patch-ret")
      (invoke benchmark-program name loop thread))
     ("uprobe"
      (dynamic-wind
@@ -110,7 +108,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
        (lambda () (init-uprobe benchmark-program "powmod" #:ret? #t))
        (lambda () (invoke benchmark-program "base" loop thread))
        fini-uprobe))
-    ((or "dyninst" "dyninst-ret" "dyninst-toggle")
+    ((or "dyninst" "dyninst-ret")
      (invoke dyninst-program name benchmark-nopatch-program "base" loop thread))))
 
 (define recutils->keywords
@@ -129,19 +127,9 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
     (lambda () (unsetenv name))))
 
 (define (run-benchmark name loop thread)
-  (match name
-    ((or "patch-toggle" "dyninst-toggle")
-     (map (lambda (spam-count)
-            (with-environment
-             "BENCHMARK_SPAM_COUNT" spam-count
-             (make-benchmark (string-append name ":" spam-count)
-                             thread
-                             (run-benchmark% name loop thread))))
-          (map (lambda (x) (number->string (expt 2 x))) (iota 13))))
-    (_
-     (list
-      (make-benchmark name thread
-                      (run-benchmark% name loop thread))))))
+  (list
+   (make-benchmark name thread
+                   (run-benchmark% name loop thread))))
 
 (define (format-benchmark benchmark)
   (format #f "(make-benchmark ~s ~a ~a)"

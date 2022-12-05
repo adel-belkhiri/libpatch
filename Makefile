@@ -54,6 +54,9 @@ NATIVES=$(patsubst %.c,%,$(wildcard tests/natives/*.c))
 # Tools
 TOOLS=tools/benchmark
 
+# RPATH
+RPATH:=-Wl,-rpath=$(libdir)
+
 ifdef ENABLE_DYNINST_BENCHMARK
 TOOLS+=tools/dyninst tools/benchmark-nopatch
 endif
@@ -103,11 +106,11 @@ print-%:
 	@echo $* = $($*)
 
 tools/benchmark: tools/benchmark.c tools/dummy.h libpatch.so
-	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -o $@ $< -pthread -lpatch
+	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . $(RPATH) -o $@ $< -pthread -lpatch
 
 # Because Dyninst segault otherwise...
 tools/benchmark-nopatch: tools/benchmark.c tools/dummy.h
-	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -DWITHOUT_PATCH -L . -Wl,-rpath=$(shell $(pwd)) -o $@ $< -pthread
+	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -DWITHOUT_PATCH -L . $(RPATH) -o $@ $< -pthread
 
 tools/dummy.h:
 	@for i in $$(seq 0 4095); do echo "static void dummy_$$i(void) { asm volatile(\"call powmod\"); }" >> $@; done
@@ -117,7 +120,7 @@ tools/dyninst: tools/dyninst.cpp
 	$(QUIET_LINK) $(CXX) -O0 -ggdb3 -I include -I $(GUIX_ENVIRONMENT)/include -L $(GUIX_ENVIRONMENT)/lib -o $@ $^ -pthread -ldyninstAPI
 
 # tools/libinstrumenter.so: tools/instrumenter.c libpatch.so
-# 	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . -Wl,-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^
+# 	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . $(RPATH) -shared -fPIC -o $@ $^
 
 LIBS_CPPFLAGS=$(BASE_CPPFLAGS) $(shell pkg-config --cflags-only-I lttng-ust)
 LIBS_CFLAGS=$(BASE_CFLAGS) $(shell pkg-config --cflags-only-other lttng-ust)
@@ -125,7 +128,7 @@ LIBS_LDFLAGS=$(BASE_LDFLAGS) $(shell pkg-config --libs-only-L lttng-ust)
 LIBS_LIBS=$(BASE_LDFLAGS) $(shell pkg-config --libs-only-l lttng-ust)
 
 lib/lib%.so: lib/lib%.c libpatch.so
-	$(QUIET_LINK) $(CC) $(LIBS_CPPFLAGS) $(LIBS_CFLAGS) $(LIBS_LDFLAGS) -L . -Wl,-rpath=$(libdir),-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^ $(LIBS_LIBS) -ldl
+	$(QUIET_LINK) $(CC) $(LIBS_CPPFLAGS) $(LIBS_CFLAGS) $(LIBS_LDFLAGS) -L . $(RPATH) -shared -fPIC -o $@ $^ $(LIBS_LIBS) -ldl
 
 libpatch.so: $(OBJECTS)
 	$(QUIET_LINK) $(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -shared -o $@ $^ $(LIBS)
@@ -148,10 +151,10 @@ tests/%.o: tests/%.S
 	$(QUIET_GUILD) ./pre-inst-env ./tools/compile-scheme $< $@ | awk '$$0 !~ /wrote.+/'
 
 examples/%: examples/%.c libpatch.so
-	$(QUIET_CC) $(CC) -O0 -falign-functions -falign-jumps -falign-labels -falign-loops -g -Wl,-rpath=$(shell pwd) -L. -I include/ -o $@ $< -lpatch
+	$(QUIET_CC) $(CC) -O0 -falign-functions -falign-jumps -falign-labels -falign-loops -g -I include/ -L. $(RPATH) -o $@ $< -lpatch
 
 tests/natives/%: tests/natives/%.c libpatch.so
-	$(QUIET_CC) $(CC) -O0 -falign-functions -falign-jumps -falign-labels -falign-loops -foptimize-sibling-calls -g -Wl,-rpath=$(shell pwd) -L. -I include/ -o $@ $< -lpatch -pthread
+	$(QUIET_CC) $(CC) -O0 -falign-functions -falign-jumps -falign-labels -falign-loops -foptimize-sibling-calls -g  -L. -I include/ $(RPATH) -o $@ $< -lpatch -pthread
 
 LCOV=lcov --rc lcov_branch_coverage=1
 
@@ -237,6 +240,6 @@ libpatch.tar.gz:
 
 guix-build: libpatch.tar.gz
 	@guix time-machine --channels=.channels.scm -- \
-	build --keep-failed --rounds=2 --with-source=libpatch=$^ libpatch
+	build --keep-failed --rounds=2 --with-source=libpatch-latest=$^ libpatch-latest
 
 .PHONY: all check check-nocolor check-fuzz clean html info install install-cov guix-build libpatch.tar.gz pdf

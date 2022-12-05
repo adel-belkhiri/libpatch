@@ -640,6 +640,9 @@ CC=~a
     (input "tests/test-compile-header.scm.in"))
    (template-file
     (input "scripts/ftrace.in")
+    (mode #o744))
+   (template-file
+    (input "pre-inst-env.in")
     (mode #o744))))
 
 

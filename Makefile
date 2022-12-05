@@ -84,8 +84,8 @@ LIBS=-pthread $(shell pkg-config --libs-only-l $(DEPS))
 
 LIB_SOURCES=
 
-ifdef ENABLE_LIBFTRACE
-LIB_SOURCE+=lib/libftrace.c
+ifdef ENABLE_FTRACE
+LIB_SOURCES+=lib/libftrace.c
 endif
 
 all: libpatch.so $(LIB_SOURCES:%.c=%.so)  $(TOOLS) $(GOBJECTS) $(DOCUMENTATION)
@@ -125,7 +125,7 @@ LIBS_LDFLAGS=$(BASE_LDFLAGS) $(shell pkg-config --libs-only-L lttng-ust)
 LIBS_LIBS=$(BASE_LDFLAGS) $(shell pkg-config --libs-only-l lttng-ust)
 
 lib/lib%.so: lib/lib%.c libpatch.so
-	$(QUIET_LINK) $(CC) $(LIBS_CPPFLAGS) $(LIBS_CFLAGS) $(LIBS_LDFALGS) -L . -Wl,-rpath=$(libdir),-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^ $(LIBS_LIBS) -ldl
+	$(QUIET_LINK) $(CC) $(LIBS_CPPFLAGS) $(LIBS_CFLAGS) $(LIBS_LDFLAGS) -L . -Wl,-rpath=$(libdir),-rpath=$(shell $(pwd)) -shared -fPIC -o $@ $^ $(LIBS_LIBS) -ldl
 
 libpatch.so: $(OBJECTS)
 	$(QUIET_LINK) $(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -shared -o $@ $^ $(LIBS)

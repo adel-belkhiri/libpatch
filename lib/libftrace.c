@@ -21,9 +21,12 @@
 
 #include <libpatch/patch.h>
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winline"
 #define LTTNG_UST_TRACEPOINT_CREATE_PROBES
 #define LTTNG_UST_TRACEPOINT_DEFINE
 #include "./ftrace-tracepoint.h"
+#pragma GCC diagnostic pop
 
 #define die(FMT, ARGS...)				\
 	({						\

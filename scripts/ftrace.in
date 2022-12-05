@@ -49,9 +49,9 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
      (false-if-exception (canonicalize-path (string-append local lib-name)))
      (canonicalize-path (string-append "@libdir@/" lib-name)))))
 
-(define get-libpatch (make-simple-dependency-getter "./" "libpatch.so"))
+(define get-libpatch (make-simple-dependency-getter "@srcdir@/" "libpatch.so"))
 
-(define get-libftrace (make-simple-dependency-getter "./lib/" "libftrace.so"))
+(define get-libftrace (make-simple-dependency-getter "@srcdir@/lib/" "libftrace.so"))
 
 (define (get-ldpreload)
   (let ((preload (or (getenv "LD_PRELOAD")

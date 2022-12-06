@@ -552,10 +552,14 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 				u16 reg = regs_read[ri];
 
 				switch (reg) {
+				case X86_REG_IP: /* fall throught */
+				case X86_REG_EIP:
 				case X86_REG_RIP:
 					assert(CS_AC_INVALID == rip_access);
 					rip_access = CS_AC_READ;
 					break;
+				case X86_REG_SP: /* fall throught */
+				case X86_REG_ESP:
 				case X86_REG_RSP:
 					rsp_access = CS_AC_READ;
 					break;
@@ -599,10 +603,13 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 				u16 reg = regs_write[wi];
 
 				switch (reg) {
+				case X86_REG_IP: /* fall throught */
+				case X86_REG_EIP:
 				case X86_REG_RIP:
-					assert(CS_AC_INVALID == rip_access);
-					rip_access = CS_AC_WRITE;
+					panic("Is this really possible?");
 					break;
+				case X86_REG_SP: /* fall throught */
+				case X86_REG_ESP:
 				case X86_REG_RSP:
 					rsp_access = CS_AC_WRITE;
 					break;
@@ -657,23 +664,22 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 					push_rip_call(ilist, insn);
 					break;
 				default:
-					goto do_generic;
+					switch (rsp_access) {
+					case CS_AC_INVALID:
+					case CS_AC_WRITE:
+						ensure_at_least_free(regs_free, 1);
+						push_rip_generic(ilist, insn, regs_free);
+						break;
+					case CS_AC_READ:
+						ensure_at_least_free(regs_free, 2);
+						push_rip_read_rsp(ilist, insn, regs_free);
+						break;
+					}
+
+					break;
 				}
 				break;
-			case CS_AC_WRITE:
-			do_generic:
-				switch (rsp_access) {
-				case CS_AC_INVALID:
-				case CS_AC_WRITE:
-					ensure_at_least_free(regs_free, 1);
-					push_rip_generic(ilist, insn, regs_free);
-					break;
-				case CS_AC_READ:
-					ensure_at_least_free(regs_free, 2);
-					push_rip_read_rsp(ilist, insn, regs_free);
-					break;
-				}
-
+			default:
 				break;
 			}
 		}

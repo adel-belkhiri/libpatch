@@ -85,7 +85,7 @@ CFLAGS:=$(BASE_CFLAGS) $(shell pkg-config --cflags-only-other $(DEPS))
 LDFLAGS+=$(shell pkg-config --libs-only-L $(DEPS))
 LIBS=-pthread $(shell pkg-config --libs-only-l $(DEPS))
 
-LIB_SOURCES=
+LIB_SOURCES=lib/libinstrumenter.c
 
 ifdef ENABLE_FTRACE
 LIB_SOURCES+=lib/libftrace.c
@@ -118,9 +118,6 @@ tools/dummy.h:
 # Dyninst has no pkg-config file ...
 tools/dyninst: tools/dyninst.cpp
 	$(QUIET_LINK) $(CXX) -O0 -ggdb3 -I include -I $(GUIX_ENVIRONMENT)/include -L $(GUIX_ENVIRONMENT)/lib -o $@ $^ -pthread -ldyninstAPI
-
-# tools/libinstrumenter.so: tools/instrumenter.c libpatch.so
-# 	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . $(RPATH) -shared -fPIC -o $@ $^
 
 LIBS_CPPFLAGS=$(BASE_CPPFLAGS) $(shell pkg-config --cflags-only-I lttng-ust)
 LIBS_CFLAGS=$(BASE_CFLAGS) $(shell pkg-config --cflags-only-other lttng-ust)

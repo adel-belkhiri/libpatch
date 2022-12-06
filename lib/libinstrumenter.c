@@ -15,8 +15,6 @@
 
 #include <libpatch/patch.h>
 
-#define array_size(arr) ((sizeof(arr) / sizeof(arr[0])))
-
 #define die(FMT, ARGS...)				\
 	({						\
 		fprintf(stderr, FMT "\n", ##ARGS);	\
@@ -34,11 +32,6 @@
 		}					\
 	})
 
-static inline bool streq(const char *A, const char *B)
-{
-	return 0 == strcmp(A, B);
-}
-
 struct function {
 	char           *symbol;
 	uintptr_t       addr;
@@ -48,7 +41,6 @@ struct function {
 static void get_functions(FILE *fsymbols, struct function *functions, size_t *pcnt, size_t max)
 {
 	size_t cnt;
-	size_t len;
 
 	cnt = 0;
 
@@ -359,9 +351,9 @@ static void init(void)
 	fprintf(fresults, "%s\t%zu\t%f\t%zu\t%f\n",
 		getenv("GWL_SYMBOL_OF"),
 		total,
-		(total - failure) / (float)total,
+		(total - failure) / (double)total,
 		functions_cnt,
-		(fentry_total - fentry_failure) / (float)fentry_total);
+		(fentry_total - fentry_failure) / (double)fentry_total);
 
 	fclose(fresults);
 	fclose(stderr);

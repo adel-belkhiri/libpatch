@@ -10,48 +10,50 @@
 #include "mem/alloc.h"
 #include "utils/bv.h"
 
+typedef bool free_set[X86_REG_RDX - X86_REG_RAX];
+#define MAX_FREE_REGS (X86_REG_RDX - X86_REG_RAX)
+
 struct resolve {
 	size_t at;
 	u8 align;
 };
 
-static void push_abs_jump(bv_t **pdisps, bv_t **pilist, bv_t **pdlist, uptr to)
+static void push_abs_jump(bv_t *disps, bv_t *ilist, bv_t *dlist, uptr to)
 {
 	u8 jmp[] = { 0xff, 0x25, 0x00, 0x00, 0x00, 0x00 };
 	u32 disp;
 	struct resolve resolve;
 
-	disp          = (*pdlist)->cnt;
-	resolve.at    = (*pilist)->cnt + 2;
+	disp          = dlist->cnt;
+	resolve.at    = ilist->cnt + 2;
 	resolve.align = 4;
 
 	memcpy(jmp + 2, &disp, sizeof(disp));
 
-	*pilist = push_bytevector(*pilist, &jmp, sizeof(jmp));
-	*pdlist = push_bytevector(*pdlist, &to, sizeof(to));
-	*pdisps = push_bytevector(*pdisps, &resolve, sizeof(resolve));
+	push_bytevector(ilist, &jmp, sizeof(jmp));
+	push_bytevector(dlist, &to, sizeof(to));
+	push_bytevector(disps, &resolve, sizeof(resolve));
 }
 
-static void push_loop(bv_t **pdisps, bv_t **pilist, bv_t **pdlist,
-		      u8 opcode, uptr target, uptr alternative)
+static void push_loop(bv_t *ilist, u8 opcode, uptr target, uptr alternative)
 {
 	u8 loop[] = { 0x00, ABS_JMP_SIZE };
 
 	loop[0] = opcode;
 
-	*pilist = push_bytevector(*pilist, &loop, sizeof(loop));
+	push_bytevector(ilist, &loop, sizeof(loop));
 }
 
-static void push_cond_jump(bv_t **pilist, cs_x86 *x86, s32 rel)
+static void push_cond_jump(bv_t *ilist, cs_x86 *x86, s32 rel)
 {
 	for (size_t i=0; i<x86->encoding.imm_offset; ++i) {
-		*pilist = push_bytevector(*pilist, &x86->opcode[i], 1);
+		push_bytevector(ilist, &x86->opcode[i], 1);
 	}
 
-	*pilist = push_bytevector(*pilist, &rel, x86->encoding.imm_size);
+	push_bytevector(ilist, &rel, x86->encoding.imm_size);
 }
 
-static void push_call(bv_t **pdisps, bv_t **pilist, bv_t **pdlist,
+static void push_call(bv_t *disps, bv_t *ilist, bv_t *dlist,
 		      uptr from, uptr to)
 {
 	u8 emulate_call[] = {
@@ -64,12 +66,12 @@ static void push_call(bv_t **pdisps, bv_t **pilist, bv_t **pdlist,
 
 	memcpy(emulate_call + 3, &from, sizeof(from));
 
-	*pilist = push_bytevector(*pilist, &emulate_call, sizeof(emulate_call));
+	push_bytevector(ilist, &emulate_call, sizeof(emulate_call));
 
-	push_abs_jump(pdisps, pilist, pdlist, to);
+	push_abs_jump(disps, ilist, dlist, to);
 }
 
-static void push_rip_jmp(bv_t **pilist, const cs_insn *insn)
+static void push_rip_jmp(bv_t *ilist, const cs_insn *insn)
 {
 	u8 emulate_jmp[] = {
 		/* lea -0x80(%rsp), %rsp    */ 0x48, 0x8d, 0x64, 0x24, 0x80,
@@ -86,10 +88,10 @@ static void push_rip_jmp(bv_t **pilist, const cs_insn *insn)
 
 	memcpy(emulate_jmp + 8, &rip_disp, sizeof(rip_disp));
 
-	*pilist = push_bytevector(*pilist, &emulate_jmp, sizeof(emulate_jmp));
+	push_bytevector(ilist, &emulate_jmp, sizeof(emulate_jmp));
 }
 
-static void push_rip_call(bv_t **pilist, const cs_insn *insn)
+static void push_rip_call(bv_t *ilist, const cs_insn *insn)
 {
 	u8 emulate_call[] = {
 		/* push %rax              */ 0x50,
@@ -109,10 +111,10 @@ static void push_rip_call(bv_t **pilist, const cs_insn *insn)
 	memcpy(emulate_call + 8, &pc, sizeof(pc));
 	memcpy(emulate_call + 23, &disp, sizeof(disp));
 
-	*pilist = push_bytevector(*pilist, &emulate_call, sizeof(emulate_call));
+	push_bytevector(ilist, &emulate_call, sizeof(emulate_call));
 }
 
-static void push_rip_push(bv_t **pilist, const cs_insn *insn)
+static void push_rip_push(bv_t *ilist, const cs_insn *insn)
 {
 	u8 emulate_push[] = {
 		/* push %rax         */ 0x50,
@@ -127,88 +129,287 @@ static void push_rip_push(bv_t **pilist, const cs_insn *insn)
 
 	memcpy(emulate_push + 3, &pc, sizeof(pc));
 
-	*pilist = push_bytevector(*pilist, &emulate_push, sizeof(emulate_push));
+	push_bytevector(ilist, &emulate_push, sizeof(emulate_push));
 }
 
-static void push_rip_generic(bv_t **pilist, const cs_insn *insn, enum x86_reg free_reg)
+#define MODRM_MOD_MASK 0b11000000
+#define MODRM_REG_MASK 0b00111000
+#define MODRM_RM_MASK  0b00000111
+
+#define MODRM_MOD_SHIFT(N) (N << 6)
+#define MODRM_REG_SHIFT(N) (N << 3)
+#define MODRM_RM_SHIFT(N)  (N << 0)
+
+static void push_rip_read_rsp(bv_t *ilist, const cs_insn *insn, const free_set regs_free)
 {
 	u8 buf[MAX_INSN_SIZE];
-	u8 new_rm, mov, dest;
+	u8 rm_r1, push_r1, pop_r1, dst_r1;
+	u8 rm_r2, push_r2, pop_r2, dst_r2;
 	uptr rip;
 	cs_x86 *x86;
+	enum x86_reg r1;	/* Replace %rip */
+	enum x86_reg r2;	/* Replace %rsp */
+	size_t i;
 
 	x86 = &insn->detail->x86;
 	rip = insn->address + insn->size;
 
+	/* RIP + disp32 */
+	assert(0b00 == (x86->modrm & MODRM_MOD_MASK));
+	assert(0b101 == (x86->modrm & MODRM_RM_MASK));
+
 	memcpy(buf, insn->bytes, insn->size);
 
-	switch (free_reg) {
-	case X86_REG_RBX:
-		new_rm = 0b011;
-		mov    = 0x5c;
-		dest   = 0xbb;
-		break;
-	case X86_REG_RCX:
-		new_rm = 0b001;
-		mov    = 0x4c;
-		dest   = 0xb9;
-		break;
-	case X86_REG_RDI:
-		new_rm = 0b111;
-		mov    = 0x7c;
-		dest   = 0xbf;
-		break;
-	case X86_REG_RDX:
-		new_rm = 0b010;
-		mov    = 0x54;
-		dest   = 0xba;
-		break;
-	default:
-		/* FIXME: Maybe add more registers? */
-		panic("Logic error on free register for OLX");
-		break;
+	r1 = X86_REG_RIP;
+	for (i=0; i<MAX_FREE_REGS; ++i) {
+		if (regs_free[i]) {
+			r1 = X86_REG_RAX + i;
+			++i;
+			break;
+		}
 	}
 
+	r2 = X86_REG_RSP;
+	for (; i<MAX_FREE_REGS; ++i) {
+		if (regs_free[i]) {
+			r2 = X86_REG_RAX + i;
+			break;
+		}
+	}
+
+	assert(r1 != r2);
+
+	switch (r1) {
+	case X86_REG_RAX:
+		rm_r1   = 0b000;
+		push_r1 = 0x50;
+		pop_r1  = 0x58;
+		dst_r1  = 0xb8;
+		break;
+	case X86_REG_RBP:
+		rm_r1   = 0b101;
+		push_r1 = 0x55;
+		pop_r1  = 0x5d;
+		dst_r1  = 0xbd;
+		break;
+	case X86_REG_RBX:
+		rm_r1   = 0b011;
+		push_r1 = 0x53;
+		pop_r1  = 0x5b;
+		dst_r1  = 0xbb;
+		break;
+	case X86_REG_RCX:
+		rm_r1   = 0b001;
+		push_r1 = 0x51;
+		pop_r1  = 0x59;
+		dst_r1  = 0xb9;
+		break;
+	case X86_REG_RDI:
+		rm_r1   = 0b111;
+		push_r1 = 0x57;
+		pop_r1  = 0x5f;
+		dst_r1  = 0xbf;
+		break;
+	case X86_REG_RDX:
+		rm_r1   = 0b010;
+		push_r1 = 0x52;
+		pop_r1  = 0x5a;
+		dst_r1  = 0xba;
+		break;
+	default:
+		panic("Logic error");
+	}
+
+	switch (r2) {
+	case X86_REG_RAX:
+		rm_r2   = 0b000;
+		push_r2 = 0x50;
+		pop_r2  = 0x58;
+		dst_r2  = 0xb8;
+		break;
+	case X86_REG_RBP:
+		rm_r2   = 0b101;
+		push_r2 = 0x55;
+		pop_r2  = 0x5d;
+		dst_r2  = 0xbd;
+		break;
+	case X86_REG_RBX:
+		rm_r2   = 0b011;
+		push_r2 = 0x53;
+		pop_r2  = 0x5b;
+		dst_r2  = 0xbb;
+		break;
+	case X86_REG_RCX:
+		rm_r2   = 0b001;
+		push_r2 = 0x51;
+		pop_r2  = 0x59;
+		dst_r2  = 0xb9;
+		break;
+	case X86_REG_RDI:
+		rm_r2   = 0b111;
+		push_r2 = 0x57;
+		pop_r2  = 0x5f;
+		dst_r2  = 0xbf;
+		break;
+	case X86_REG_RDX:
+		rm_r2   = 0b010;
+		push_r2 = 0x52;
+		pop_r2  = 0x5a;
+		dst_r2  = 0xba;
+		break;
+	default:
+		panic("Logic error");
+	}
+
+	u8 skip_redzone[] = {
+		/* lea -0x80(%rsp), %rsp */ 0x48, 0x8d, 0x64, 0x24, 0x80,
+	};
+	push_bytevector(ilist, &skip_redzone, sizeof(skip_redzone));
+
+	/* push R1 */
+	push_bytevector(ilist, &push_r1, sizeof(push_r1));
+
+	/* push R2 */
+	push_bytevector(ilist, &push_r2, sizeof(push_r2));
+
+	u8 movabs_r1[] = {
+		/* movabs $RIP, R1 */ 0x48, dst_r1, -1, -1, -1, -1, -1, -1, -1, -1,
+	};
+	memcpy(movabs_r1 + 2, &rip, sizeof(rip));
+	push_bytevector(ilist, &movabs_r1, sizeof(movabs_r1));
+
+	u8 lea_r2[] = {
+		/* lea 0x90(%rsp), R2 */ 0x48, 0x8d, dst_r2, 0x24, 0x90, 0x00, 0x00, 0x00,
+	};
+	push_bytevector(ilist, &lea_r2, sizeof(lea_r2));
+
+	/* Encode new modrm byte r/m + disp32 */
+	buf[x86->encoding.modrm_offset] = (MODRM_MOD_SHIFT(0b100) |
+					   MODRM_REG_SHIFT(rm_r2) |
+					   MODRM_RM_SHIFT(rm_r1));
+
+        /* Do instruction */
+	push_bytevector(ilist, buf, insn->size);
+
+	/* pop R2 */
+	push_bytevector(ilist, &pop_r2, sizeof(pop_r2));
+
+	/* pop R1 */
+	push_bytevector(ilist, &pop_r1, sizeof(pop_r1));
+
+	u8 restore_redzone[] = {
+		/* lea 0x80(%rsp), %rsp */ 0x48, 0x8d, 0xa4, 0x24, 0x80, 0x00, 0x00, 0x00,
+	};
+	push_bytevector(ilist, &restore_redzone, sizeof(restore_redzone));
+}
+
+static void push_rip_generic(bv_t *ilist, const cs_insn *insn, const free_set regs_free)
+{
+	u8 buf[MAX_INSN_SIZE];
+	u8 rm, mov, dst;
+	uptr rip;
+	cs_x86 *x86;
+	enum x86_reg free_reg;
+
+	x86 = &insn->detail->x86;
+	rip = insn->address + insn->size;
+
+	/* RIP + disp32 */
+	assert(0b00 == (x86->modrm & MODRM_MOD_MASK));
+	assert(0b101 == (x86->modrm & MODRM_RM_MASK));
+
+	memcpy(buf, insn->bytes, insn->size);
+
+	free_reg = X86_REG_RIP;
+	for (size_t i=0; i<MAX_FREE_REGS; ++i) {
+		if (regs_free[i]) {
+			free_reg = X86_REG_RAX + i;
+			break;
+		}
+	}
+
+	switch (free_reg) {
+	case X86_REG_RAX:
+		rm  = 0b000;
+		mov = 0x44;
+		dst = 0xb8;
+		break;
+	case X86_REG_RBP:
+		rm  = 0b101;
+		mov = 0x6c;
+		dst = 0xbd;
+		break;
+	case X86_REG_RBX:
+		rm  = 0b011;
+		mov = 0x5c;
+		dst = 0xbb;
+		break;
+	case X86_REG_RCX:
+		rm  = 0b001;
+		mov = 0x4c;
+		dst = 0xb9;
+		break;
+	case X86_REG_RDI:
+		rm  = 0b111;
+		mov = 0x7c;
+		dst = 0xbf;
+		break;
+	case X86_REG_RDX:
+		rm  = 0b010;
+		mov = 0x54;
+		dst = 0xba;
+		break;
+	default:
+		panic("Logic error");
+	}
 
 	u8 push_rsp[] = {
 		/* push -0x8(%rsp) */ 0xff, 0x74, 0x24, 0xf8,
 	};
-	*pilist = push_bytevector(*pilist, &push_rsp, sizeof(push_rsp));
+	push_bytevector(ilist, &push_rsp, sizeof(push_rsp));
 
 	u8 mov_R[] = {
 		/* mov R, -0x80(%rsp) */ 0x48, 0x89, mov, 0x24, 0x80,
 	};
-	*pilist = push_bytevector(*pilist, &mov_R, sizeof(mov_R));
+	push_bytevector(ilist, &mov_R, sizeof(mov_R));
 
 	/* movabs $RIP, R */
 	u8 movabs[] = {
-		0x48, dest, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+		0x48, dst, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 	};
 	memcpy(movabs + 2, &rip, sizeof(rip));
-	*pilist = push_bytevector(*pilist, &movabs, sizeof(movabs));
+	push_bytevector(ilist, &movabs, sizeof(movabs));
 
-	/* Do instruction */
-	buf[x86->encoding.modrm_offset] = (x86->modrm & ~(0b11000111)) | new_rm | 0b10000000;
-	*pilist = push_bytevector(*pilist, buf, insn->size);
+
+	/* Encode new modrm byte r/m + disp32 */
+	buf[x86->encoding.modrm_offset] = (0b10000000 |
+					   (x86->modrm & MODRM_REG_MASK) |
+					   rm);
+
+        /* Do instruction */
+	push_bytevector(ilist, buf, insn->size);
 
 	u8 R_mov[] = {
 		/* mov -0x80(%rsp), R */ 0x48, 0x8b, mov, 0x24, 0x80,
 	};
-	*pilist = push_bytevector(*pilist, &R_mov, sizeof(R_mov));
+	push_bytevector(ilist, &R_mov, sizeof(R_mov));
 
 	u8 pop[] = {
 		/* pop -0x8(%rsp) */ 0x8f, 0x44, 0x24, 0xf8,
 	};
-	*pilist = push_bytevector(*pilist, &pop, sizeof(pop));
+	push_bytevector(ilist, &pop, sizeof(pop));
 }
 
-static void ensure_no_rsp(cs_regs regs, u8 count)
+static void ensure_at_least_free(const free_set regs_free, size_t cnt)
 {
-	for (size_t i=0; i<count; ++i) {
-		if (X86_REG_RSP == regs[i]) {
-			panic("False assumption");
-		}
+	size_t total;
+
+	total = 0;
+	for (size_t i=0; i<MAX_FREE_REGS; ++i) {
+		total += regs_free[i] ? 1 : 0;
 	}
+
+	assert(total >= cnt);
 }
 
 static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
@@ -296,7 +497,7 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 
 			/* We have to emulate the call. */
 			if (is_call) {
-				push_call(&disps, &ilist, &dlist, source, target);
+				push_call(disps, ilist, dlist, source, target);
 				continue;
 			}
 
@@ -310,24 +511,25 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 			case 0xe1:
 			case 0xe2:
 			case 0xe3:
-				push_loop(&disps, &ilist, &dlist, x86->opcode[0], target, k);
+				push_loop(ilist, x86->opcode[0], target, k);
 				break;
 			default: /* conditionals */
-				push_cond_jump(&ilist, x86, ABS_JMP_SIZE);
+				push_cond_jump(ilist, x86, ABS_JMP_SIZE);
 				break;
 			}
 
-			push_abs_jump(&disps, &ilist, &dlist, alternative);
+			push_abs_jump(disps, ilist, dlist, alternative);
 
 		non_conditional:
-			push_abs_jump(&disps, &ilist, &dlist, target);
+			push_abs_jump(disps, ilist, dlist, target);
 		} else {
 
 			patch_err err;
 			cs_regs	regs_read, regs_write;
+			free_set regs_free;
 			u8 read_count, write_count;
-			enum x86_reg free_reg;
 			u8 rip_access;
+			u8 rsp_access;
 
 			err = regs_access(insn,
 					  regs_read, &read_count,
@@ -338,49 +540,121 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 				panic("Disassembler error");
 			}
 
-			free_reg   = X86_REG_RBX;
-			rip_access = CS_AC_INVALID;
+			for (size_t r=0; r<MAX_FREE_REGS; ++r) {
+				regs_free[r] = true;
+			}
 
+			rip_access = CS_AC_INVALID;
+			rsp_access = CS_AC_INVALID;
 
 			for (size_t ri=0; ri<read_count; ++ri) {
 
-				if (X86_REG_RIP == regs_read[ri]) {
+				u16 reg = regs_read[ri];
+
+				switch (reg) {
+				case X86_REG_RIP:
 					assert(CS_AC_INVALID == rip_access);
 					rip_access = CS_AC_READ;
-				}
-
-				else if (free_reg == regs_read[ri]) {
-					++free_reg;
+					break;
+				case X86_REG_RSP:
+					rsp_access = CS_AC_READ;
+					break;
+				case X86_REG_AX:  /* fall through */
+				case X86_REG_EAX:
+				case X86_REG_RAX:
+					regs_free[0] = false;
+					break;
+				case X86_REG_BP:  /* fall through */
+				case X86_REG_EBP:
+				case X86_REG_RBP:
+					regs_free[1] = false;
+					break;
+				case X86_REG_BX:  /* fall through */
+				case X86_REG_EBX:
+				case X86_REG_RBX:
+					regs_free[2] = false;
+					break;
+				case X86_REG_CX:  /* fall through */
+				case X86_REG_ECX:
+				case X86_REG_RCX:
+					regs_free[3] = false;
+					break;
+				case X86_REG_DI:  /* fall through */
+				case X86_REG_EDI:
+				case X86_REG_RDI:
+					regs_free[4] = false;
+					break;
+				case X86_REG_DX:  /* fall through */
+				case X86_REG_EDX:
+				case X86_REG_RDX:
+					regs_free[5] = false;
+					break;
+				default:
+					break;
 				}
 			}
 
 			for (size_t wi=0; wi<write_count; ++wi) {
-				if (X86_REG_RIP == regs_write[wi]) {
+
+				u16 reg = regs_write[wi];
+
+				switch (reg) {
+				case X86_REG_RIP:
 					assert(CS_AC_INVALID == rip_access);
 					rip_access = CS_AC_WRITE;
-				} else if (free_reg == regs_write[wi]) {
-					++free_reg;
+					break;
+				case X86_REG_RSP:
+					rsp_access = CS_AC_WRITE;
+					break;
+				case X86_REG_AX:  /* fall through */
+				case X86_REG_EAX:
+				case X86_REG_RAX:
+					regs_free[0] = false;
+					break;
+				case X86_REG_BP:  /* fall through */
+				case X86_REG_EBP:
+				case X86_REG_RBP:
+					regs_free[1] = false;
+					break;
+				case X86_REG_BX:  /* fall through */
+				case X86_REG_EBX:
+				case X86_REG_RBX:
+					regs_free[2] = false;
+					break;
+				case X86_REG_CX:  /* fall through */
+				case X86_REG_ECX:
+				case X86_REG_RCX:
+					regs_free[3] = false;
+					break;
+				case X86_REG_DI:  /* fall through */
+				case X86_REG_EDI:
+				case X86_REG_RDI:
+					regs_free[4] = false;
+					break;
+				case X86_REG_DX:  /* fall through */
+				case X86_REG_EDX:
+				case X86_REG_RDX:
+					regs_free[5] = false;
+					break;
+				default:
+					break;
 				}
 			}
 
-			assert(free_reg < X86_REG_RIP);
-
 			switch (rip_access) {
 			case CS_AC_INVALID:
-				ilist = push_bytevector(ilist,
-							insn->bytes,
-							insn->size);
+				push_bytevector(ilist, insn->bytes, insn->size);
 				break;
 			case CS_AC_READ:
 				switch (insn->id) {
 				case X86_INS_PUSH: /* push DISP(%rip) */
-					push_rip_push(&ilist, insn);
+					push_rip_push(ilist, insn);
 					break;
 				case X86_INS_JMP: /* jmp DISP(%rip) */
-					push_rip_jmp(&ilist, insn);
+					push_rip_jmp(ilist, insn);
 					break;
 				case X86_INS_CALL: /* call DISP(%rip) */
-					push_rip_call(&ilist, insn);
+					push_rip_call(ilist, insn);
 					break;
 				default:
 					goto do_generic;
@@ -388,15 +662,24 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 				break;
 			case CS_AC_WRITE:
 			do_generic:
-				ensure_no_rsp(regs_read, read_count);
-				ensure_no_rsp(regs_write, write_count);
-				push_rip_generic(&ilist, insn, free_reg);
+				switch (rsp_access) {
+				case CS_AC_INVALID:
+				case CS_AC_WRITE:
+					ensure_at_least_free(regs_free, 1);
+					push_rip_generic(ilist, insn, regs_free);
+					break;
+				case CS_AC_READ:
+					ensure_at_least_free(regs_free, 2);
+					push_rip_read_rsp(ilist, insn, regs_free);
+					break;
+				}
+
 				break;
 			}
 		}
 	}
 
-	push_abs_jump(&disps, &ilist, &dlist, k);
+	push_abs_jump(disps, ilist, dlist, k);
 
 	*pdisps = disps;
 	*pilist = ilist;
@@ -465,7 +748,7 @@ void make_olx(cs_insn *insns, size_t insns_cnt, uptr k,
 
 	merge(instruction_list, data_list, olx);
 
-	xfree(displacements);
-	xfree(instruction_list);
-	xfree(data_list);
+	drop_bytevector(displacements);
+	drop_bytevector(instruction_list);
+	drop_bytevector(data_list);
 }

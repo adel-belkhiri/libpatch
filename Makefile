@@ -197,7 +197,7 @@ install-libpatch:
 	@install -t $(libdir) libpatch.so
 	@install -t $(libdir) $(wildcard lib/*.so) || true
 	@install -d $(bindir)
-	@install -t $(bindir) scripts/ftrace $(TOOLS)
+	@install -t $(bindir) scripts/ftrace $(INSTALL_TOOLS)
 	@install -d $(includedir)/libpatch
 	@install --mode 444 -t $(includedir)/libpatch include/libpatch/patch.h
 	@install -d $(includedir)/libpatch/x86_64

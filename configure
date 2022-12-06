@@ -642,6 +642,9 @@ CC=~a
     (input "scripts/ftrace.in")
     (mode #o744))
    (template-file
+    (input "scripts/patch-coverage.in")
+    (mode #o744))
+   (template-file
     (input "pre-inst-env.in")
     (mode #o744))))
 
@@ -668,9 +671,15 @@ CC=~a
    (c-option
     (switch "ftrace")
     (feature? #t)
-    (name "ENABLE_FTRACE")
+    (name "ENABLE_LIBFTRACE")
     (value (delay has-lttng-ust?))
     (synopsis "Compile libftrace.so"))
+   (c-option
+    (switch "patch-coverage")
+    (feature? #t)
+    (name "ENABLE_LIBCOVERAGE")
+    (value #t)
+    (synopsis "Compile libpatch-coverage.so"))
    (c-option
     (switch "coverage")
     (feature? #t)

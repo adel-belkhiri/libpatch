@@ -1,0 +1,103 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+(use-modules
+ (ice-9 match)
+ (ice-9 popen)
+ (ice-9 receive)
+ (ice-9 textual-ports)
+ (srfi srfi-1)
+ (srfi srfi-26))
+
+(define-syntax-rule (maybe-setenv name form)
+  (unless (getenv name)
+    (setenv name form)))
+
+(define (make-simple-dependency-getter local lib-name)
+  (lambda ()
+    (or
+     (false-if-exception (canonicalize-path (string-append "@srcdir@/" local lib-name)))
+     (canonicalize-path (string-append "@libdir@/" lib-name)))))
+
+(define (get-lib-debug-paths)
+  (string-join
+   (filter file-exists?
+           (or (and=> (getenv "LIBRARY_PATH")
+                      (lambda (paths)
+                        (map (cut string-append <> "/debug")
+                             (string-split paths #\:))))
+               '()))
+   ":" 'infix))
+
+(define (get-libasan libpatch)
+  (let ((commands `(("ldd" ,libpatch)
+                    ("grep" "libasan")
+                    ("cut" "-d" " " "-f" "3"))))
+    (receive (from to pids)
+        (pipeline commands)
+      (let ((path (get-line from)))
+        (close to)
+        (close from)
+        (for-each status:exit-val pids)
+        (if (eof-object? path)
+            #f
+            path)))))
+
+(define get-libpatch
+  (make-simple-dependency-getter "" "libpatch.so"))
+
+(define get-libcoverage
+  (make-simple-dependency-getter "lib/" "libpatch-coverage.so"))
+
+(define (get-ldpreload)
+  (let ((preload (or (getenv "LD_PRELOAD")
+                     (get-libasan (get-libpatch))))
+        (coverage (get-libcoverage)))
+    (if preload
+        (string-append "LD_PRELOAD=" preload ":" coverage)
+        (string-append "LD_PRELOAD=" coverage))))
+
+(define* (run-command cmd args #:key debug? perf?)
+
+  (maybe-setenv "COV_INPUT" "symbols.txt")
+  (maybe-setenv "COV_DEBUG_PATH" (get-lib-debug-paths))
+  (maybe-setenv "COV_SYMBOL_OF" cmd)
+  (maybe-setenv "COV_RESULTS" "results.txt")
+  (maybe-setenv "COV_ERROR" "error.txt")
+
+  (define ldpreload (get-ldpreload))
+
+  (cond
+   (debug?
+    (system*
+     "gdb"
+     "--eval-command" "handle SIGPWR noprint pass"
+     "--eval-command" "handle SIGXCPU noprint pass"
+     "--eval-command" "handle SIGILL noprint pass"
+     "--eval-command"  (format #f "set exec-wrapper env '~a'" ldpreload)
+     cmd))
+   (perf?
+    (apply
+     system*
+     "perf"
+     "record"
+     "--"
+     "env"
+     ldpreload
+     cmd
+     args))
+   (else
+    (apply
+     system*
+     "env"
+     ldpreload
+     cmd
+     args))))
+
+(define (main args)
+  (match (cdr args)
+    ((cmd rest ...) (run-command cmd rest))
+    (("debug!" cmd) (run-command cmd '() #:debug? #t))
+    (("perf!" cmd rest ...) (run-command cmd rest #:perf? #t))))

@@ -85,10 +85,14 @@ CFLAGS:=$(BASE_CFLAGS) $(shell pkg-config --cflags-only-other $(DEPS))
 LDFLAGS+=$(shell pkg-config --libs-only-L $(DEPS))
 LIBS=-pthread $(shell pkg-config --libs-only-l $(DEPS))
 
-LIB_SOURCES=lib/libinstrumenter.c
+LIB_SOURCES=
 
-ifdef ENABLE_FTRACE
+ifdef ENABLE_LIBFTRACE
 LIB_SOURCES+=lib/libftrace.c
+endif
+
+ifdef ENABLE_LIBCOVERAGE
+LIB_SOURCES+=lib/libpatch-coverage.c
 endif
 
 all: libpatch.so $(LIB_SOURCES:%.c=%.so)  $(TOOLS) $(GOBJECTS) $(DOCUMENTATION)
@@ -194,7 +198,7 @@ install-libpatch:
 	@install -t $(libdir) libpatch.so
 	@install -t $(libdir) $(wildcard lib/*.so) || true
 	@install -d $(bindir)
-	@install -t $(bindir) scripts/ftrace $(INSTALL_TOOLS)
+	@install -t $(bindir) scripts/ftrace scripts/patch-coverage $(INSTALL_TOOLS)
 	@install -d $(includedir)/libpatch
 	@install --mode 444 -t $(includedir)/libpatch include/libpatch/patch.h
 	@install -d $(includedir)/libpatch/x86_64

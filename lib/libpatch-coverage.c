@@ -284,11 +284,11 @@ static void init(void)
 	patch_opt options[] = {
 		{
 			.what = PATCH_OPT_DEBUG_PATH_STR,
-			.str  = getenv("GWL_DEBUG_PATH"),
+			.str  = getenv("COV_DEBUG_PATH"),
 		},
 		{
 			.what = PATCH_OPT_FILTER_MODULE_STR,
-			.str  = getenv("GWL_SYMBOL_OF")
+			.str  = getenv("COV_SYMBOL_OF")
 		}
 	};
 	uint64_t fentry_total;
@@ -298,9 +298,9 @@ static void init(void)
 
 	unsetenv("LD_PRELOAD");
 
-	fresults  = fopen(getenv("GWL_RESULTS"), "w");
-	stderr    = freopen(getenv("GWL_ERROR"), "w", stderr);
-	fsymbols  = fopen(getenv("GWL_INPUT"), "r");
+	fresults  = fopen(getenv("COV_RESULTS"), "w");
+	stderr    = freopen(getenv("COV_ERROR"), "w", stderr);
+	fsymbols  = fopen(getenv("COV_INPUT"), "r");
 
 	assert(fsymbols);
 
@@ -349,7 +349,7 @@ static void init(void)
 	fclose(fsymbols);
 
 	fprintf(fresults, "%s\t%zu\t%f\t%zu\t%f\n",
-		getenv("GWL_SYMBOL_OF"),
+		getenv("COV_SYMBOL_OF"),
 		total,
 		(total - failure) / (double)total,
 		functions_cnt,

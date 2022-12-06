@@ -98,6 +98,6 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 
 (define (main args)
   (match (cdr args)
-    ((cmd rest ...) (run-command cmd rest))
     (("debug!" cmd) (run-command cmd '() #:debug? #t))
-    (("perf!" cmd rest ...) (run-command cmd rest #:perf? #t))))
+    (("perf!" cmd rest ...) (run-command cmd rest #:perf? #t))
+    ((cmd rest ...) (run-command cmd rest))))

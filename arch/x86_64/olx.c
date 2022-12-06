@@ -10,8 +10,8 @@
 #include "mem/alloc.h"
 #include "utils/bv.h"
 
-typedef bool free_set[X86_REG_RDX - X86_REG_RAX];
-#define MAX_FREE_REGS (X86_REG_RDX - X86_REG_RAX)
+typedef bool free_set[X86_REG_RDX - X86_REG_RAX + 1];
+#define MAX_FREE_REGS (X86_REG_RDX - X86_REG_RAX + 1)
 
 struct resolve {
 	size_t at;

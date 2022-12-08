@@ -52,7 +52,7 @@ generic_handler:
 	movq %r14,   120(%rsp)
 	movq %r15,   128(%rsp)
 
-	/* Stack pointer. (0x8 + 128 [redzone]) */
+	/* Stack pointer. (0xa8 + 128 [redzone]) */
 	lea 0x128(%rsp), %rsi
 	movq %rsi, 8(%rsp)
 

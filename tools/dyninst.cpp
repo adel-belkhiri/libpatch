@@ -137,7 +137,7 @@ static pid_t pidstat(pid_t pid)
     pid_t cpid = fork();
     if (cpid == 0) {
         char cmd[4096];
-        snprintf(cmd, sizeof(cmd), "./tools/cpu-usage -p %d 100000 -o %s",
+        snprintf(cmd, sizeof(cmd), "cpu-usage -p %d 100000 -o %s",
                  pid, getenv("CPU_USAGE_OUTPUT"));
         system(cmd);
         _exit(EXIT_SUCCESS);

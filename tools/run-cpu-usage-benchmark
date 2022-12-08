@@ -1,0 +1,357 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+(use-modules
+ (cairo)
+ (charting)
+ (charting draw)
+ (charting util)
+ (ice-9 control)
+ (ice-9 exceptions)
+ (ice-9 getopt-long)
+ (ice-9 match)
+ (ice-9 textual-ports)
+ (ice-9 threads)
+ (srfi srfi-1)
+ (srfi srfi-26))
+
+;;; Because guile-charting has some bug in it.
+(define* (make-sensible-ticks min max #:optional log-base (max-count 20))
+  (cond
+   (log-base
+    (let ((logn (lambda (n) (/ (log n) (log log-base))))
+          (exptn (lambda (n) (expt log-base n))))
+      (let lp ((x (ceiling (logn min))))
+        (if (< x (logn max))
+            (cons (exptn x) (lp (1+ x)))
+            '()))))
+   (else
+    (let ((range (- max min)))
+      (let lp ((step (/ (expt 10 (ceiling (log10 range))) 100)))
+        (if (> (/ range step) max-count)
+            (lp (* step 2))
+            (make-uniform-ticks (* step (ceiling/ min step)) max step)))))))
+
+(define (make-uniform-ticks min max step)
+  (let lp ((pos min) (out '()))
+    (if (> pos max)
+        (reverse! out)
+        (lp (+ pos step)
+            (cons pos out)))))
+
+(define-with-kwargs (text-measurer (family "Bitstream Vera Sans")
+                                   (size 10))
+  (lambda (text)
+    (if text
+        (let ((cr (cairo-create (cairo-image-surface-create 'argb32 100 100))))
+          (cairo-select-font-face cr family 'normal 'normal)
+          (cairo-set-font-size cr size)
+          (inexact->exact
+           (round (cairo-text-extents:width (cairo-text-extents cr text)))))
+        0)))
+
+
+(define-syntax-rule (with-move-to cr x y body ...)
+  (begin
+    (cairo-move-to cr x y)
+    body ...))
+
+(define* (default-formatter value #:optional (precision 0))
+  (cond
+   ((and (exact? value) (integer? value))
+    (number->string value))
+   ((zero? value)
+    "0")
+   (else
+    (let ((order (inexact->exact (floor (log10 (abs value))))))
+      (cond
+       ((>= order precision)
+        ;; integer
+        (number->string (inexact->exact (round value))))
+       ((>= order -1)
+        ;; decimal
+        (format #f "~,vf" (- precision order) value))
+       (else
+        ;; scientific
+        (format #f "~,v,,,,,'ee" (1- precision) value)))))))
+
+
+(define-with-kwargs (my/make-scatter-plot title
+                                          data
+                                          write-to-png
+                                          (test-spacing 24)
+                                          (chart-height 300)
+                                          (chart-width 400)
+                                          (min-x 0)
+                                          (max-x #f)
+                                          (min-y 0)
+                                          (max-y #f)
+                                          (log-x-base #f)
+                                          (log-y-base #f)
+                                          (chart-params '())
+                                          (legend-params '())
+                                          (x-axis-label "")
+                                          (y-axis-label "")
+                                          (x-ticks #f)
+                                          (y-ticks #f)
+                                          (tick-label-formatter default-formatter))
+  "Make a scatter plot.
+
+A scatter plot shows a number of series as individual points.
+
+The format of @var{data} is defined as follows:
+
+@example
+ ((@var{series} (@var{x} . @var{y}) ...) ...)
+@end example
+
+@var{series} should be a string.  @var{x} and @var{y} should be numbers.
+
+This function returns the cairo surface. By default, make-chart
+will create an image surface, but you may override this by
+passing a @code{#:make-surface} function in the
+@var{chart-params}. In this way you can render charts to any
+surface supported by Cairo, e.g. PS, PDF, SVG, GDK, etc.
+
+The #:write-to-png option will write the chart out to the PNG file
+that you name.
+
+An example invocation might look like:
+
+@example
+ (make-scatter-plot
+  \"MPG for cars\"
+  '((\"ford\" (1 . 2) (2 . 3))
+    (\"opel\" (1.2 . 3.5) (4.5 . 1)))
+  #:write-to-png \"/tmp/graph.png\")
+@end example"
+  (let* ((datum-folder (lambda (f cxr)
+                         (lambda (series seed)
+                           (fold (lambda (pair seed)
+                                   (f (cxr pair) seed))
+                                 seed (cdr series)))))
+         (num-series (length data))
+         (series-names (map car data))
+         (max-x* (fold (datum-folder max car) 0 data))
+         (min-x* (fold (datum-folder min car) max-x* data))
+         (max-y* (fold (datum-folder max cdr) 0 data))
+         (min-y* (fold (datum-folder min cdr) max-y* data))
+         (min-y (or min-y (max (- min-y* (* 1/6 (- max-y* min-y*))) 0)))
+         (max-y (or max-y (+ max-y* (* 1/6 (- max-y* min-y*)))))
+         (min-x (or min-x (max (- min-x* (* 1/6 (- max-x* min-x*))) 0)))
+         (max-x (or max-x (+ max-x* (* 1/6 (- max-x* min-x*)))))
+         (width (- max-x min-x))
+         (height (- max-y min-y))
+         (translate-x (if log-x-base
+                          (lambda (x)
+                            (* (/ (log (- x min-x)) (log width)) chart-width))
+                          (lambda (x)
+                            (* (/ (- x min-x) width) chart-width))))
+         (translate-y (if log-y-base
+                          (lambda (y)
+                            (* (/ (log (- y min-y)) (log height)) chart-height))
+                          (lambda (y)
+                            (* (/ (- y min-y) height) chart-height))))
+         (width-scale (/ chart-width width))
+         (height-scale (/ chart-height height))
+         (xticks-unscaled (or x-ticks
+                              (make-sensible-ticks min-x max-x log-x-base)))
+         (xticks (map translate-x xticks-unscaled))
+         (xtick-labels (map (lambda (x pos) (cons (tick-label-formatter x) pos))
+                            xticks-unscaled xticks))
+         (yticks-unscaled (or y-ticks
+                              (make-sensible-ticks min-y max-y log-y-base)))
+         (yticks (map translate-y yticks-unscaled))
+         (ytick-labels (map (lambda (y pos) (cons (tick-label-formatter y) pos))
+                            yticks-unscaled yticks))
+         (legend-dimensions
+          (call-with-values (lambda ()
+                              (apply draw-legend #f #:measure-only? #t
+                                     #:series-list (map car data)
+                                     #:text-measurer
+                                     (lambda (size)
+                                       (text-measurer #:size size))
+                                     legend-params))
+            cons))
+         (cr (apply make-chart title chart-height chart-width
+                    #:y-axis-ticks yticks #:y-axis-tick-labels ytick-labels
+                    #:x-axis-ticks xticks #:x-axis-tick-labels xtick-labels
+                    #:x-axis-label x-axis-label
+                    #:y-axis-label y-axis-label
+                    #:padding-right (car legend-dimensions)
+                    #:x-axis-tick-mode 'grid
+                    chart-params)))
+
+    (for-each
+     (match-lambda
+       ((series (x . y) ...)
+        (for-each (lambda (x y)
+                    (draw-point cr (translate-x x) (translate-y y) series))
+                  x y)))
+     data)
+
+    (with-move-to
+     cr (+ chart-width 5) (- chart-height 5)
+     (apply draw-legend cr #t #t #:series-list (map car data)
+            #:draw-outlines? #f #:draw-background? #f
+            legend-params))
+
+    (if write-to-png
+        (cairo-surface-write-to-png (cairo-get-target cr) write-to-png))
+    (cairo-get-target cr)))
+
+
+(define find-binary
+  (let ((paths (string-split (getenv "PATH") #\:)))
+    (lambda (name)
+      (let/ec return
+        (for-each (lambda (path)
+                    (let ((try (string-append path "/" name)))
+                      (when (file-exists? try)
+                        (return try))))
+                  paths)
+        (raise-exception
+         (make-exception
+          (make-external-error)
+          (make-exception-with-irritants name)
+          (make-exception-with-message "Could not find binary in PATH")))))))
+
+(define-syntax printf
+  (syntax-rules ()
+    ((_ msg)
+     (display msg))
+    ((_ fmt args ...)
+     (format (current-output-port) fmt args ...))))
+
+(define-syntax-rule (with-environment ((name value) ...) expr expr* ...)
+  (dynamic-wind
+    (lambda () (setenv name value) ...)
+    (lambda () expr expr* ...)
+    (lambda () (unsetenv name) ...)))
+
+(define (make-tmpfile)
+  (mkstemp "/tmp/libpatch-cpu-usage-benchmark-XXXXXX"))
+
+(define (run-benchmark n loops threads)
+
+  (define base-usage (make-tmpfile))
+  (define libpatch-usage (make-tmpfile))
+  (define dyninst-usage (make-tmpfile))
+
+  (with-environment
+   (("BENCHMARK_SPAM_COUNT" (number->string n))
+    ("CPU_USAGE_OUTPUT" (port-filename dyninst-usage)))
+
+   (printf "Running benchmark ~a ..\n" n)
+
+   (printf "Base ..\n")
+   (system*
+    "cpu-usage"
+    (string-append "--output=" (port-filename base-usage))
+    "--exec"
+    (format #f "benchmark base ~a ~a" loops threads))
+
+   (printf "Libpatch ..\n")
+   (system*
+    "cpu-usage"
+    (string-append "--output=" (port-filename libpatch-usage))
+    "--exec"
+    (format #f "benchmark patch-toggle ~a ~a" loops threads))
+
+   (printf "Dyninst ..\n")
+   (system*
+    "dyninst"
+    "dyninst-toggle"
+    (find-binary "benchmark-nopatch")
+    "base"
+    loops
+    threads))
+
+  `((base . ,base-usage)
+    (libpatch . ,libpatch-usage)
+    (dyninst . ,dyninst-usage)))
+
+(define (read-csv-results port)
+  (let lp ((results '()))
+    (let ((line (get-line port)))
+      (if (eof-object? line)
+          (reverse results)
+          (lp
+           (cons
+            (match (string-split line #\,)
+              ((x y)
+               (cons (string->number x)
+                     (string->number y))))
+            results))))))
+
+(define* (plot-benchmark title output data)
+  (my/make-scatter-plot
+   title
+   data
+   #:min-x #f
+   #:max-x #f
+   #:y-axis-label "CPU usage [%] (sampling at 10 Hz)"
+   #:x-axis-label "Time [s]"
+   #:write-to-png output
+   #:chart-params '(#:title-text-height 20
+                    #:axis-text-height 10
+                    #:margin 10)
+   #:legend-params '(#:draw-outlines? #t
+                     #:draw-background? #t
+                     #:text-height 16)))
+
+(define option-spec
+  '((iterations (single-char #\i) (value #t))
+    (help (single-char #\h) (value #f))
+    (loops (single-char #\l) (value #t))
+    (output-directory (value #t))
+    (threads (single-char #\t) (value #t))))
+
+(define (usage)
+  (printf "\
+Usage: ~a [OPTIONS]
+
+OPTIONS:
+  -i, --iterations=N              run N iterations
+  -h, --help                      display this message
+  -l, --loops=N                   run benchmark with N loops
+      --output-directory=PATH     write results into directory PATH
+  -t, --threads=N                 run benchmark with N threads
+" (car (program-arguments))))
+
+(define (main args)
+  (sigaction SIGINT (lambda _ (exit 0)))
+  (let* ((options (getopt-long args option-spec))
+         (iterations (string->number (option-ref options 'iterations "15")))
+         (help-wanted (option-ref options 'help #f))
+         (loops (option-ref options 'loops "100000000"))
+         (output-directory (option-ref options 'output-directory #f))
+         (threads (option-ref options 'threads
+                              (number->string
+                               (quotient (current-processor-count) 2)))))
+    (if help-wanted
+        (usage)
+        (begin
+          (when output-directory
+            (false-if-exception (mkdir output-directory))
+            (chdir output-directory))
+          (let lp ((i 0) (n 1))
+            (unless (= i iterations)
+              (let* ((results (run-benchmark n loops threads))
+                     (base (assq-ref results 'base))
+                     (libpatch (assq-ref results 'libpatch))
+                     (dyninst (assq-ref results 'dyninst))
+                     (libpatch-title (format #f "libpatch-~a" n))
+                     (dyninst-title (format #f "dyninst-~a" n)))
+                (plot-benchmark
+                 (format #f "CPU usage - threads=~a;patches=~a" threads n)
+                 (format #f "cpu-usage-~a.png" n)
+                 `(("base" ,@(read-csv-results base))
+                   ("dyninst" ,@(read-csv-results dyninst))
+                   ("libpatch" ,@(read-csv-results libpatch))))
+                (delete-file (port-filename base))
+                (delete-file (port-filename libpatch))
+                (delete-file (port-filename dyninst)))
+              (lp (1+ i) (* 2 n))))))))

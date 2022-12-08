@@ -4,8 +4,6 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
-#include <sys/mman.h>
-
 #include <pthread.h>
 
 #include "core/internal.h"
@@ -24,34 +22,24 @@ static void drop_tls_infos(void *olx_raw)
 
 	olx = olx_raw;
 
-	munmap(olx->dyn_execute, system_page_size);
-
-	if (olx->dyn_write != olx->dyn_execute) {
-		munmap(olx->dyn_write, system_page_size);
-	}
-
 	buf_del(olx->default_ret_stack);
 
 	xfree(olx);
 }
 
+
 static struct tls_infos *make_tls_infos(void)
 {
 	struct tls_infos *infos;
-	uint flags;
+	size_t size;
 
-	flags = 0;
-	infos = xmalloc(sizeof(*infos));
+	size = sizeof(*infos);
+
+	size += pow2_padding(size, cache_l1_size);
+
+	infos = xmemalign(cache_l1_size, size);
 
 	buf_new(infos->default_ret_stack);
-
-	if (enable_wxe) {
-		flags |= ALLOC_PAGE_WXORX;
-	}
-
-	infos->dyn_write = alloc_page("tls-infos",
-				      flags, 1, 0,
-				      &infos->dyn_execute);
 
 	infos->current_ret_stack = infos->default_ret_stack;
 

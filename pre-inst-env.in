@@ -14,5 +14,6 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   (prepend-to-env "GUILE_LOAD_COMPILED_PATH" "@srcdir@")
   (prepend-to-env "GUILE_EXTENSIONS_PATH" "@srcdir@:@srcdir@/tests")
   (prepend-to-env "LD_LIBRARY_PATH" "@srcdir@:@srcdir@/lib")
+  (prepend-to-env "PATH" "@srcdir@/scripts:@srcdir@/tools")
   (setenv "GUILE_AUTO_COMPILE" "0")
   (exit (status:exit-val (apply system* (cdr args)))))

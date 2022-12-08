@@ -90,12 +90,12 @@ static void mcount(struct patch_probe_context *ctx, bool post)
 	}
 }
 
-static double do_run_benchmark(size_t loop, size_t i)
+static double do_run_benchmark(size_t loop, size_t n)
 {
 	uint64_t start, end;
 
-	if (i < 128) {
-		return do_run_benchmark(loop, i + 1);
+	if (n < 128) {
+		return do_run_benchmark(loop, n + 1);
 	}
 
 	start = gettime();

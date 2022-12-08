@@ -16,15 +16,15 @@ static pthread_key_t tls_infos_key;
  * FIXME: Should we also free coroutines?  Is it a bug from the runtime if not
  * all coroutines from a user thread are freed?
  */
-static void drop_tls_infos(void *olx_raw)
+static void drop_tls_infos(void *infos_raw)
 {
-	struct tls_infos *olx;
+	struct tls_infos *infos;
 
-	olx = olx_raw;
+	infos = infos_raw;
 
-	buf_del(olx->default_ret_stack);
+	xfree(infos->default_ret_stack.infos);
 
-	xfree(olx);
+	xfree(infos);
 }
 
 
@@ -39,26 +39,30 @@ static struct tls_infos *make_tls_infos(void)
 
 	infos = xmemalign(cache_l1_size, size);
 
-	buf_new(infos->default_ret_stack);
+	infos->default_ret_stack.cnt   = 0;
+	infos->default_ret_stack.len   = 16;
+	infos->default_ret_stack.infos = make_ret_infos(infos->default_ret_stack.len);
 
-	infos->current_ret_stack = infos->default_ret_stack;
+	infos->pcurrent = &infos->default_ret_stack;
+	infos->current_ret_stack = *(infos->pcurrent);
 
 	CDS_INIT_LIST_HEAD(&infos->coroutines);
 
+	pthread_setspecific(tls_infos_key, infos);
+
 	return infos;
 }
+
+static __thread struct tls_infos *tls_infos = NULL;
 
 struct tls_infos *get_tls_infos(void)
 {
 	struct tls_infos *infos;
 
-	infos = pthread_getspecific(tls_infos_key);
+	infos = tls_infos;
 
-	if (unlikely(!infos)) {
-
-		infos = make_tls_infos();
-
-		pthread_setspecific(tls_infos_key, infos);
+	if (unlikely(NULL == infos)) {
+		tls_infos = infos = make_tls_infos();
 	}
 
 	return infos;

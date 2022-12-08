@@ -57,9 +57,9 @@ uptr dynamic_tp_entry(struct trampoline_info *tinfo,
 	return ret;
 }
 
-static void push_ret_info(struct tls_infos *infos,
-			  uptr *sp, void *user_data,
-			  patch_probe ret_probe)
+static inline void push_ret_info(struct tls_infos *infos,
+				 uptr *sp, void *user_data,
+				 patch_probe ret_probe)
 {
 	struct ret_handler_info ret_info;
 
@@ -68,19 +68,28 @@ static void push_ret_info(struct tls_infos *infos,
 	ret_info.ret_probe   = ret_probe;
 	ret_info.pc_origin   = sp;
 
-	buf_push(infos->current_ret_stack, &ret_info);
+	push_onto_ret_stack(&infos->current_ret_stack, &ret_info);
 
 	*sp = cast(uptr, &fentry_post_handler);
 }
 
-static struct ret_handler_info *pop_ret_info(struct tls_infos *buf)
+static inline struct ret_handler_info *pop_ret_info(struct tls_infos *infos)
 {
+	return pop_from_ret_stack(&infos->current_ret_stack);
+}
 
-	struct ret_handler_info *ret = buf_pop(buf->current_ret_stack);
+static uptr dynamic_tp_fentry_exit(struct patch_probe_context *ctx,
+				   struct tls_infos *infos)
+{
+	const struct ret_handler_info *info;
+	uptr ret;
 
-	if (unlikely(!ret)) {
-		panic("Incoherence with retprobe stack");
-	}
+	info = pop_ret_info(infos);
+
+	ctx->pc        = ret = info->original_pc;
+	ctx->user_data = info->user_data;
+
+	info->ret_probe(ctx, true);
 
 	return ret;
 }
@@ -96,6 +105,11 @@ uptr dynamic_tp_fentry(struct trampoline_info *tinfo,
 
 	infos = get_tls_infos();
 
+	if (!tinfo) {
+		ret = dynamic_tp_fentry_exit(ctx, infos);
+		goto out;
+	}
+
 	push_ret_info(infos,
 		      cast(uptr*, ctx->sp),
 		      tinfo->user_data,
@@ -103,30 +117,11 @@ uptr dynamic_tp_fentry(struct trampoline_info *tinfo,
 
 	ctx->pc        = tinfo->real_pc;
 	ctx->user_data = tinfo->user_data;
+	ret            = tinfo->olx_addr;
 
 	tinfo->probe(ctx, false);
-
-	ret = tinfo->olx_addr;
-
+out:
 	errno = saved_errno;
-
-	return ret;
-}
-
-uptr dynamic_tp_fentry_exit(struct patch_probe_context *ctx)
-{
-	const struct ret_handler_info *info;
-	struct tls_infos *infos;
-	uptr ret;
-
-	infos = get_tls_infos();
-
-	info = pop_ret_info(infos);
-
-	ctx->pc        = ret = info->original_pc;
-	ctx->user_data = info->user_data;
-
-	info->ret_probe(ctx, true);
 
 	return ret;
 }
@@ -146,15 +141,15 @@ patch_err patch_unwind(size_t at)
 	err = PATCH_EFAIL;
 
 	infos       = get_tls_infos();
-	current_cnt = buf_cnt(infos->current_ret_stack);
+	current_cnt = infos->current_ret_stack.cnt;
 
 	if (at < current_cnt) {
 
 		for (size_t i=at; i<current_cnt; ++i) {
-			restore_frame(&infos->current_ret_stack[i]);
+			restore_frame(&infos->current_ret_stack.infos[i]);
 		}
 
-		buf_truncate(infos->current_ret_stack, at);
+		infos->current_ret_stack.cnt = at;
 		err = PATCH_OK;
 	}
 
@@ -167,7 +162,7 @@ static struct coroutine *make_coroutine(struct cds_list_head *head)
 
 	co = xmalloc(sizeof(struct coroutine));
 
-	buf_new(co->ret_stack);
+	//buf_new(co->ret_stack);
 
 	CDS_INIT_LIST_HEAD(&co->node);
 
@@ -180,7 +175,7 @@ static void drop_coroutine(struct coroutine *co)
 {
 	cds_list_del(&co->node);
 
-	buf_del(co->ret_stack);
+	//buf_del(co->ret_stack);
 
 	xfree(co);
 }
@@ -206,7 +201,9 @@ patch_err patch_switch_coroutine(patch_coroutine_t handle)
 	infos = get_tls_infos();
 	co    = handle;
 
-	infos->current_ret_stack = co->ret_stack;
+	*infos->pcurrent         = infos->current_ret_stack;
+	infos->pcurrent          = &co->ret_stack;
+	infos->current_ret_stack = *infos->pcurrent;
 
 	return PATCH_OK;
 }
@@ -220,8 +217,9 @@ patch_err patch_drop_coroutine(patch_coroutine_t handle)
 	infos = get_tls_infos();
 	co    = handle;
 
-	if (co->ret_stack == infos->current_ret_stack) {
-		infos->current_ret_stack = infos->default_ret_stack;
+	if (&co->ret_stack == infos->pcurrent) {
+		infos->pcurrent = &infos->default_ret_stack;
+		infos->current_ret_stack = *infos->pcurrent;
 	}
 
 	drop_coroutine(co);

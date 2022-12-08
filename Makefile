@@ -117,7 +117,7 @@ tools/benchmark-nopatch: tools/benchmark.c tools/dummy.h
 	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -DWITHOUT_PATCH -L . $(RPATH) -o $@ $< -pthread
 
 tools/dummy.h:
-	@for i in $$(seq 0 4095); do echo "static void dummy_$$i(void) { asm volatile(\"call powmod\"); }" >> $@; done
+	@for i in $$(seq 0 32767); do echo "static void dummy_$$i(void) { asm volatile(\"call powmod\"); }" >> $@; done
 
 # Dyninst has no pkg-config file ...
 tools/dyninst: tools/dyninst.cpp

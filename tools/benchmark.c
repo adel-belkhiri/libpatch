@@ -44,16 +44,9 @@ static inline _Bool streq(const char *A, const char *B)
 	return 0 == strcmp(A, B);
 }
 
-static void not_a_leaf(void)
-{
-
-}
-
 static uint64_t powmod(uint64_t b, uint64_t e, uint64_t m)
 {
 	uint64_t c;
-
-	not_a_leaf();
 
 	c = 1;
 	for(size_t i=0; i<e; ++i) {

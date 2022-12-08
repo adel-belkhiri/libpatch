@@ -1,7 +1,6 @@
 (define-module (tests test-ftrace)
   #:use-module (ice-9 popen)
   #:use-module (ice-9 textual-ports)
-  #:use-module (libpatch patch)
   #:use-module (srfi srfi-26)
   #:use-module (srfi srfi-64))
 

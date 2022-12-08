@@ -65,26 +65,32 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 (define* (cpu-usage pid delay port)
   (let* ((stat (format #f "/proc/~a/stat" pid))
          (proc-seed (time-of stat))
-         (total-seed (total-time)))
+         (total-seed (total-time))
+         (time-seed (get-internal-real-time)))
     (false-if-exception
      (let lp ((old-total total-seed)
               (old-proc proc-seed))
        (usleep delay)
        (let-values (((new-total new-proc usage) (cpu-usage% stat old-total old-proc)))
-         (format port "~a,~a\n~!" (current-time) usage)
+         (format port "~a,~a\n~!"
+                 (exact->inexact (/ (- (get-internal-real-time) time-seed) internal-time-units-per-second))
+                 usage)
          (lp new-total new-proc))))))
 
 (define (cpu-usage/follow pid delay port)
   (let* ((stat (format #f "/proc/~a/stat" pid))
          (proc-seed (time-of stat))
-         (total-seed (total-time)))
+         (total-seed (total-time))
+         (time-seed (get-internal-real-time)))
     (false-if-exception
      (let lp ((old-total total-seed)
               (old-proc proc-seed))
        (usleep delay)
        (when (zero? (car (waitpid pid WNOHANG)))
          (let-values (((new-total new-proc usage) (cpu-usage% stat old-total old-proc)))
-           (format port "~a,~a\n~!" (current-time) usage)
+           (format port "~a,~a\n~!"
+                   (exact->inexact
+                    (/ (- (get-internal-real-time) time-seed) internal-time-units-per-second)) usage)
            (lp new-total new-proc)))))))
 
 (define option-spec
@@ -108,6 +114,7 @@ OPTIONS:
   (exit error-code))
 
 (define (main args)
+  (sigaction SIGINT (lambda _ (exit 0)))
   (let* ((options (getopt-long args option-spec))
          (delay (option-ref options 'delay 100000))
          (exec (option-ref options 'exec #f))

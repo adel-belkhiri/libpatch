@@ -17,19 +17,6 @@ use-modules
   . (ice-9 optargs)
   . (ice-9 pretty-print)
 
-process instrumenter
-  synopsis "Compile the instrumenter for coverage."
-  packages "gcc-toolchain" "libpatch-workflow" "pkg-config"
-  inputs : file "instrumenter.c"
-  outputs : file "instrumenter"
-  # {
-    CPPFLAGS="$(pkg-config --cflags-only-I libpatch)"
-    CFLAGS="-O2 -g -Wall -Wextra $(pkg-config --cflags-only-other libpatch)"
-    LDFLAGS="-shared -fPIC $(pkg-config --libs-only-L libpatch)"
-    LIBS="$(pkg-config --libs-only-l libpatch)"
-    gcc $CPPFLAGS $CFLAGS $LDFLAGS -o {{outputs}} {{inputs}} $LIBS
-  }
-
 process list-symbols (with package
                       #:key (debug-file (string-append package ".debug"))
                             (work-dir (file package))
@@ -57,7 +44,6 @@ process list-symbols (with package
       sort | uniq > {{outputs:list}}
   }
 
-
 process start-tracing-session
    synopsis "Prepare tracing session."
    packages "lttng-tools"
@@ -65,8 +51,7 @@ process start-tracing-session
    # {
       rm -rf {{outputs}}
       lttng create --output={{outputs}}
-      lttng enable-channel --userspace --buffers-pid --userspace channel0
-      lttng enable-event --userspace --channel=channel0 "libpatch:x86_64_patch"
+      lttng enable-event --userspace "libpatch:x86_64_patch"
       lttng start
    }
 
@@ -80,12 +65,13 @@ process instrument-package (with package
   packages
     list
        . "coreutils"
-       . "lttng-tools"
+       . "guile"
+       . "grep"
+       . "gcc-toolchain"
+       . "libpatch-workflow"
        . package
        string-append package ":debug"
   inputs
-    . instrumenter:
-    file "instrumenter"
     . trace:
     file "coverage-trace"
     . symbols:
@@ -98,19 +84,19 @@ process instrument-package (with package
     . error:
     file work-dir / "error.txt"
   # {
-    GWL_INPUT="{{inputs:symbols}}"
-    GWL_RESULTS="{{outputs:results}}"
-    GWL_ERROR="{{outputs:error}}"
-    GWL_SYMBOL_OF=$(cat {{inputs:of}})
-    GWL_DEBUG_PATH="$_GWL_PROFILE/lib/debug"
+    COV_INPUT="{{inputs:symbols}}"
+    COV_RESULTS="{{outputs:results}}"
+    COV_ERROR="{{outputs:error}}"
+    COV_SYMBOL_OF="$(cat {{inputs:of}})$"
+    COV_DEBUG_PATH="$_GWL_PROFILE/lib/debug"
 
-    export GWL_INPUT
-    export GWL_RESULTS
-    export GWL_ERROR
-    export GWL_SYMBOL_OF
-    export GWL_DEBUG_PATH
+    export COV_INPUT
+    export COV_RESULTS
+    export COV_ERROR
+    export COV_SYMBOL_OF
+    export COV_DEBUG_PATH
 
-    LD_PRELOAD="{{inputs:instrumenter}}" {{launch-command}}
+    patch-coverage {{launch-command}}
   }
 
 process unify-results (with pkgs)
@@ -323,20 +309,15 @@ define other-packages
                    . #:launch-command "sqlite3"
     use-wf-package "squid"
     use-wf-package "tcpdump"
-    use-wf-package "vim"
     use-wf-package "wireshark"
     use-wf-package "xz"
 
 define all-packages
-  append
-    . coreutils-commands
-    . other-packages
-
+    append coreutils-commands other-packages
 
 define processes
   append
     list
-      . instrumenter
       . start-tracing-session
       unify-results
         map

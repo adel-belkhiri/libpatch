@@ -4,7 +4,13 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
- (ice-9 match))
+ (ice-9 match)
+ (srfi srfi-26))
+
+(define inputs
+  '(("coverage" . ("filter-symbols.awk"
+                   "make-latex-results.awk"
+                   "make-text-results.awk"))))
 
 (define (run-workflow name . args)
 
@@ -24,20 +30,15 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
    "-f"
    (append args (list workflow))))
 
-(define (run-coverage)
-  (run-workflow "coverage"
-                "--input=filter-symbols.awk"
-                "--input=make-latex-results.awk"
-                "--input=make-text-results.awk"
-                "--input=instrumenter.c"))
-
 (define (usage)
   (format #t "Usage: ~a WORKFLOW\n" (car (program-arguments))))
 
 (define (main args)
   (if (getenv "GUIX_EXTENSIONS_PATH")
       (match (cdr args)
-        (("coverage") (run-coverage))
+        ((name)
+         (apply run-workflow name
+                (map (cut string-append "--input=" <>) (assoc-ref inputs name))))
         (_ (usage) (exit #f)))
       (let ((home (or (getenv "HOME"))))
         (setenv "GUIX_EXTENSIONS_PATH"

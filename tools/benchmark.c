@@ -44,6 +44,7 @@ static inline _Bool streq(const char *A, const char *B)
 	return 0 == strcmp(A, B);
 }
 
+__attribute__((optimize("O0")))
 static uint64_t powmod(uint64_t b, uint64_t e, uint64_t m)
 {
 	uint64_t c;
@@ -90,6 +91,7 @@ static void mcount(struct patch_probe_context *ctx, bool post)
 	}
 }
 
+__attribute__((optimize("O0")))
 static double do_run_benchmark(size_t loop, size_t n)
 {
 	uint64_t start, end;
@@ -257,9 +259,8 @@ int main (int argc, char *argv[])
 	double avg;
 	char *type;
 #ifndef WITHOUT_PATCH
-	bool has_spammer;
+	bool has_spammer = false;
 #endif
-
 	switch (argc) {
 	default:
 		usage(argv[0]);

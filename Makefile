@@ -38,8 +38,8 @@ TSOURCES=$(wildcard tests/libtest/*.S tests/libtest/$(arch)/*.S)
 TOBJECTS=$(TSOURCES:%.S=%.o)
 
 # Scheme bindings
-GSOURCES=$(wildcard libpatch/*.scm)
-GOBJECTS=$(GSOURCES:%.scm=%.go)
+#GSOURCES=$(wildcard libpatch/*.scm)
+#GOBJECTS=$(GSOURCES:%.scm=%.go)
 
 # Scheme tests
 SIMPLE_GTESTS=$(wildcard tests/test-*.scm)
@@ -110,14 +110,14 @@ print-%:
 	@echo $* = $($*)
 
 tools/benchmark: tools/benchmark.c tools/dummy.h libpatch.so
-	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -L . $(RPATH) -o $@ $< -pthread -lpatch
+	$(QUIET_LINK) $(CC) -O2 -ggdb3 -I include -L . $(RPATH) -o $@ $< -pthread -lpatch
 
 # Because Dyninst segault otherwise...
 tools/benchmark-nopatch: tools/benchmark.c tools/dummy.h
-	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -DWITHOUT_PATCH -L . $(RPATH) -o $@ $< -pthread
+	$(QUIET_LINK) $(CC) -O0 -ggdb3 . -I include -DWITHOUT_PATCH -L . $(RPATH) -o $@ $< -pthread
 
 tools/dummy.h:
-	@for i in $$(seq 0 32767); do echo "static void dummy_$$i(void) { asm volatile(\"call powmod\"); }" >> $@; done
+	@for i in $$(seq 0 32767); do echo "__attribute__((optimize(\"O0\"))) static void dummy_$$i(void) { asm volatile(\"call powmod\"); }" >> $@; done
 
 # Dyninst has no pkg-config file ...
 tools/dyninst: tools/dyninst.cpp

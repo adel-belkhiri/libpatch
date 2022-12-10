@@ -38,8 +38,8 @@ TSOURCES=$(wildcard tests/libtest/*.S tests/libtest/$(arch)/*.S)
 TOBJECTS=$(TSOURCES:%.S=%.o)
 
 # Scheme bindings
-#GSOURCES=$(wildcard libpatch/*.scm)
-#GOBJECTS=$(GSOURCES:%.scm=%.go)
+GSOURCES=$(wildcard libpatch/*.scm)
+GOBJECTS=$(GSOURCES:%.scm=%.go)
 
 # Scheme tests
 SIMPLE_GTESTS=$(wildcard tests/test-*.scm)

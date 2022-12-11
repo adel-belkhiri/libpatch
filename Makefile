@@ -114,7 +114,7 @@ tools/benchmark: tools/benchmark.c tools/dummy.h libpatch.so
 
 # Because Dyninst segault otherwise...
 tools/benchmark-nopatch: tools/benchmark.c tools/dummy.h
-	$(QUIET_LINK) $(CC) -O0 -ggdb3 . -I include -DWITHOUT_PATCH -L . $(RPATH) -o $@ $< -pthread
+	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -DWITHOUT_PATCH -L . $(RPATH) -o $@ $< -pthread
 
 tools/dummy.h:
 	@for i in $$(seq 0 32767); do echo "__attribute__((optimize(\"O0\"))) static void dummy_$$i(void) { asm volatile(\"call powmod\"); }" >> $@; done

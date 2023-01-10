@@ -232,7 +232,7 @@ static int move_out_of_regions(void *nil, pid_t tid)
 	do {
 		unw_word_t ip;
 
-		unw_get_reg(&cur, UNW_REG_IP, &ip);
+		unw_get_reg(&cur_cp, UNW_REG_IP, &ip);
 
 		/*
 		 * We can skip if we are in our trap handler!

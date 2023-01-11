@@ -161,15 +161,17 @@ static void compute_patched_region(struct patch_struct *patch)
 
 static struct patch_struct **patches_list;
 
-static void lock_patch(struct patch_struct *patch)
+static void lock_heads(struct patch_struct *patch, size_t start, size_t upto)
 {
 	void *origin;
 	u8 *head;
 
+	assert(start <= upto);
+
 	origin = cast(void*, patch_origin(patch));
 	head   = cast(u8*, patch_head(patch));
 
-	for (size_t i=0; i<patch->region_insns_cnt; ++i) {
+	for (size_t i=start; i<upto; ++i) {
 
 		ptrdiff_t diff;
 
@@ -178,6 +180,16 @@ static void lock_patch(struct patch_struct *patch)
 		assert(diff >= 0);
 		head[diff] = trap_byte;
 	}
+}
+
+static void lock_other_heads(struct patch_struct *patch)
+{
+	lock_heads(patch, 1, patch->region_insns_cnt);
+}
+
+static void lock_first_head(struct patch_struct *patch)
+{
+	lock_heads(patch, 0, 1);
 }
 
 void patch_begin_arch(void)
@@ -193,7 +205,8 @@ void patch_begin_arch(void)
 void patch_arch(struct patch_struct *patch)
 {
 	buf_push(patches_list, &patch);
-	lock_patch(patch);
+	lock_first_head(patch);
+	lock_other_heads(patch);
 }
 
 static int move_out_of_regions(void *nil, pid_t tid)
@@ -295,7 +308,7 @@ void patch_end_arch(void)
 		goto out;
 	}
 
-	/* So we can see the locks on the regions. */
+	/* So we can see the lock on the regions. */
 	sync_cores();
 
 	/*
@@ -334,9 +347,6 @@ void patch_end_arch(void)
 		}
 	}
 
-	/*
-	 * Apply changes but also force threads that are the region to get out.
-	 */
 	sync_cores();
 
 	/* Set head of each instructions except the first one. */
@@ -391,7 +401,7 @@ void unpatch_begin_arch(void)
 void unpatch_arch(struct patch_struct *patch)
 {
 	buf_push(patches_list, &patch);
-	lock_patch(patch);
+	lock_first_head(patch);
 }
 
 void unpatch_end_arch(void)
@@ -402,8 +412,19 @@ void unpatch_end_arch(void)
 		goto out;
 	}
 
+	/* There's no jump possible at this point. */
 	sync_cores();
 
+	/*
+	 * Since there's a dependency between the first instruction and the
+	 * rest, we have to lock in two steps for unpatching.
+	 */
+	buf_for_each(it, patches_list){
+		lock_other_heads(*it);
+	}
+	sync_cores();
+
+	/* Then we can safely restore the bodies. */
 	buf_for_each(it, patches_list) {
 
 		void *origin;
@@ -430,6 +451,7 @@ void unpatch_end_arch(void)
 
 	sync_cores();
 
+	/* And then we can restore the secondary instruction's head. */
 	buf_for_each(it, patches_list) {
 
 		void *origin;
@@ -454,6 +476,7 @@ void unpatch_end_arch(void)
 
 	sync_cores();
 
+	/* Finally the first byte is restored. */
 	buf_for_each(it, patches_list) {
 		patch = *it;
 		cast(u8*, patch_head(patch))[0] = patch->region[0];

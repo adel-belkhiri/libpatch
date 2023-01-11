@@ -14,12 +14,14 @@
 	 * change the return value.
 	 */
 generic_post_handler:
+	endbr64
 	lea -128(%rsp), %rsp
 	push %rdi
 	push %rax
 	xor %rdi, %rdi
 generic_handler:
 	.cfi_startproc
+	endbr64
 	/*
 	 * [ctx...]:   <- SP
 	 * 0x90(%rsp): flags

@@ -9,11 +9,13 @@
 	.global fentry_post_handler
 	.type fentry_post_handler, %function
 fentry_post_handler:
+	endbr64
         push %rdi
         push %rdi
         xor %rdi, %rdi
 fentry_handler:
 	.cfi_startproc
+	endbr64
 	/*
 	 * [ctx...]:   <- SP
 	 * 0x90(%rsp): flags

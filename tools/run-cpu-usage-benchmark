@@ -234,17 +234,17 @@ An example invocation might look like:
 (define (make-tmpfile)
   (mkstemp "/tmp/libpatch-cpu-usage-benchmark-XXXXXX"))
 
-(define (run-benchmark n loops threads)
+(define (run-benchmark patches loops threads)
 
   (define base-usage (make-tmpfile))
   (define libpatch-usage (make-tmpfile))
   (define dyninst-usage (make-tmpfile))
 
   (with-environment
-   (("BENCHMARK_SPAM_COUNT" (number->string n))
+   (("BENCHMARK_SPAM_COUNT" patches)
     ("CPU_USAGE_OUTPUT" (port-filename dyninst-usage)))
 
-   (printf "Running benchmark ~a ..\n" n)
+   (printf "Running benchmark ~a ..\n" patches)
 
    (printf "Base ..\n")
    (system*
@@ -273,18 +273,31 @@ An example invocation might look like:
     (libpatch . ,libpatch-usage)
     (dyninst . ,dyninst-usage)))
 
-(define (read-csv-results port)
-  (let lp ((results '()))
-    (let ((line (get-line port)))
-      (if (eof-object? line)
-          (reverse results)
-          (lp
-           (cons
+(define* (read-csv-results port #:key min-x max-x (y-bias 0))
+  (let ((keep?
+         (match (list min-x max-x)
+           ((#f #f) (const #t))
+           (((? number?) #f)
+            (lambda (x) (>= x min-x)))
+           ((#f (? number?))
+            (lambda (x) (<= x max-x)))
+           (((? number?) (? number?))
+            (lambda (x)
+              (and
+               (>= x min-x)
+               (<= x max-x)))))))
+    (let lp ((results '()))
+      (let ((line (get-line port)))
+        (if (eof-object? line)
+            (reverse results)
             (match (string-split line #\,)
               ((x y)
-               (cons (string->number x)
-                     (string->number y))))
-            results))))))
+               (let ((x (string->number x))
+                     (y (string->number y)))
+                 (lp
+                  (if (keep? x)
+                      (cons (cons x (- y y-bias)) results)
+                      results))))))))))
 
 (define* (plot-benchmark title output data)
   (my/make-scatter-plot
@@ -303,10 +316,10 @@ An example invocation might look like:
                      #:text-height 16)))
 
 (define option-spec
-  '((iterations (single-char #\i) (value #t))
-    (help (single-char #\h) (value #f))
+  '((help (single-char #\h) (value #f))
     (loops (single-char #\l) (value #t))
     (output-directory (value #t))
+    (patches (single-char #\p) (value #t))
     (threads (single-char #\t) (value #t))))
 
 (define (usage)
@@ -314,44 +327,59 @@ An example invocation might look like:
 Usage: ~a [OPTIONS]
 
 OPTIONS:
-  -i, --iterations=N              run N iterations
   -h, --help                      display this message
   -l, --loops=N                   run benchmark with N loops
       --output-directory=PATH     write results into directory PATH
+  -p, --patches=N                 run benchmark with N patches
   -t, --threads=N                 run benchmark with N threads
 " (car (program-arguments))))
 
 (define (main args)
   (sigaction SIGINT (lambda _ (exit 0)))
   (let* ((options (getopt-long args option-spec))
-         (iterations (string->number (option-ref options 'iterations "15")))
          (help-wanted (option-ref options 'help #f))
          (loops (option-ref options 'loops "100000000"))
          (output-directory (option-ref options 'output-directory #f))
+         (patches (option-ref options 'patches "4096"))
          (threads (option-ref options 'threads
                               (number->string
                                (quotient (current-processor-count) 2)))))
     (if help-wanted
         (usage)
-        (begin
-          (when output-directory
-            (false-if-exception (mkdir output-directory))
-            (chdir output-directory))
-          (let lp ((i 0) (n 1))
-            (unless (= i iterations)
-              (let* ((results (run-benchmark n loops threads))
-                     (base (assq-ref results 'base))
-                     (libpatch (assq-ref results 'libpatch))
-                     (dyninst (assq-ref results 'dyninst))
-                     (libpatch-title (format #f "libpatch-~a" n))
-                     (dyninst-title (format #f "dyninst-~a" n)))
-                (plot-benchmark
-                 (format #f "CPU usage - threads=~a;patches=~a" threads n)
-                 (format #f "cpu-usage-~a.png" n)
-                 `(("base" ,@(read-csv-results base))
-                   ("dyninst" ,@(read-csv-results dyninst))
-                   ("libpatch" ,@(read-csv-results libpatch))))
-                (delete-file (port-filename base))
-                (delete-file (port-filename libpatch))
-                (delete-file (port-filename dyninst)))
-              (lp (1+ i) (* 2 n))))))))
+        (main% loops output-directory patches threads))))
+
+(define (main% loops output-directory patches threads)
+  (when output-directory
+    (false-if-exception (mkdir output-directory))
+    (chdir (canonicalize-path output-directory)))
+  (let* ((results (run-benchmark patches loops threads))
+         (base (assq-ref results 'base))
+         (libpatch (assq-ref results 'libpatch))
+         (dyninst (assq-ref results 'dyninst)))
+    (let* ((base-results (read-csv-results base))
+           ;; We want to see the behavior during execution of the program, not
+           ;; edge cases.  Thus, filter sampling of dyninst and libpatch to base
+           ;; boundaries.
+           (min-x (car (first base-results)))
+           (max-x (car (last base-results)))
+           ;; Libpatch run internally in the process itself.  Thus it's included
+           ;; in the benchmark cpu-usage as opposed to dyninst.  Thus, remove
+           ;; this bias which is close to a core fully used.
+           (libpatch-results
+            (read-csv-results libpatch
+                              #:min-x min-x
+                              #:max-x max-x
+                              #:y-bias (* 100 (/ 1 (current-processor-count)))))
+           (dyninst-results
+            (read-csv-results dyninst
+                              #:min-x min-x
+                              #:max-x max-x)))
+      (plot-benchmark
+       (format #f "CPU usage - threads=~a;patches=~a" threads patches)
+       (format #f "cpu-usage-~a.png" patches)
+       `(("base" ,@base-results)
+         ("dyninst" ,@dyninst-results)
+         ("libpatch" ,@libpatch-results))))
+    (delete-file (port-filename base))
+    (delete-file (port-filename libpatch))
+    (delete-file (port-filename dyninst))))

@@ -1182,8 +1182,7 @@ int drop_patch_arch(struct patch_struct *patch)
 	}
 
 	if (patch->trampoline) {
-		/* FIXME: Size of trampoline is not necessary 64! */
-		chain_pflow(pflow, patch->trampoline, 64);
+		chain_pflow(pflow, patch->trampoline, cache_l1_size);
 	}
 
 	if (patch->olx.size > 0) {

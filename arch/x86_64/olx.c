@@ -719,15 +719,15 @@ static void phase2(bv_t *dispsbv, bv_t *ilist)
 static void merge(bv_t *ilist, bv_t *dlist, struct region *olx)
 {
 	u8 *buf;
-	size_t size, padding;
+	size_t old_size, size;
+	size_t padding;
 
-	size    = ilist->cnt + dlist->cnt;
-	padding = pow2_padding(size, cache_l1_size);
-
-	size += padding;
+	old_size = size = ilist->cnt + dlist->cnt;
 
 	olx->begin = cast(uptr, make_olx_buffer(&size));
 	olx->size  = size;
+
+	padding = size - old_size;
 
 	buf = cast(u8*, olx->begin);
 

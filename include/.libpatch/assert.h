@@ -13,6 +13,8 @@
 #  define assert(...) do { } while(0)
 #endif
 
+#define PRE_CONDITION(COND...) assert(COND)
+
 static inline bool is_aligned_to(const void *const ptr, unsigned long align)
 {
 	return 0 == ((unsigned long)ptr % align);

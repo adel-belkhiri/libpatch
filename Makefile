@@ -52,13 +52,13 @@ EXAMPLES=$(patsubst %.c,%,$(wildcard examples/*.c))
 NATIVES=$(patsubst %.c,%,$(wildcard tests/natives/*.c))
 
 # Tools
-TOOLS=tools/benchmark
+TOOLS=tools/benchmark tools/libpatch-memory-usage
 
 # RPATH
 RPATH:=-Wl,-rpath=$(libdir)
 
 ifdef ENABLE_DYNINST_BENCHMARK
-TOOLS+=tools/dyninst tools/benchmark-nopatch
+TOOLS+=tools/dyninst tools/benchmark-nopatch tools/nolibpatch-memory-usage tools/dyninst-memory-usage
 endif
 
 # Optional
@@ -109,19 +109,28 @@ check-fuzz: all tests/libtest.so $(EXAMPLES) $(NATIVES)
 print-%:
 	@echo $* = $($*)
 
+tools/libpatch-memory-usage: tools/memory-usage.c tools/dummy.h libpatch.so
+	$(QUIET_LINK) $(CC) -O2 -I include -L . $(RPATH) -o $@ $< -lpatch
+
+tools/nolibpatch-memory-usage: tools/memory-usage.c tools/dummy.h
+	$(QUIET_LINK) $(CC) -O2 -I include -L . $(RPATH) -D WITHOUT_PATCH -o $@ $<
+
 tools/benchmark: tools/benchmark.c tools/dummy.h libpatch.so
 	$(QUIET_LINK) $(CC) -O2 -ggdb3 -I include -L . $(RPATH) -o $@ $< -pthread -lpatch
 
 # Because Dyninst segault otherwise...
 tools/benchmark-nopatch: tools/benchmark.c tools/dummy.h
-	$(QUIET_LINK) $(CC) -O0 -ggdb3 -I include -DWITHOUT_PATCH -L . $(RPATH) -o $@ $< -pthread
-
-tools/dummy.h:
-	@for i in $$(seq 0 32767); do echo "__attribute__((optimize(\"O0\"))) static void dummy_$$i(void) { asm volatile(\"call powmod\"); }" >> $@; done
+	$(QUIET_LINK) $(CC) -O2 -I include -DWITHOUT_PATCH -L . $(RPATH) -o $@ $< -pthread
 
 # Dyninst has no pkg-config file ...
 tools/dyninst: tools/dyninst.cpp
-	$(QUIET_LINK) $(CXX) -O0 -ggdb3 -I include -I $(GUIX_ENVIRONMENT)/include -L $(GUIX_ENVIRONMENT)/lib -o $@ $^ -pthread -ldyninstAPI
+	$(QUIET_LINK) $(CXX) -02 -I include -I $(GUIX_ENVIRONMENT)/include -L $(GUIX_ENVIRONMENT)/lib -o $@ $^ -pthread -ldyninstAPI
+
+tools/dyninst-memory-usage: tools/dyninst-memory-usage.cpp
+	$(QUIET_LINK) $(CXX) -O2 -I include -I $(GUIX_ENVIRONMENT)/include -L $(GUIX_ENVIRONMENT)/lib -o $@ $^ -ldyninstAPI
+
+tools/dummy.h:
+	@for i in $$(seq 0 32767); do echo "__attribute__((optimize(\"O0\"))) static void dummy_$$i(void) { asm volatile(\"call main\"); }" >> $@; done
 
 LIBS_CPPFLAGS=$(BASE_CPPFLAGS) $(shell pkg-config --cflags-only-I lttng-ust)
 LIBS_CFLAGS=$(BASE_CFLAGS) $(shell pkg-config --cflags-only-other lttng-ust)

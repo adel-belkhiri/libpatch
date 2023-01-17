@@ -1,5 +1,8 @@
 benchmark
 benchmark-nopatch
+libpatch-memory-usage
+nolibpatch-memory-usage
+dyninst-memory-usage
 dyninst
 dummy.h
 

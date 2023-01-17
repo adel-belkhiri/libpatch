@@ -7,6 +7,7 @@ guix shell                        \
      git                          \
      guile-charting               \
      guile-colorized              \
+     guile-json                   \
      guile-quickcheck             \
      guile-readline               \
      guix                         \

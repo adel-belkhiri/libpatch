@@ -4,15 +4,31 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
- (ice-9 match)
  (ice-9 format)
+ (ice-9 match)
  (ice-9 popen)
+ (ice-9 rdelim)
  (ice-9 regex)
  (ice-9 textual-ports)
  (ice-9 threads)
  (srfi srfi-1)
  (srfi srfi-9)
- (srfi srfi-26))
+ (srfi srfi-26)
+ (srfi srfi-37))
+
+(define-syntax printf
+  (syntax-rules ()
+    ((_ msg)
+     (display msg))
+    ((_ fmt args ...)
+     (format (current-output-port) fmt args ...))))
+
+(define-syntax eprintf
+  (syntax-rules ()
+    ((_ msg)
+     (display msg (current-error-port)))
+    ((_ fmt args ...)
+     (format (current-error-port) fmt args ...))))
 
 (define-record-type <benchmark>
   (make-benchmark name thread time)
@@ -142,46 +158,92 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
    (cut run-benchmark <> loop thread)
    benchmarks))
 
-(define (cry-for-help)
-  (format (current-error-port)
-          "Usage: ~a LOOP THREAD [BENCHMARKS]\n"
-          (car (program-arguments)))
-  (exit EXIT_FAILURE))
+(define* (usage #:optional (error-code EXIT_SUCCESS))
+  (printf "\
+Usage: ~a [OPTIONS] BENCHMARKS ...
+
+OPTIONS:
+  -h, --help                      display this message
+      --list                      list possible benchmark
+  -l, --loops=N                   run benchmark with N loops
+      --output-directory=PATH     write results into directory PATH
+  -t, --threads=N                 run benchmark with N threads
+" (car (program-arguments)))
+  (exit error-code))
+
+(define (abort?)
+  (printf "Ctrl-C pressed.  Abort benchmark? [y/N] ")
+  (match (string-downcase (read-line))
+    ((or "y" "yes")
+     #t)
+    ((or "n" "no")
+     #f)
+    (something
+     (printf "Invalid answers.\n")
+     (abort?))))
+
+(define (main% args)
+  (pk args))
 
 (define (main args)
-  (dynamic-wind
-    (const #f)
-    (lambda ()
 
-      (define suite
-        (match (cdr args)
-          (("help") (cry-for-help))
-          ((loop)
-           (make-benchmark-suite
-            loop
-            (let lp ((thread 1)
-                     (n (current-processor-count))
-                     (results '()))
-              (if (> thread n)
-                  results
-                  (lp (* 2 thread) n
-                      (append
-                       (run-benchmarks loop (number->string thread) benchmark-list)
-                       results))))))
-          ((loop thread)
-           (make-benchmark-suite
-            loop
-            (run-benchmarks loop thread benchmark-list)))
-          ((loop thread . benchmarks)
-           (make-benchmark-suite
-            loop
-            (run-benchmarks
-             loop thread
-             (lset-intersection string=? benchmark-list (cons "base" benchmarks)))))
-          (_ (cry-for-help))))
+  (define options
+    (list
+     (option '(#\h "help") #f #f
+             (lambda _ (usage)))
+     (option '("list") #f #f
+             (lambda _ (display-benchmarks)))
+     (option '("output-directory") #t #f
+             (lambda (option name arg)
+               ()))))
 
-      (format (current-output-port)
-              "(make-benchmark-suite ~a (list~{\n  ~a~}))\n"
-              (benchmark-suite-loop suite)
-              (map format-benchmark (benchmark-suite-results suite))))
-    reset-tracing))
+  (sigaction SIGINT (lambda _ (when (abort?) (exit EXIT_SUCCESS))))
+
+  (main%
+   (reverse
+    (args-fold (cdr args)
+               options
+               (lambda (_ name . rest)
+                 (eprintf "Unknown optoion `~a'.\n" name)
+                 (usage EXIT_FAILURE))
+               (lambda (operand seed)
+                 (cons operand seed))
+               '())))
+
+  ;; (dynamic-wind
+  ;;   (const #f)
+  ;;   (lambda ()
+
+  ;;     (define suite
+  ;;       (match (cdr args)
+  ;;         (("help") (cry-for-help))
+  ;;         ((loop)
+  ;;          (make-benchmark-suite
+  ;;           loop
+  ;;           (let lp ((thread 1)
+  ;;                    (n (current-processor-count))
+  ;;                    (results '()))
+  ;;             (if (> thread n)
+  ;;                 results
+  ;;                 (lp (* 2 thread) n
+  ;;                     (append
+  ;;                      (run-benchmarks loop (number->string thread) benchmark-list)
+  ;;                      results))))))
+  ;;         ((loop thread)
+  ;;          (make-benchmark-suite
+  ;;           loop
+  ;;           (run-benchmarks loop thread benchmark-list)))
+  ;;         ((loop thread . benchmarks)
+  ;;          (make-benchmark-suite
+  ;;           loop
+  ;;           (run-benchmarks
+  ;;            loop thread
+  ;;            (lset-intersection string=? benchmark-list (cons "base" benchmarks)))))
+  ;;         (_ (cry-for-help))))
+
+  ;;     (format (current-output-port)
+  ;;             "(make-benchmark-suite ~a (list~{\n  ~a~}))\n"
+  ;;             (benchmark-suite-loop suite)
+  ;;             (map format-benchmark (benchmark-suite-results suite))))
+  ;;   reset-tracing)
+  )

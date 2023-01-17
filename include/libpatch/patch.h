@@ -38,6 +38,14 @@
  */
 #define PATCH_GC_PFLOW_SYNC          (1 << 0x0)
 
+/**
+ * Coroutines.
+ *
+ * PATCH_COROUTINE_MAIN: Represent the original main thread.
+ */
+#define PATCH_COROUTINE_MAIN NULL
+
+
 typedef enum patch_err {
 	PATCH_BUG = -1,		/*< Internal use only.	        */
 	PATCH_OK,

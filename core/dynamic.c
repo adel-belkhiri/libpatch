@@ -162,7 +162,9 @@ static struct coroutine *make_coroutine(struct cds_list_head *head)
 
 	co = xmalloc(sizeof(struct coroutine));
 
-	//buf_new(co->ret_stack);
+	co->ret_stack.cnt   = 0;
+	co->ret_stack.len   = 16;
+	co->ret_stack.infos = make_ret_infos(co->ret_stack.len);
 
 	CDS_INIT_LIST_HEAD(&co->node);
 
@@ -175,7 +177,7 @@ static void drop_coroutine(struct coroutine *co)
 {
 	cds_list_del(&co->node);
 
-	//buf_del(co->ret_stack);
+	xfree(co->ret_stack.infos);
 
 	xfree(co);
 }
@@ -197,13 +199,22 @@ patch_err patch_switch_coroutine(patch_coroutine_t handle)
 {
 	struct tls_infos *infos;
 	struct coroutine *co;
+	struct ret_handler_stack *new;
 
 	infos = get_tls_infos();
 	co    = handle;
 
-	*infos->pcurrent         = infos->current_ret_stack;
-	infos->pcurrent          = &co->ret_stack;
-	infos->current_ret_stack = *infos->pcurrent;
+	if (NULL == co) {
+		new = &infos->default_ret_stack;
+	} else {
+		new = &co->ret_stack;
+	}
+
+	if (new != infos->pcurrent) {
+		*infos->pcurrent         = infos->current_ret_stack;
+		infos->pcurrent          = new;
+		infos->current_ret_stack = *new;
+	}
 
 	return PATCH_OK;
 }

@@ -49,7 +49,6 @@ extern patch_err init_tls(void);
 extern void fini_tls(void);
 extern struct tls_infos *get_tls_infos(void);
 
-
 static inline struct ret_handler_info *make_ret_infos(size_t N)
 {
 	size_t size;

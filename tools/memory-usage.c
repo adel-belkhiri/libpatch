@@ -68,7 +68,7 @@ static void do_patching(size_t from, size_t to)
 
 	ensure_patch(patch_commit, &results, &results_cnt);
 	ensure_patch(patch_drop_results, results, results_cnt);
-	ensure_patch(patch_gc, PATCH_GC_DFUNC, 0);
+	ensure_patch(patch_gc, PATCH_GC_DFUNC | PATCH_GC_OLX, 0);
 }
 
 #define MAX_DUMMY 32768

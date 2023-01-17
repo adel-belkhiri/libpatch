@@ -39,6 +39,8 @@
 #include "core/internal.h"
 #include "mem/page-allocator.h"
 
+#define FULL_BITMAP 0xFFFFFFFFFFFFFFFF
+
 static gc_mod olx_gc;
 
 struct pool {
@@ -104,7 +106,7 @@ static void drop_pool(struct pool **ppool)
 	pool = *ppool;
 
 	for (size_t i=0; i<pool->pages_cnt; ++i) {
-		assert(pool->bitmap[i] == 0xFFFFFFFFFFFFFFFF);
+		assert(FULL_BITMAP == pool->bitmap[i]);
 	}
 	*ppool = pool->next;
 
@@ -273,4 +275,33 @@ void drop_olx_buffer(void *olx, size_t size)
 
 	panic("OLX [%p:%zu] is not owned by any pool",
 	      olx, size);
+}
+
+void diet_olx(void)
+{
+	struct pool *pool, **ppool;
+
+	ppool = &all_pools;
+	pool  = *ppool;
+
+	while (pool) {
+
+		bool used;
+
+		used = false;
+		for (size_t k=0; k<pool->bitmap_cnt; ++k) {
+			if (FULL_BITMAP != pool->bitmap[k]) {
+				used = true;
+				break;
+			}
+		}
+
+		if (!used) {
+			drop_pool(ppool);
+		} else {
+			ppool = &pool->next;
+		}
+
+		pool = *ppool;
+	}
 }

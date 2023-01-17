@@ -25,11 +25,13 @@
  *
  * PATCH_GC_PFLOW: Reclaim patch flow nodes.
  * PATCH_GC_DFUNC: Reclaim disassembled functions.
+ * PATCH_GC_OLX: Reclaim unused pages of the OLX allocators.
  * PATCH_GC_ALL: Reclaim everything.
  */
 #define PATCH_GC_PFLOW               (1 << 0x0)
 #define PATCH_GC_DFUNC               (1 << 0x1)
-#define PATCH_GC_ALL                 (PATCH_GC_PFLOW | PATCH_GC_DFUNC)
+#define PATCH_GC_OLX                 (1 << 0x2)
+#define PATCH_GC_ALL                 0xFFFFFFFFFFFFFFFF
 
 /**
  * Garbage collector policies.

@@ -514,6 +514,10 @@ patch_err patch_gc(uint64_t what, uint64_t policies)
 		flush_disasm_cache();
 	}
 
+	if (PATCH_GC_OLX & what) {
+		diet_olx();
+	}
+
 	if (PATCH_GC_PFLOW & what) {
 
 		struct pflow **preserved;

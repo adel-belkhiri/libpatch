@@ -58,7 +58,7 @@ static uint64_t powmod(uint64_t b, uint64_t e, uint64_t m)
 }
 
 /* From uftrace. */
-#define NSEC_PER_SEC  1000000000
+#define NSEC_PER_SEC  1000000000UL
 static uint64_t gettime(void)
 {
 	struct timespec ts;
@@ -66,7 +66,7 @@ static uint64_t gettime(void)
 	return (uint64_t)ts.tv_sec * NSEC_PER_SEC + ts.tv_nsec;
 }
 
-static void empty_probe(struct patch_probe_context *ctx, bool ret_or_probe)
+void empty_probe(struct patch_probe_context *ctx, bool ret_or_probe)
 {
 	(void)ctx;
 	(void)ret_or_probe;
@@ -148,6 +148,20 @@ static void init_libpatch(uint64_t flags)
 static pthread_t spammer;
 static bool spam;
 
+static uint64_t timespec_to_ns(const struct timespec *spec)
+{
+	return NSEC_PER_SEC * spec->tv_sec + spec->tv_nsec;
+}
+
+static uint64_t time_ns(void)
+{
+	struct timespec spec;
+
+	clock_gettime(CLOCK_REALTIME, &spec);
+
+	return timespec_to_ns(&spec);
+}
+
 static void *spam_libpatch(void *nil)
 {
 	(void)nil;
@@ -166,6 +180,8 @@ static void *spam_libpatch(void *nil)
 	size_t max_functions;
 	char *spam_count;
 	int oldstate;
+	uint64_t then_ns, threshold_ns;
+	char *threshold;
 
 	symbols_cnt = 0;
 	symbols_len = 16;
@@ -173,10 +189,13 @@ static void *spam_libpatch(void *nil)
 	symbols = calloc(symbols_len, sizeof(char*));
 
 	spam_count = getenv("BENCHMARK_SPAM_COUNT");
+	threshold  = getenv("BENCHMARK_SPAM_DELAY");
 
 	assert(spam_count);
+	assert(threshold);
 
 	max_functions = atoll(spam_count);
+	threshold_ns  = atoll(threshold);
 
 	for (size_t i=0; i<max_functions; ++i) {
 
@@ -194,10 +213,20 @@ static void *spam_libpatch(void *nil)
 
 	ensure_patch(patch_init, NULL, 0);
 
+	then_ns = time_ns();
+
 	while (__atomic_load_n(&spam, __ATOMIC_RELAXED)) {
 
 		patch_result *results;
 		size_t results_cnt;
+		struct timespec now;
+		uint64_t now_ns;
+
+		now_ns = time_ns();
+
+		if ((now_ns - then_ns) < threshold_ns) {
+			continue;
+		}
 
 		for (size_t i=0; i<symbols_cnt; ++i) {
 			op.addr.func_sym    = symbols[i];
@@ -209,7 +238,8 @@ static void *spam_libpatch(void *nil)
 		patch_drop_results(results, results_cnt);
 		patch_uninstall_all();
 		patch_gc(PATCH_GC_ALL, PATCH_GC_PFLOW_SYNC);
-		sleep(5);
+
+		then_ns = now_ns;
 	}
 
 	ensure_patch(patch_fini);

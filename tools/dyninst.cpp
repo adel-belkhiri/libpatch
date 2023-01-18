@@ -145,6 +145,22 @@ static pid_t pidstat(pid_t pid)
     return cpid;
 }
 
+#define NSEC_PER_SEC  1000000000UL
+
+static uint64_t timespec_to_ns(const struct timespec *spec)
+{
+    return NSEC_PER_SEC * spec->tv_sec + spec->tv_nsec;
+}
+
+static uint64_t time_ns(void)
+{
+    struct timespec spec;
+
+    clock_gettime(CLOCK_REALTIME, &spec);
+
+    return timespec_to_ns(&spec);
+}
+
 static int instrument(const char *how, const char *path, char **argv)
 {
     BPatch bpatch;
@@ -169,22 +185,30 @@ static int instrument(const char *how, const char *path, char **argv)
     } else if (0 == strcmp(how, "dyninst-toggle")) {
 
         auto pid = process->getPid();
-        struct timespec last;
+        uint64_t then_ns, threshold_ns;
+        char *threshold;
 
         stat = pidstat(pid);
 
         process->continueExecution();
 
-        clock_gettime(CLOCK_REALTIME, &last);
+        threshold = getenv("BENCHMARK_SPAM_DELAY");
+
+        assert(threshold);
+
+        threshold_ns = atoll(threshold);
+
+        then_ns = time_ns();
 
         spammer = std::thread([&] {
             while (not process->isTerminated()) {
 
                 struct timespec now;
+                uint64_t now_ns;
 
-                clock_gettime(CLOCK_REALTIME, &now);
+                now_ns = time_ns();
 
-                if (now.tv_sec - last.tv_sec > 5) {
+                if (now_ns - then_ns >= threshold_ns) {
 
                     auto points = get_spam_points(process->getImage());
                     auto snippet = make_snippet(process, "empty_probe");
@@ -203,7 +227,7 @@ static int instrument(const char *how, const char *path, char **argv)
                     }
                     process->finalizeInsertionSet(true);
 
-                    last = now;
+                    then_ns = now_ns;
                 }
 
                 bpatch.pollForStatusChange();

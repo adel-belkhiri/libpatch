@@ -124,7 +124,7 @@ tools/benchmark-nopatch: tools/benchmark.c tools/dummy.h
 
 # Dyninst has no pkg-config file ...
 tools/dyninst: tools/dyninst.cpp
-	$(QUIET_LINK) $(CXX) -02 -I include -I $(GUIX_ENVIRONMENT)/include -L $(GUIX_ENVIRONMENT)/lib -o $@ $^ -pthread -ldyninstAPI
+	$(QUIET_LINK) $(CXX) -O2 -I include -I $(GUIX_ENVIRONMENT)/include -L $(GUIX_ENVIRONMENT)/lib -o $@ $^ -pthread -ldyninstAPI
 
 tools/dyninst-memory-usage: tools/dyninst-memory-usage.cpp
 	$(QUIET_LINK) $(CXX) -O2 -I include -I $(GUIX_ENVIRONMENT)/include -L $(GUIX_ENVIRONMENT)/lib -o $@ $^ -ldyninstAPI

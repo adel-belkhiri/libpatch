@@ -6,31 +6,69 @@ environment:
 tasks:
     - pull: |
         guix pull --channels=libpatch/.channels.scm
-    - libpatch-asan: |
-        guix build --with-source=libpatch-asan=libpatch libpatch-asan
-    - libpatch-gcc-12: |
-        guix build --with-source=libpatch-latest --with-c-toolchain=libpatch-latest=gcc-toolchain@12 libpatch
-    - libpatch-gcc-11: |
-        guix build --with-source=libpatch-latest --with-c-toolchain=libpatch-latest=gcc-toolchain@11 libpatch
-    - libpatch-gcc-10: |
-        guix build --with-source=libpatch-latest --with-c-toolchain=libpatch-latest=gcc-toolchain@10 libpatch
-    - libpatch-gcc-9: |
-        guix build --with-source=libpatch-latest --with-c-toolchain=libpatch-latest=gcc-toolchain@9 libpatch
-    - libpatch-gcc-8: |
-        guix build --with-source=libpatch-latest --with-c-toolchain=libpatch-latest=gcc-toolchain@8 libpatch
-    - libpatch-clang-14: |
-       guix build --with-source=libpatch-latest --with-c-toolchain=libpatch-latest=clang-toolchain@14 libpatch
-    - libpatch-clang-13: |
-        guix build --with-source=libpatch-latest --with-c-toolchain=libpatch-latest=clang-toolchain@13 libpatch
-    - libpatch-clang-12: |
-        guix build --with-source=libpatch-latest --with-c-toolchain=libpatch-latest=clang-toolchain@12 libpatch
-    - libpatch-clang-11: |
-        guix build --with-source=libpatch-latest --with-c-toolchain=libpatch-latest=clang-toolchain@11 libpatch
-    - libpatch-clang-10: |
-        guix build --with-source=libpatch-latest --with-c-toolchain=libpatch-latest=clang-toolchain@10 libpatch
-    - libpatch-clang-9: |
-        guix build --with-source=libpatch-latest --with-c-toolchain=libpatch-latest=clang-toolchain@9 libpatch
-    - libpatch-clang-8: |
-        guix build --with-source=libpatch-latest --with-c-toolchain=libpatch-latest=clang-toolchain@8 libpatch
+    - libpatch-asan: >
+        guix build
+        --with-source=libpatch-asan=libpatch
+        libpatch-asan
+    - libpatch-gcc-12: >
+        guix build
+        --with-source=libpatch-latest=libpatch
+        --with-c-toolchain=libpatch-latest=gcc-toolchain@12
+        libpatch-latest
+    - libpatch-gcc-11: >
+        guix build
+        --with-source=libpatch-latest=libpatch
+        --with-c-toolchain=libpatch-latest=gcc-toolchain@11
+        libpatch-latest
+    - libpatch-gcc-10: >
+        guix build 
+        --with-source=libpatch-latest=libpatch 
+        --with-c-toolchain=libpatch-latest=gcc-toolchain@10
+        libpatch-latest
+    - libpatch-gcc-9: >
+        guix build 
+        --with-source=libpatch-latest=libpatch 
+        --with-c-toolchain=libpatch-latest=gcc-toolchain@9
+        libpatch-latest
+    - libpatch-gcc-8: >
+        guix build 
+        --with-source=libpatch-latest=libpatch 
+        --with-c-toolchain=libpatch-latest=gcc-toolchain@8
+        libpatch-latest
+    - libpatch-clang-14: >
+       guix build 
+       --with-source=libpatch-latest=libpatch 
+       --with-c-toolchain=libpatch-latest=clang-toolchain@14
+       libpatch-latest
+    - libpatch-clang-13: >
+        guix build 
+        --with-source=libpatch-latest=libpatch 
+        --with-c-toolchain=libpatch-latest=clang-toolchain@13
+        libpatch-latest
+    - libpatch-clang-12: >
+        guix build 
+        --with-source=libpatch-latest=libpatch 
+        --with-c-toolchain=libpatch-latest=clang-toolchain@12
+        libpatch-latest
+    - libpatch-clang-11: >
+        guix build 
+        --with-source=libpatch-latest=libpatch 
+        --with-c-toolchain=libpatch-latest=clang-toolchain@11
+        libpatch-latest
+    - libpatch-clang-10: >
+        guix build 
+        --with-source=libpatch-latest=libpatch 
+        --with-c-toolchain=libpatch-latest=clang-toolchain@10
+        libpatch-latest
+    - libpatch-clang-9: >
+        guix build 
+        --with-source=libpatch-latest=libpatch 
+        --with-c-toolchain=libpatch-latest=clang-toolchain@9
+        libpatch-latest
+    - libpatch-clang-8: >
+        guix build 
+        --with-source=libpatch-latest=libpatch 
+        --with-c-toolchain=libpatch-latest=clang-toolchain@8
+        libpatch-latest
 
 

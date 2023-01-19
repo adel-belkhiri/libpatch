@@ -15,6 +15,11 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 
 (include-from-path "tools/benchmark-utils.scm")
 
+(define (delay->frequency delay)
+  (let ((d (string->number delay)))
+    (if (zero? d) (inf)
+        (/ 1E9 d))))
+
 (define (run-benchmark patches loops threads delay)
 
   (define base-usage (make-tmpfile))
@@ -26,7 +31,10 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
     ("BENCHMARK_SPAM_DELAY" delay)
     ("CPU_USAGE_OUTPUT" (port-filename dyninst-usage)))
 
-   (printf "Running benchmark ~a ..\n" patches)
+   (printf "Running cpu-usage-benchmark T=~a/~a;P=~a;F=~,2f ..\n"
+           threads (current-processor-count)
+           patches
+           (delay->frequency delay))
 
    (printf "Base ..\n")
    (system*
@@ -118,12 +126,12 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 (define (main args)
 
   (define option-spec
-  '((delay (single-char #\d) (value #t))
-    (help (single-char #\h) (value #f))
-    (loops (single-char #\l) (value #t))
-    (output-directory (value #t))
-    (patches (single-char #\p) (value #t))
-    (threads (single-char #\t) (value #t))))
+    '((delay (single-char #\d) (value #t))
+      (help (single-char #\h) (value #f))
+      (loops (single-char #\l) (value #t))
+      (output-directory (value #t))
+      (patches (single-char #\p) (value #t))
+      (threads (single-char #\t) (value #t))))
 
   (define (usage)
     (printf "\
@@ -185,10 +193,9 @@ OPTIONS
       (printf "Plotting benchmark ..\n")
       (plot-benchmark
        (format #f "CPU usage - T=~a/~a;P=~a;F=~,2f Hz"
-               threads (current-processor-count) patches
-               (let ((d (string->number delay)))
-                 (if (zero? d) (inf)
-                     (/ 1E9 d))))
+               threads (current-processor-count)
+               patches
+               (delay->frequency delay))
        (format #f "cpu-usage-benchmark.png" patches)
        `(("base" ,@base-results)
          ("dyninst" ,@dyninst-results)

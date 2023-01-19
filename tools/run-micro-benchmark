@@ -150,12 +150,11 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
    benchmarks))
 
 (define (plot-benchmark data)
-  (pk data)
   (my/make-scatter-plot/line
    ""
    data
    #:min-x 1
-   #:x-ticks (iota (current-processor-count))
+   #:x-ticks (iota (current-processor-count) 1)
    #:y-axis-label "Time [ns]"
    #:x-axis-label "Number of threads"
    #:chart-params '(#:axis-text-height 10
@@ -267,6 +266,6 @@ OPTIONS:
            (values options (cons operand args)))
          `((format . png)
            (loops . 100000000)
-           (threads . ,(iota (current-processor-count))))
+           (threads . ,(iota (current-processor-count) 1)))
          '()))
     main%))

@@ -4,6 +4,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
+ (ice-9 exceptions)
  (ice-9 format)
  (ice-9 match)
  (ice-9 popen)
@@ -12,38 +13,12 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (ice-9 textual-ports)
  (ice-9 threads)
  (srfi srfi-1)
- (srfi srfi-9)
  (srfi srfi-26)
  (srfi srfi-37))
 
-(define-syntax printf
-  (syntax-rules ()
-    ((_ msg)
-     (display msg))
-    ((_ fmt args ...)
-     (format (current-output-port) fmt args ...))))
+(include-from-path "tools/benchmark-utils.scm")
 
-(define-syntax eprintf
-  (syntax-rules ()
-    ((_ msg)
-     (display msg (current-error-port)))
-    ((_ fmt args ...)
-     (format (current-error-port) fmt args ...))))
-
-(define-record-type <benchmark>
-  (make-benchmark name thread time)
-  benchmark?
-  (name benchmark-name)
-  (thread benchmark-thread)
-  (time benchmark-time))
-
-(define-record-type <benchmark-suite>
-  (make-benchmark-suite loop results)
-  benchmark-suite?
-  (loop benchmark-suite-loop)
-  (results benchmark-suite-results))
-
-(define benchmark-list
+(define *benchmarks*
   '("base"
     "patch"
     "patch-ret"
@@ -60,8 +35,6 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 
 (define dyninst-program
   (canonicalize-path "./tools/dyninst"))
-
-(define current-uprobe (make-parameter #f))
 
 (define (reset-tracing)
   (false-if-exception
@@ -95,155 +68,205 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
    (call-with-output-file "/sys/kernel/debug/tracing/uprobe_events"
      (cut display "\n" <>))))
 
-(define (invoke . args)
-  (match (pipe)
-    ((input . output)
-     (let* ((pipe (with-error-to-port output
-                    (lambda () (apply open-pipe* OPEN_READ args))))
-            (result (get-line pipe)))
-       (close output)
-       (let ((status (close-pipe pipe)))
-         (unless (and=> (status:exit-val status) (cut = <> EXIT_SUCCESS))
-           (display (get-string-all input) (current-error-port))
-           (throw 'invoke-failure args))
-         (close input))
-       result))))
+(define (run-benchmark% . args)
+  (let ((output (make-tmpfile)))
+    (dynamic-wind
+      (const #t)
+      (lambda ()
+        (match (pipe)
+          ((input . error)
+           (let ((cpid (primitive-fork)))
+             (if (zero? cpid)
+                 (begin
+                   (close-port input)
+                   (close-fdes 0)
+                   (dup2 (fileno output) 1)
+                   (dup2 (fileno error) 2)
+                   (catch #t
+                     (lambda () (apply execlp (car args) args))
+                     (lambda args
+                       (display args (current-error-port))
+                       (exit EXIT_FAILURE))))
+                 (begin
+                   (close-port error)
+                   (let ((status (cdr (waitpid cpid))))
+                     (unless (and=> (status:exit-val status) (cut = <> EXIT_SUCCESS))
+                       (eprintf "Invoked benchmark failed:\n")
+                       (let loop ()
+                         (let ((line (get-line input)))
+                           (unless (eof-object? line)
+                             (eprintf "| ~a\n" line)
+                             (loop))))
+                       (raise-exception
+                        (make-exception
+                         (make-programming-error)
+                         (make-exception-with-irritants
+                          (list args
+                                (or
+                                 (and=> (status:exit-val status)
+                                        (cut format #f "exit: ~a" <>))
+                                 (and=> (status:term-sig status)
+                                        (cut format #f "signal: ~a" <>)))))
+                         (make-exception-with-message
+                          "Invocation failed.")))))
+                   (seek output SEEK_SET 0)
+                   (get-line output)))))))
+      (lambda ()
+        (false-if-exception (delete-file (port-filename output)))
+        (close-port output)))))
 
-(define (run-benchmark% name loop thread)
+(define (run-benchmark name loop thread)
   (reset-tracing)
   (match name
     ((or "base" "patch" "patch-ret")
-     (invoke benchmark-program name loop thread))
+     (run-benchmark% benchmark-program name loop thread))
     ("uprobe"
      (dynamic-wind
        (lambda () (init-uprobe benchmark-program "powmod"))
-       (lambda () (invoke benchmark-program "base" loop thread))
+       (lambda () (run-benchmark% benchmark-program "base" loop thread))
        fini-uprobe))
     ("uprobe-ret"
      (dynamic-wind
        (lambda () (init-uprobe benchmark-program "powmod" #:ret? #t))
-       (lambda () (invoke benchmark-program "base" loop thread))
+       (lambda () (run-benchmark% benchmark-program "base" loop thread))
        fini-uprobe))
     ((or "dyninst" "dyninst-ret")
-     (invoke dyninst-program name benchmark-nopatch-program "base" loop thread))))
+     (run-benchmark% dyninst-program name benchmark-nopatch-program "base" loop thread))))
 
-(define recutils->keywords
-  (let ((recutils-field-regex (make-regexp "^([a-zA-Z-]+): (.+)$" regexp/newline)))
-    (lambda (record)
-      (append-map (lambda (m)
-                    (list
-                     (symbol->keyword (string->symbol (match:substring m 1)))
-                     (match:substring m 2)))
-                  (list-matches recutils-field-regex record)))))
-
-(define-syntax-rule (with-environment name value body body* ...)
-  (dynamic-wind
-    (lambda () (setenv name value))
-    (lambda () body body* ...)
-    (lambda () (unsetenv name))))
-
-(define (run-benchmark name loop thread)
-  (list
-   (make-benchmark name thread
-                   (run-benchmark% name loop thread))))
-
-(define (format-benchmark benchmark)
-  (format #f "(make-benchmark ~s ~a ~a)"
-          (benchmark-name benchmark)
-          (benchmark-thread benchmark)
-          (benchmark-time benchmark)))
-
-(define (run-benchmarks loop thread benchmarks)
-  (append-map
-   (cut run-benchmark <> loop thread)
+(define* (run-benchmarks benchmarks #:key loops threads)
+  (map
+   (lambda (benchmark)
+     (cons
+      benchmark
+      (map
+       (lambda (thread)
+         (cons thread
+               (string->number
+                (run-benchmark
+                 benchmark
+                 (number->string loops)
+                 (number->string thread)))))
+       threads)))
    benchmarks))
 
-(define* (usage #:optional (error-code EXIT_SUCCESS))
-  (printf "\
-Usage: ~a [OPTIONS] BENCHMARKS ...
+(define (plot-benchmark data)
+  (pk data)
+  (my/make-scatter-plot/line
+   ""
+   data
+   #:min-x 1
+   #:x-ticks (iota (current-processor-count))
+   #:y-axis-label "Time [ns]"
+   #:x-axis-label "Number of threads"
+   #:chart-params '(#:axis-text-height 10
+                    #:margin 10)
+   #:legend-params '(#:draw-outlines? #t
+                     #:draw-background? #t
+                     #:text-height 16)
+   #:write-to-png "micro-benchmark.png"))
 
-OPTIONS:
-  -h, --help                      display this message
-      --list                      list possible benchmark
-  -l, --loops=N                   run benchmark with N loops
-      --output-directory=PATH     write results into directory PATH
-  -t, --threads=N                 run benchmark with N threads
-" (car (program-arguments)))
-  (exit error-code))
+(define *supported-formats*
+  `((json . ,(cut print-benchmark/json "micro-benchmark.json" <>))
+    (png . ,plot-benchmark)))
 
-(define (abort?)
-  (printf "Ctrl-C pressed.  Abort benchmark? [y/N] ")
-  (match (string-downcase (read-line))
-    ((or "y" "yes")
-     #t)
-    ((or "n" "no")
-     #f)
-    (something
-     (printf "Invalid answers.\n")
-     (abort?))))
+(define (main% options args)
 
-(define (main% args)
-  (pk args))
+  (let* ((fmt (assq-ref options 'format))
+         (formatter (assq-ref *supported-formats* fmt))
+         (invalid-benchmarks
+          (lset-difference string=? args *benchmarks*)))
+    (cond
+     ((not (null? invalid-benchmarks))
+      (raise-exception
+       (make-external-error)
+       (make-exception-with-irritants invalid-benchmarks)
+       (make-exception-with-message
+        "Invalid benchmarks.")))
+     ((not formatter)
+      (raise-exception
+       (make-exception
+        (make-external-error)
+        (make-exception-with-irritants fmt)
+        (make-exception-with-message
+         "Unsupported format."))))
+     (else
+      (formatter
+       (dynamic-wind
+         (const #f)
+         (lambda ()
+           (run-benchmarks args
+                           #:loops (assq-ref options 'loops)
+                           #:threads (assq-ref options 'threads)))
+         reset-tracing))))))
 
 (define (main args)
 
+  (define* (usage #:optional (error-code EXIT_SUCCESS))
+    (printf "\
+Usage: ~a [OPTIONS] BENCHMARKS ...
+
+OPTIONS:
+  -f, --format=FORMAT             generate output in FORMAT instead of png
+  -h, --help                      display this message
+      --list-benchmarks           list possible benchmarks
+      --list-formats              list available output formats
+  -l, --loops=N                   run benchmarks with N loops
+      --output-directory=PATH     write results into directory PATH
+  -t, --threads=<list>            comma-seperated list of number of threads
+" (car (program-arguments)))
+    (exit error-code))
+
   (define options
     (list
+     (make-simple-option "format"
+                         #:short-name #\f
+                         #:require-arg? #t
+                         #:transform string->symbol)
      (option '(#\h "help") #f #f
              (lambda _ (usage)))
-     (option '("list") #f #f
-             (lambda _ (display-benchmarks)))
+     (option '("list-benchmarks") #f #f
+             (lambda _
+               (printf "Available benchmarks are:\n\n~{  - ~a\n~}\n"
+                       *benchmarks*)
+               (exit EXIT_SUCCESS)))
+     (option '("list-formats") #f #f
+             (lambda _
+               (printf "Available formats are:\n\n~{  - ~a\n~}\n"
+                       (map car *supported-formats*))
+               (exit EXIT_SUCCESS)))
+     (make-simple-option "loops"
+                         #:short-name #\l
+                         #:require-arg? #t
+                         #:transform string->number)
      (option '("output-directory") #t #f
-             (lambda (option name arg)
-               ()))))
+             (lambda (option name dir options args)
+               (false-if-exception (mkdir dir))
+               (chdir dir)
+               (values options args)))
+     (make-simple-option "threads"
+                         #:short-name #\t
+                         #:require-arg? #t
+                         #:transform
+                         (lambda (value)
+                           (map string->number
+                                (string-split value #\,))))))
+  (sigaction SIGINT
+    (lambda _
+      (when (abort?)
+        (exit EXIT_SUCCESS))))
 
-  (sigaction SIGINT (lambda _ (when (abort?) (exit EXIT_SUCCESS))))
-
-  (main%
-   (reverse
-    (args-fold (cdr args)
-               options
-               (lambda (_ name . rest)
-                 (eprintf "Unknown optoion `~a'.\n" name)
-                 (usage EXIT_FAILURE))
-               (lambda (operand seed)
-                 (cons operand seed))
-               '())))
-
-  ;; (dynamic-wind
-  ;;   (const #f)
-  ;;   (lambda ()
-
-  ;;     (define suite
-  ;;       (match (cdr args)
-  ;;         (("help") (cry-for-help))
-  ;;         ((loop)
-  ;;          (make-benchmark-suite
-  ;;           loop
-  ;;           (let lp ((thread 1)
-  ;;                    (n (current-processor-count))
-  ;;                    (results '()))
-  ;;             (if (> thread n)
-  ;;                 results
-  ;;                 (lp (* 2 thread) n
-  ;;                     (append
-  ;;                      (run-benchmarks loop (number->string thread) benchmark-list)
-  ;;                      results))))))
-  ;;         ((loop thread)
-  ;;          (make-benchmark-suite
-  ;;           loop
-  ;;           (run-benchmarks loop thread benchmark-list)))
-  ;;         ((loop thread . benchmarks)
-  ;;          (make-benchmark-suite
-  ;;           loop
-  ;;           (run-benchmarks
-  ;;            loop thread
-  ;;            (lset-intersection string=? benchmark-list (cons "base" benchmarks)))))
-  ;;         (_ (cry-for-help))))
-
-  ;;     (format (current-output-port)
-  ;;             "(make-benchmark-suite ~a (list~{\n  ~a~}))\n"
-  ;;             (benchmark-suite-loop suite)
-  ;;             (map format-benchmark (benchmark-suite-results suite))))
-  ;;   reset-tracing)
-  )
+  (call-with-values
+      (lambda ()
+        (args-fold
+         (cdr args)
+         options
+         (lambda (_ name . rest)
+           (eprintf "Unknown option `~a'.\n" name)
+           (usage EXIT_FAILURE))
+         (lambda (operand options args)
+           (values options (cons operand args)))
+         `((format . png)
+           (loops . 100000000)
+           (threads . ,(iota (current-processor-count))))
+         '()))
+    main%))

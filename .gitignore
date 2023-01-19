@@ -16,6 +16,7 @@ coverage-*
 *.tgz
 *.png
 *.svg
+*.json
 perf.data*
 config.status
 .config.mk

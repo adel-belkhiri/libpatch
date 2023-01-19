@@ -4,10 +4,6 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
- (cairo)
- (charting)
- (charting draw)
- (charting util)
  (ice-9 control)
  (ice-9 exceptions)
  (ice-9 format)
@@ -19,252 +15,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (srfi srfi-26)
  (srfi srfi-37))
 
-;;; Because guile-charting has some bug in it.
-(define-with-kwargs (fill-point cr x y label)
-  "Draw a point at the current position."
-                                        ; (cairo-rel-move-to cr 2 0)
-  ((@@ (charting draw) with-color-for-series)
-   cr label
-   (cairo-new-path cr)
-   (cairo-arc cr x y 2 0 (* 2 (@@ (charting draw) *pi*)))
-   (cairo-close-path cr)
-   (cairo-fill cr)))
-
-(define* (make-sensible-ticks min max #:optional log-base (max-count 20))
-  (cond
-   (log-base
-    (let ((logn (lambda (n) (/ (log n) (log log-base))))
-          (exptn (lambda (n) (expt log-base n))))
-      (let lp ((x (ceiling (logn min))))
-        (if (< x (logn max))
-            (cons (exptn x) (lp (1+ x)))
-            '()))))
-   (else
-    (let ((range (- max min)))
-      (let lp ((step (/ (expt 10 (ceiling (log10 range))) 100)))
-        (if (> (/ range step) max-count)
-            (lp (* step 2))
-            (make-uniform-ticks (* step (ceiling/ min step)) max step)))))))
-
-(define (make-uniform-ticks min max step)
-  (let lp ((pos min) (out '()))
-    (if (> pos max)
-        (reverse! out)
-        (lp (+ pos step)
-            (cons pos out)))))
-
-(define-with-kwargs (text-measurer (family "Bitstream Vera Sans")
-                                   (size 10))
-  (lambda (text)
-    (if text
-        (let ((cr (cairo-create (cairo-image-surface-create 'argb32 100 100))))
-          (cairo-select-font-face cr family 'normal 'normal)
-          (cairo-set-font-size cr size)
-          (inexact->exact
-           (round (cairo-text-extents:width (cairo-text-extents cr text)))))
-        0)))
-
-
-(define-syntax-rule (with-move-to cr x y body ...)
-  (begin
-    (cairo-move-to cr x y)
-    body ...))
-
-(define* (default-formatter value #:optional (precision 0))
-  (cond
-   ((and (exact? value) (integer? value))
-    (number->string value))
-   ((zero? value)
-    "0")
-   (else
-    (let ((order (inexact->exact (floor (log10 (abs value))))))
-      (cond
-       ((>= order precision)
-        ;; integer
-        (number->string (inexact->exact (round value))))
-       ((>= order -1)
-        ;; decimal
-        (format #f "~,vf" (- precision order) value))
-       (else
-        ;; scientific
-        (format #f "~,v,,,,,'ee" (1- precision) value)))))))
-
-
-(define-with-kwargs (my/make-scatter-plot title
-                                          data
-                                          write-to-png
-                                          (test-spacing 24)
-                                          (chart-height 300)
-                                          (chart-width 400)
-                                          (min-x 0)
-                                          (max-x #f)
-                                          (min-y 0)
-                                          (max-y #f)
-                                          (log-x-base #f)
-                                          (log-y-base #f)
-                                          (chart-params '())
-                                          (legend-params '())
-                                          (x-axis-label "")
-                                          (y-axis-label "")
-                                          (x-ticks #f)
-                                          (y-ticks #f)
-                                          (tick-label-formatter default-formatter))
-  "Make a scatter plot.
-
-A scatter plot shows a number of series as individual points.
-
-The format of @var{data} is defined as follows:
-
-@example
- ((@var{series} (@var{x} . @var{y}) ...) ...)
-@end example
-
-@var{series} should be a string.  @var{x} and @var{y} should be numbers.
-
-This function returns the cairo surface. By default, make-chart
-will create an image surface, but you may override this by
-passing a @code{#:make-surface} function in the
-@var{chart-params}. In this way you can render charts to any
-surface supported by Cairo, e.g. PS, PDF, SVG, GDK, etc.
-
-The #:write-to-png option will write the chart out to the PNG file
-that you name.
-
-An example invocation might look like:
-
-@example
- (make-scatter-plot
-  \"MPG for cars\"
-  '((\"ford\" (1 . 2) (2 . 3))
-    (\"opel\" (1.2 . 3.5) (4.5 . 1)))
-  #:write-to-png \"/tmp/graph.png\")
-@end example"
-  (let* ((datum-folder (lambda (f cxr)
-                         (lambda (series seed)
-                           (fold (lambda (pair seed)
-                                   (f (cxr pair) seed))
-                                 seed (cdr series)))))
-         (num-series (length data))
-         (series-names (map car data))
-         (max-x* (fold (datum-folder max car) 0 data))
-         (min-x* (fold (datum-folder min car) max-x* data))
-         (max-y* (fold (datum-folder max cdr) 0 data))
-         (min-y* (fold (datum-folder min cdr) max-y* data))
-         (min-y (or min-y (max (- min-y* (* 1/6 (- max-y* min-y*))) 0)))
-         (max-y (or max-y (+ max-y* (* 1/6 (- max-y* min-y*)))))
-         (min-x (or min-x (max (- min-x* (* 1/6 (- max-x* min-x*))) 0)))
-         (max-x (or max-x (+ max-x* (* 1/6 (- max-x* min-x*)))))
-         (width (- max-x min-x))
-         (height (- max-y min-y))
-         (translate-x (if log-x-base
-                          (lambda (x)
-                            (* (/ (log (- x min-x)) (log width)) chart-width))
-                          (lambda (x)
-                            (* (/ (- x min-x) width) chart-width))))
-         (translate-y (if log-y-base
-                          (lambda (y)
-                            (* (/ (log (- y min-y)) (log height)) chart-height))
-                          (lambda (y)
-                            (* (/ (- y min-y) height) chart-height))))
-         (width-scale (/ chart-width width))
-         (height-scale (/ chart-height height))
-         (xticks-unscaled (or x-ticks
-                              (make-sensible-ticks min-x max-x log-x-base)))
-         (xticks (map translate-x xticks-unscaled))
-         (xtick-labels (map (lambda (x pos) (cons (tick-label-formatter x) pos))
-                            xticks-unscaled xticks))
-         (yticks-unscaled (or y-ticks
-                              (make-sensible-ticks min-y max-y log-y-base)))
-         (yticks (map translate-y yticks-unscaled))
-         (ytick-labels (map (lambda (y pos) (cons (tick-label-formatter y) pos))
-                            yticks-unscaled yticks))
-         (legend-dimensions
-          (call-with-values (lambda ()
-                              (apply draw-legend #f #:measure-only? #t
-                                     #:series-list (map car data)
-                                     #:text-measurer
-                                     (lambda (size)
-                                       (text-measurer #:size size))
-                                     legend-params))
-            cons))
-         (cr (apply make-chart title chart-height chart-width
-                    #:y-axis-ticks yticks #:y-axis-tick-labels ytick-labels
-                    #:x-axis-ticks xticks #:x-axis-tick-labels xtick-labels
-                    #:x-axis-label x-axis-label
-                    #:y-axis-label y-axis-label
-                    #:padding-right (car legend-dimensions)
-                    #:x-axis-tick-mode 'grid
-                    chart-params)))
-
-    (for-each
-     (match-lambda
-       ((series (x . y) ...)
-        (for-each (lambda (x y)
-                    (fill-point cr (translate-x x) (translate-y y) series))
-                  x y)))
-     data)
-
-    (with-move-to
-     cr (+ chart-width 5) (- chart-height 5)
-     (apply draw-legend cr #t #t #:series-list (map car data)
-            #:draw-outlines? #f #:draw-background? #f
-            legend-params))
-
-    (if write-to-png
-        (cairo-surface-write-to-png (cairo-get-target cr) write-to-png))
-    (cairo-get-target cr)))
-
-;;; Helpers.
-(define find-binary
-  (let ((paths (string-split (getenv "PATH") #\:)))
-    (lambda (name)
-      (let/ec return
-        (for-each (lambda (path)
-                    (let ((try (string-append path "/" name)))
-                      (when (file-exists? try)
-                        (return try))))
-                  paths)
-        (raise-exception
-         (make-exception
-          (make-external-error)
-          (make-exception-with-irritants name)
-          (make-exception-with-message "Could not find binary in PATH")))))))
-
-(define-syntax printf
-  (syntax-rules ()
-    ((_ msg)
-     (display msg))
-    ((_ fmt args ...)
-     (format (current-output-port) fmt args ...))))
-
-(define-syntax eprintf
-  (syntax-rules ()
-    ((_ msg)
-     (display msg (current-error-port)))
-    ((_ fmt args ...)
-     (format (current-error-port) fmt args ...))))
-
-(define (bytes->mega-bytes bytes)
-  (/ bytes 1024 1024))
-
-;;; Formatters.
-(define (plot-benchmark data)
-  (my/make-scatter-plot
-   ""
-   data
-   #:y-axis-label "RSS usage [MB]"
-   #:x-axis-label "Patches (log2 scale)"
-   #:write-to-png "memory-usage.png"
-   #:chart-params '(#:axis-text-height 10
-                    #:margin 10)
-   #:legend-params '(#:draw-outlines? #t
-                     #:draw-background? #t
-                     #:text-height 16)))
-
-(define (print-benchmark/json data)
-  (use-modules (json))
-  (call-with-output-file "memory-usage.json"
-    (cut scm->json data <> #:pretty #t)))
+(include-from-path "tools/benchmark-utils.scm")
 
 ;;; cgroup utilities.
 (define cgroup-prefix
@@ -320,8 +71,8 @@ An example invocation might look like:
                   (make-exception-with-irritants (current-cgroup))
                   (make-exception-with-message
                    "Could not create cgroup. Permission denied.")))))))))
-          thunk
-          teardown-cgroup)))
+      thunk
+      teardown-cgroup)))
 
 (define (get-cgroup-total-rss)
   (call-with-input-file (cgroup-file "memory.stat")
@@ -413,14 +164,34 @@ An example invocation might look like:
       ("dyninst" . ,dyninst)
       ("difference" . ,diff))))
 
-(define option-spec
-  '((format (single-char #\f) (value #t))
-    (help (single-char #\h) (value #f))
-    (list-formats (value #f))
-    (output-directory (value #t))))
+(define (plot-benchmark data)
+  (my/make-scatter-plot
+   ""
+   data
+   #:fill-points? #t
+   #:y-axis-label "RSS usage [MB]"
+   #:x-axis-label "Patches (log2 scale)"
+   #:write-to-png "memory-usage-benchmark.png"
+   #:chart-params '(#:axis-text-height 10
+                    #:margin 10)
+   #:legend-params '(#:draw-outlines? #t
+                     #:draw-background? #t
+                     #:text-height 16)))
 
-(define (usage)
-  (printf "\
+(define (main args)
+
+  (define *supported-formats*
+    `((json . ,(cut print-benchmark/json "memory-usage-benchmark.json" <>))
+      (png . ,plot-benchmark)))
+
+  (define option-spec
+    '((format (single-char #\f) (value #t))
+      (help (single-char #\h) (value #f))
+      (list-formats (value #f))
+      (output-directory (value #t))))
+
+  (define (usage)
+    (printf "\
 Usage: ~a [OPTIONS]
 Generate results for memory usage of Libpatch and Dyninst.
 
@@ -431,50 +202,55 @@ OPTIONS:
       --output-directory=PATH     write results into directory PATH
 " (car (program-arguments))))
 
-(define *supported-formats*
-  `((png . ,plot-benchmark)
-    (json . ,print-benchmark/json)))
-
-(define (main args)
   (define options-desc
     (list
+     (make-simple-option "format"
+                         #:short-name #\f
+                         #:require-arg? #t
+                         #:transform string->symbol)
      (option '(#\h "help") #f #f
-             (lambda _ (usage)))
+             (lambda _
+               (usage)
+               (exit EXIT_SUCCESS)))
      (option '("list-formats") #f #f
              (lambda _
                (printf "Available formats are:\n\n~{  - ~a\n~}\n"
                        (map car *supported-formats*))
                (exit EXIT_SUCCESS)))
      (option '("output-directory") #t #f
-             (lambda (option name arg seed)
-               (false-if-exception (mkdir arg))
-               (chdir arg)
-               seed))
-     (option '(#\f "format") #f #t
-             (lambda (option name arg seed)
-               (acons 'format (string->symbol arg) seed)))))
-  (sigaction SIGINT (lambda _ (exit 0)))
+             (lambda (option name dir options args)
+               (false-if-exception (mkdir dir))
+               (chdir dir)
+               (values options args)))))
 
-  (let ((options
-         (args-fold (cdr args)
-                    options-desc
-                    (lambda (_ name . rest)
-                      (eprintf "Unknown option `~a'.\n" name)
-                      (usage EXIT_FAILURE))
-                    (lambda (operand seed)
-                      (cons operand seed))
-                    '((format . png)))))
-    (let* ((fmt (assq-ref options 'format))
-           (format-procedure
-            (assq-ref *supported-formats* fmt)))
-      (if format-procedure
-          (format-procedure
-           (run-benchmark))
-          (raise-exception
-           (make-exception
-            (make-external-error)
-            (make-exception-with-origin
-             (list "Program arguments." (program-arguments)))
-            (make-exception-with-irritants fmt)
-            (make-exception-with-message
-             "Unsupported formats.")))))))
+  (sigaction SIGINT
+    (lambda _
+      (when (abort?)
+        (exit EXIT_SUCCESS))))
+
+  (call-with-values
+      (lambda ()
+        (args-fold (cdr args)
+                   options-desc
+                   (lambda (_ name . rest)
+                     (eprintf "Unknown option `~a'.\n" name)
+                     (usage EXIT_FAILURE))
+                   (lambda (operand options args)
+                     (values options (cons operand args)))
+                   '((format . png))
+                   '()))
+    (lambda (options args)
+      (let* ((fmt (assq-ref options 'format))
+             (format-procedure
+              (assq-ref *supported-formats* fmt)))
+        (if format-procedure
+            (format-procedure
+             (run-benchmark))
+            (raise-exception
+             (make-exception
+              (make-external-error)
+              (make-exception-with-origin
+               (list "Program arguments." (program-arguments)))
+              (make-exception-with-irritants fmt)
+              (make-exception-with-message
+               "Unsupported formats."))))))))

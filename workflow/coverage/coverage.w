@@ -265,6 +265,7 @@ define other-packages
     use-wf-package "blender"
     use-wf-package "bpftrace"
     use-wf-package "curl"
+                   . #:debug-file "libcurl.so*.debug"
     use-wf-package "dbus"
                    . #:debug-file "libdbus*.so*.debug"
                    . #:launch-command "dbus-send"

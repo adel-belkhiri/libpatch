@@ -87,7 +87,7 @@ process instrument-package (with package
     COV_INPUT="{{inputs:symbols}}"
     COV_RESULTS="{{outputs:results}}"
     COV_ERROR="{{outputs:error}}"
-    COV_SYMBOL_OF="$(cat {{inputs:of}})$"
+    COV_SYMBOL_OF="$(cat {{inputs:of}})"
     COV_DEBUG_PATH="$_GWL_PROFILE/lib/debug"
 
     export COV_INPUT
@@ -264,7 +264,6 @@ define other-packages
   list
     use-wf-package "blender"
     use-wf-package "bpftrace"
-    ' "gcc"
     use-wf-package "curl"
     use-wf-package "dbus"
                    . #:debug-file "libdbus*.so*.debug"

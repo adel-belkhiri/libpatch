@@ -23,7 +23,6 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
    "guix"
    "workflow"
    "run"
-   "-f"
    (append args (list workflow))))
 
 (define (usage)

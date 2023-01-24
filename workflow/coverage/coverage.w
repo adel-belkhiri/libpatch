@@ -44,16 +44,64 @@ process list-symbols (with package
       sort | uniq > {{outputs:list}}
   }
 
-process start-tracing-session
+process start-tracing-session (with pkgs)
    synopsis "Prepare tracing session."
    packages "lttng-tools"
+   inputs
+     map
+      lambda (pkg)
+        file pkg / "results-fentry.txt"
+      . pkgs
    outputs : file "coverage-trace"
    # {
       rm -rf {{outputs}}
       lttng create --output={{outputs}}
-      lttng enable-event --userspace "libpatch:x86_64_patch"
+      lttng enable-channel --userspace --blocking-timeout=inf blocking-chan
+      lttng enable-event --userspace --channel=blocking-chan "libpatch:x86_64_patch"
       lttng start
    }
+
+process instrument-package-fentry (with package
+                                   #:key (launch-command package)
+                                   (work-dir (file package))
+                                   #:allow-other-keys)
+  synopsis "Instrument a package function entries."
+  description "Given a PACKAGE and a list of
+  symbols compute the coverage results by runnning LAUNCH-COMMAND."
+  packages
+    list
+       . "coreutils"
+       . "guile"
+       . "grep"
+       . "gcc-toolchain"
+       . "libpatch-workflow"
+       . package
+       string-append package ":debug"
+  inputs
+    . symbols:
+    file work-dir / "symbol-list.txt"
+    . of:
+    file work-dir / "symbol-of.txt"
+  outputs
+    . results-fentry:
+    file work-dir / "results-fentry.txt"
+    . error:
+    file work-dir / "error-fentry.txt"
+  # {
+    COV_INPUT="{{inputs:symbols}}"
+    COV_ERROR="{{outputs:error}}"
+    COV_SYMBOL_OF="$(cat {{inputs:of}})$"
+    COV_DEBUG_PATH="$_GWL_PROFILE/lib/debug"
+
+    export COV_INPUT
+    export COV_ERROR
+    export COV_SYMBOL_OF
+    export COV_DEBUG_PATH
+
+    COV_RESULTS="{{outputs:results-fentry}}"
+    export COV_RESULTS
+    patch-coverage "fentry" {{launch-command}}
+}
 
 process instrument-package (with package
                             #:key (launch-command package)
@@ -78,30 +126,40 @@ process instrument-package (with package
     file work-dir / "symbol-list.txt"
     . of:
     file work-dir / "symbol-of.txt"
+    . results-fentry:
+    file work-dir / "results-fentry.txt"
   outputs
     . results:
     file work-dir / "results.txt"
+    . results-global:
+    file work-dir / "results-global.txt"
     . error:
-    file work-dir / "error.txt"
+    file work-dir / "error-global.txt"
   # {
     COV_INPUT="{{inputs:symbols}}"
-    COV_RESULTS="{{outputs:results}}"
     COV_ERROR="{{outputs:error}}"
     COV_SYMBOL_OF="$(cat {{inputs:of}})$"
     COV_DEBUG_PATH="$_GWL_PROFILE/lib/debug"
 
     export COV_INPUT
-    export COV_RESULTS
     export COV_ERROR
     export COV_SYMBOL_OF
     export COV_DEBUG_PATH
 
+    LTTNG_UST_ALLOW_BLOCKING=1
+    export LTTNG_UST_ALLOW_BLOCKING
+
+    COV_RESULTS="{{outputs:results-global}}"
+    export COV_RESULTS
     patch-coverage {{launch-command}}
-  }
+
+    echo -en "$(cat {{inputs:of}})\t" > "{{outputs:results}}"
+    paste "{{outputs:results-global}}" "{{inputs:results-fentry}}" >> "{{outputs:results}}"
+}
 
 process unify-results (with pkgs)
   synopsis "Unify the results of all packages PKGS."
-  packages "babeltrace" "gawk" "lttng-tools" "util-linux"
+  packages "babeltrace" "gawk" "lttng-tools" "python" "util-linux"
   inputs
     . trace:
     file "coverage-trace"
@@ -123,13 +181,13 @@ process unify-results (with pkgs)
 
     lttng stop
     lttng destroy
-    babeltrace2 {{inputs:trace}} | awk -f parse-trace.awk | column --table > {{outputs:trace}}
+    python3 parse-trace.py {{inputs:trace}} > {{outputs:trace}}
   }
 
 define : make-instrument-processes . args
   map
     cut apply <> args
-    list list-symbols instrument-package
+    list list-symbols instrument-package-fentry instrument-package
 
 ;; This is a list of commands that is part of coreutils.  Some commands are
 ;; commented because they do not run correctly.  For some commands, I believe
@@ -262,7 +320,7 @@ define : use-wf-package package . args
 
 define other-packages
   list
-    use-wf-package "blender"
+;    use-wf-package "blender"
     use-wf-package "bpftrace"
     use-wf-package "curl"
                    . #:debug-file "libcurl.so*.debug"
@@ -309,13 +367,21 @@ define other-packages
     use-wf-package "wireshark"
     use-wf-package "xz"
 
-define all-packages
-    append coreutils-commands other-packages
+define all-packages other-packages
+;    append coreutils-commands other-packages
 
 define processes
   append
     list
-      . start-tracing-session
+      start-tracing-session
+        map
+          lambda* (args)
+            or
+              and=>
+                memq #:work-dir args
+                . cadr
+              car args
+          . all-packages
       unify-results
         map
           lambda* (args)

@@ -59,13 +59,16 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
         (string-append "LD_PRELOAD=" preload ":" coverage)
         (string-append "LD_PRELOAD=" coverage))))
 
-(define* (run-command cmd args #:key debug? perf?)
+(define* (run-command cmd args #:key debug? perf? fentry?)
 
   (maybe-setenv "COV_INPUT" "symbols.txt")
   (maybe-setenv "COV_DEBUG_PATH" (get-lib-debug-paths))
   (maybe-setenv "COV_SYMBOL_OF" cmd)
   (maybe-setenv "COV_RESULTS" "results.txt")
   (maybe-setenv "COV_ERROR" "error.txt")
+
+  (when fentry?
+    (setenv "COV_FENTRY" "1"))
 
   (define ldpreload (get-ldpreload))
 
@@ -100,4 +103,5 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   (match (cdr args)
     (("debug!" cmd) (run-command cmd '() #:debug? #t))
     (("perf!" cmd rest ...) (run-command cmd rest #:perf? #t))
+    (("fentry" cmd rest ...) (run-command cmd rest #:fentry? #t))
     ((cmd rest ...) (run-command cmd rest))))

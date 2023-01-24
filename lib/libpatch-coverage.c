@@ -22,10 +22,10 @@
 		exit(EXIT_FAILURE);			\
 	})
 
-#define ensure_patch(FN, ARGS...)		\
-	({					\
-		patch_err err = FN(ARGS);	\
-		if (PATCH_OK != err) {		\
+#define ensure_patch(FN, ARGS...)			\
+	({						\
+		patch_err err = FN(ARGS);		\
+		if (PATCH_OK != err) {			\
 			die("%s:%d " #FN "(): %d",	\
 			    __FILE__, __LINE__,		\
 			    err);			\
@@ -38,37 +38,31 @@ struct function {
 	size_t          insns_count;
 };
 
-static void get_functions(FILE *fsymbols, struct function *functions, size_t *pcnt, size_t max)
+static bool get_function(FILE *fsymbols, struct function *func)
 {
-	size_t cnt;
-
-	cnt = 0;
-
-	while (!feof(fsymbols) && cnt < max) {
-
-		char *line;
-		size_t n;
-		ssize_t m;
-		struct function *func;
-
-		line = NULL;
-		n    = 0;
-
-		m = getline(&line, &n, fsymbols);
-
-		if (m <= 0) {
-			break;
-		}
-
-		line[m - 1] = '\0';
-
-		func = &functions[cnt++];
-
-		func->symbol      = line;
-		func->insns_count = 0;
+	char *line;
+	size_t n;
+	ssize_t m;
+again:
+	if (feof(fsymbols)) {
+		return false;
 	}
 
-	*pcnt = cnt;
+	line = NULL;
+	n    = 0;
+
+	m = getline(&line, &n, fsymbols);
+
+	if (m <= 0) {
+		goto again;
+	}
+
+	line[m - 1] = '\0';
+
+	func->symbol      = line;
+	func->insns_count = 0;
+
+	return true;
 }
 
 static void dummy_probe(struct patch_probe_context *ctx, bool post_or_ret)
@@ -77,200 +71,75 @@ static void dummy_probe(struct patch_probe_context *ctx, bool post_or_ret)
 	(void)post_or_ret;
 }
 
-#define MAX_PENDING 50000
-
-struct delayed_function {
-	struct delayed_function *next;
-	char *func_sym;
-	size_t insn_offset;
-};
-
-struct delayed_function *delayed_functions;
-
-static void do_delayed_instrumentation(uint64_t *failure)
+static void do_instrumentation(struct function *fn,
+			       uint64_t *ptotal,
+			       uint64_t *pfailure)
 {
-	patch_result *results;
-	size_t results_cnt;
+	size_t total;
+	size_t failure;
+	patch_op op = {
+		.type             = PATCH_OP_INSTALL,
+		.addr.func_sym    = fn->symbol,
+		.addr.insn_offset = 0,
+		.probe            = dummy_probe,
+	};
 
-	for (struct delayed_function *dfunc=delayed_functions; dfunc;) {
+	total   = *ptotal;
+	failure = *pfailure;
+	while (PATCH_OK == patch_queue(0, &op)) {
 
-		patch_op op = {
-			.type             = PATCH_OP_INSTALL,
-			.addr.func_sym    = dfunc->func_sym,
-			.addr.insn_offset = dfunc->insn_offset,
-			.probe            = dummy_probe,
-		};
-		struct delayed_function *next;
-
-		ensure_patch(patch_queue, 0, &op);
+		patch_result *results;
+		size_t results_cnt;
 
 		patch_commit(&results, &results_cnt);
 
-		*failure += results_cnt;
+		failure += results_cnt;
+
+		++total;
+		++op.addr.insn_offset;
 
 		ensure_patch(patch_drop_results, results, results_cnt);
+
 		ensure_patch(patch_uninstall_all);
-
-		next = dfunc->next;
-
-		free(dfunc);
-
-		dfunc = next;
+		ensure_patch(patch_gc, PATCH_GC_PFLOW, 0);
 	}
 
-	delayed_functions = NULL;
+	*ptotal   = total;
+	*pfailure = failure;
 }
 
-static void do_instrumentation(struct function *functions, size_t *functions_cnt, uint64_t *total, uint64_t *failure)
+static int do_fentry_instrumentation(struct function *func)
 {
 	patch_result *results;
 	size_t results_cnt;
-	size_t pending;
 
-	pending = 0;
+	patch_op op = {
+		.type             = PATCH_OP_INSTALL,
+		.addr.func_sym    = func->symbol,
+		.probe            = dummy_probe,
+	};
 
-	for (size_t i=0; i<(*functions_cnt) && pending < MAX_PENDING; ++i) {
+	patch_err err;
 
-	again: { }
-		struct function *fn = &functions[i];
-		patch_op op = {
-			.type             = PATCH_OP_INSTALL,
-			.addr.func_sym    = fn->symbol,
-			.addr.insn_offset = fn->insns_count++,
-			.probe            = dummy_probe,
-			.data             = fn,
-		};
+	err = patch_queue(PATCH_FENTRY, &op);
 
-		if (PATCH_OK != patch_queue(0, &op)) {
-
-			if (*functions_cnt == 1) {
-				*functions_cnt = 0;
-				return;
-			}
-
-			if (i == *functions_cnt - 1) {
-				--(*functions_cnt);
-				break;
-			}
-
-			functions[i] = functions[*functions_cnt - 1];
-			--(*functions_cnt);
-
-			goto again;
-		}
-
-		++pending;
-	}
-
-	if (0 == pending) {
-		return;
-	}
-
-	*total += pending;
-	patch_commit(&results, &results_cnt);
-
-	for (size_t r=0; r<results_cnt; ++r) {
-		if (PATCH_ETRAMP == results[r].error) {
-
-			struct delayed_function *dfunc;
-			struct function *fn;
-
-			dfunc = malloc(sizeof(*dfunc));
-			fn    = results[r].data;
-
-			dfunc->func_sym    = fn->symbol;
-			dfunc->insn_offset = fn->insns_count - 1;
-
-			dfunc->next       = delayed_functions;
-			delayed_functions = dfunc;
-
-		} else {
-			*failure += 1;
-		}
-	}
-
-	ensure_patch(patch_drop_results, results, results_cnt);
-
-	patch_uninstall_all();
-}
-
-static uint64_t do_fentry_instrumentation(struct function *functions,
-					  size_t functions_cnt,
-					  size_t *fentry_total)
-{
-	patch_result *results;
-	size_t results_cnt;
-	size_t total;
-	size_t failure;
-
-	total = 0;
-	for (size_t i=0; i<functions_cnt; ++i) {
-
-		patch_op op = {
-			.type             = PATCH_OP_INSTALL,
-			.addr.func_sym    = functions[i].symbol,
-			.probe            = dummy_probe,
-			.data             = &functions[i]
-		};
-
-		patch_err err;
-
-		err = patch_queue(PATCH_FENTRY, &op);
-
-		switch (err) {
-		case PATCH_OK:
-			++total;
-			break;
-		case PATCH_EFAIL:
-			/*
-			 * Can't be instrumented with FENTRY.  Probably no
-			 * return in function.
-			 */
-			break;
-		case PATCH_EDWARF:
-			die("Can't resolve %s", functions[i].symbol);
-			break;
-		default:
-			die("Unknown error %d", err);
-			break;
-		}
+	switch (err) {
+	case PATCH_OK:
+		break;
+	case PATCH_EFAIL:
+		return 1;
+	case PATCH_EDWARF:
+		die("Can't resolve %s", func->symbol);
+		break;
+	default:
+		die("Unknown error %d", err);
+		break;
 	}
 
 	patch_commit(&results, &results_cnt);
-	patch_uninstall_all();
-
-	*fentry_total = total;
-
-	failure = 0;
-	for (size_t ri=0; ri<results_cnt; ++ri) {
-		if (PATCH_ETRAMP == results[ri].error) {
-
-			struct function *fn = results[ri].data;
-
-			patch_op op = {
-				.type          = PATCH_OP_INSTALL,
-				.addr.func_sym = fn->symbol,
-				.probe         = dummy_probe,
-			};
-
-			patch_result *tmp_result;
-			size_t        tmp_result_cnt;
-
-			ensure_patch(patch_queue, PATCH_FENTRY, &op);
-
-			if (PATCH_OK != patch_commit(&tmp_result, &tmp_result_cnt)) {
-				++failure;
-			} else {
-				patch_uninstall_all();
-			}
-		} else {
-			++failure;
-		}
-	}
-
 	patch_drop_results(results, results_cnt);
 
-	return failure;
+	return results_cnt;
 }
 
 __attribute__((constructor))
@@ -278,9 +147,7 @@ static void init(void)
 {
 	FILE *fresults;
 	FILE *fsymbols;
-	struct function *functions;
-	size_t max_fn;
-	size_t functions_cnt;
+	struct function func;
 	patch_opt options[] = {
 		{
 			.what = PATCH_OPT_DEBUG_PATH_STR,
@@ -291,10 +158,11 @@ static void init(void)
 			.str  = getenv("COV_SYMBOL_OF")
 		}
 	};
-	uint64_t fentry_total;
 	uint64_t fentry_failure;
 	uint64_t total;
 	uint64_t failure;
+	bool do_fentry;
+	size_t functions_cnt;
 
 	unsetenv("LD_PRELOAD");
 
@@ -302,58 +170,48 @@ static void init(void)
 	stderr    = freopen(getenv("COV_ERROR"), "w", stderr);
 	fsymbols  = fopen(getenv("COV_INPUT"), "r");
 
+	if (getenv("COV_FENTRY")) {
+		do_fentry = true;
+	} else {
+		do_fentry = false;
+	}
+
 	assert(fsymbols);
 
-	max_fn    = 1000;
-	functions = calloc(max_fn, sizeof(struct function));
-
-	failure             = 0;
-	total               = 0;
-	fentry_total        = 0;
-	fentry_failure      = 0;
-	functions_cnt       = 0;
+	failure         = 0;
+	total           = 0;
+	fentry_failure  = 0;
+	functions_cnt   = 0;
 
 	ensure_patch(patch_init, options, array_size(options));
-	while (1) {
+	while (get_function(fsymbols, &func))  {
 
-		size_t cnt;
+		functions_cnt += 1;
 
-		get_functions(fsymbols, functions, &cnt, max_fn);
-
-		if (0 == cnt) {
-			break;
+		if (do_fentry) {
+			fentry_failure += do_fentry_instrumentation(&func);
+		} else {
+			do_instrumentation(&func, &total, &failure);
 		}
 
-		fprintf(stderr, "instrumenting %zu functions ..\n", cnt);
-
-		functions_cnt += cnt;
-
-		fentry_failure = do_fentry_instrumentation(functions, cnt,
-							   &fentry_total);
-
-		patch_gc(PATCH_GC_PFLOW, 0);
-
-		do {
-			do_instrumentation(functions, &cnt, &total, &failure);
-			patch_gc(PATCH_GC_PFLOW, 0);
-			printf("left %zu ..\n", cnt);
-		} while (cnt > 0);
-
-		fprintf(stderr, "instrumenting delayed ..\n");
-
-		do_delayed_instrumentation(&failure);
+		patch_uninstall_all();
 		patch_gc(PATCH_GC_ALL, 0);
+
+		free(func.symbol);
 	}
 	ensure_patch(patch_fini);
 
 	fclose(fsymbols);
 
-	fprintf(fresults, "%s\t%zu\t%f\t%zu\t%f\n",
-		getenv("COV_SYMBOL_OF"),
-		total,
-		(total - failure) / (double)total,
-		functions_cnt,
-		(fentry_total - fentry_failure) / (double)fentry_total);
+	if (do_fentry) {
+		fprintf(fresults, "%zu\t%f\n",
+			functions_cnt,
+			(functions_cnt - fentry_failure) / (double)functions_cnt);
+	} else {
+		fprintf(fresults, "%zu\t%f\n",
+			total,
+			(total - failure) / (double)total);
+	}
 
 	fclose(fresults);
 	fclose(stderr);

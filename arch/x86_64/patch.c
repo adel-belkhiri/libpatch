@@ -117,6 +117,8 @@ static void compute_patched_region(struct patch_struct *patch)
 	}
 
 	switch (patch->arch.algo) {
+	case ARCH_ALGO_NONE:
+		panic("Wrong logic");
 	case ARCH_ALGO_NOP_JMP:
 		region[k++] = JMP8;
 		region[k++] = patch->arch.nop_off;
@@ -1125,14 +1127,51 @@ static patch_err check_head(const struct patch_struct *patch)
 static const char *fmt_algo(enum patch_arch_algo algo)
 {
 	switch (algo) {
+	case ARCH_ALGO_NONE:        return "none";
 	case ARCH_ALGO_FIT:         return "fit";
 	case ARCH_ALGO_PUNNING:     return "punning";
 	case ARCH_ALGO_ALIAS:       return "alias";
-	case ARCH_ALGO_NOP_JMP_FIT: /* fall through */
+	case ARCH_ALGO_NOP_JMP_FIT: return "nop-fit";
 	case ARCH_ALGO_NOP_JMP:     return "nop";
 	}
 
 	panic("Invalid algorithm: %d", algo);
+}
+
+static size_t list_instruction_sizes_around(const cs_insn *insns,
+					    size_t insns_cnt,
+					    u8 sizes[MAX_REGION_INSN])
+{
+	size_t sizes_cnt;
+	size_t total_size;
+	u8 endbr64[] = {
+		0xf3, 0x0f, 0x1e, 0xfa,
+	};
+
+	sizes_cnt  = 0;
+	total_size = 0;
+
+	for (size_t k=0; k<insns_cnt; ++k) {
+
+		size_t size;
+
+		size = insns[k].size;
+
+		if (size == sizeof(endbr64) &&
+		    0 == memcmp(endbr64, (void*)insns[k].address, size)) {
+			break;
+		}
+
+		sizes[sizes_cnt++] = size;
+
+		total_size += size;
+
+		if (total_size >= JMP_INSN_SIZE) {
+			break;
+		}
+	}
+
+	return sizes_cnt;
 }
 
 patch_err make_patch_arch(struct patch_struct *patch)
@@ -1140,6 +1179,8 @@ patch_err make_patch_arch(struct patch_struct *patch)
 	patch_err ret;
 
 	ret = PATCH_EFAIL;
+
+	patch->arch.algo = ARCH_ALGO_NONE;
 
 	if (PATCH_OK != check_head(patch)) {
 		tracef("Illegal instruction in patch: [%s %s]",
@@ -1156,11 +1197,21 @@ patch_err make_patch_arch(struct patch_struct *patch)
 		compute_patched_region(patch);
 		make_patch_olx(patch);
 		fill_trampoline(patch);
-		tracepoint_if_enabled(x86_64_patch,
-				      patch_origin(patch),
-				      fmt_algo(patch->arch.algo));
-	} else {
-		tracef("All patching algorithms failed");
+	}
+
+	if (tracepoint_enabled(libpatch, x86_64_patch)) {
+
+		u8 sizes[MAX_REGION_INSN] __unused;
+		size_t sizes_cnt __unused;
+
+		sizes_cnt = list_instruction_sizes_around(patch->tp.dfunc->insns,
+							  patch->tp.dfunc->insns_cnt,
+							  sizes);
+		tracepoint(libpatch, x86_64_patch,
+			   patch_origin(patch),
+			   sizes,
+			   sizes_cnt,
+			   fmt_algo(patch->arch.algo));
 	}
 out:
 	return ret;

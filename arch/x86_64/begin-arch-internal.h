@@ -18,7 +18,8 @@ enum handler_type {
 };
 
 enum patch_arch_algo {
-	ARCH_ALGO_FIT = 1,
+	ARCH_ALGO_NONE = 0,
+	ARCH_ALGO_FIT,
 	ARCH_ALGO_PUNNING,
 	ARCH_ALGO_ALIAS,
 	ARCH_ALGO_NOP_JMP,

@@ -14,10 +14,13 @@ LTTNG_UST_TRACEPOINT_EVENT(
     x86_64_patch,
     LTTNG_UST_TP_ARGS(
         uintptr_t, origin,
+        uint8_t*, sizes,
+        size_t, sizes_count,
         const char *, algorithm
     ),
     LTTNG_UST_TP_FIELDS(
         lttng_ust_field_integer(uintptr_t, origin, origin)
+        lttng_ust_field_sequence(uint8_t, sizes, sizes, size_t, sizes_count)
         lttng_ust_field_string(algorithm, algorithm)
     )
 )

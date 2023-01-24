@@ -29,8 +29,9 @@
 
 #else
 
-#  define tracepoint(...)            do { } while(0)
-#  define tracepoint_if_enabled(...) do { } while(0)
+#  define tracepoint(...)             do { } while(0)
+#  define tracepoint_enabled(...)     false
+#  define tracepoint_if_enabled(...)  do { } while(0)
 
 #endif	/* ENABLE_TRACEPOINTS */
 

@@ -12,11 +12,11 @@
 #include <BPatch_flowGraph.h>
 #include <BPatch_statement.h>
 
-#define die(FMT, ARGS...)				\
-	({						\
-		fprintf(stderr, FMT "\n", ##ARGS);	\
-		exit(EXIT_FAILURE);			\
-	})
+#define die(FMT, ARGS...)			\
+    ({						\
+	fprintf(stderr, FMT "\n", ##ARGS);	\
+	exit(EXIT_FAILURE);			\
+    })
 
 using namespace std;
 
@@ -81,13 +81,21 @@ static void do_main(size_t min, size_t max, char *path, const char **argv)
 
     std::vector<BPatchSnippetHandle*> snippets;
     size_t i;
+    char buf;
 
     process->continueExecution();
 
-    i = min;
-    while (i <= max) {
+    read(STDIN_FILENO, &buf, sizeof(buf));
+    for (i=0; i<min; ++i) {
+	auto point = points[i];
+	snippets.push_back(process->insertSnippet(snippet,
+						  *point,
+						  BPatch_callBefore));
+    }
+    write(STDOUT_FILENO, &buf, sizeof(buf));
+
+    while (i < max) {
         size_t from, to;
-        char buf;
 
         from = i;
         to   = 2 * i;
@@ -97,7 +105,9 @@ static void do_main(size_t min, size_t max, char *path, const char **argv)
         process->beginInsertionSet();
         for (size_t k=from; k<to; ++k) {
             auto point = points[k];
-            snippets.push_back(process->insertSnippet(snippet, *point, BPatch_callBefore));
+            snippets.push_back(process->insertSnippet(snippet,
+						      *point,
+						      BPatch_callBefore));
         }
         process->finalizeInsertionSet(true);
 
@@ -105,6 +115,9 @@ static void do_main(size_t min, size_t max, char *path, const char **argv)
 
         i = to;
     }
+
+    read(STDIN_FILENO, &buf, sizeof(buf));
+    write(STDOUT_FILENO, &buf, sizeof(buf));
 
     process->beginInsertionSet();
     for ( auto h : snippets) {

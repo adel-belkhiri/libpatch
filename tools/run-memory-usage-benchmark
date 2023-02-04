@@ -108,58 +108,65 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 (define (cgroup-rss-usage)
   (bytes->mega-bytes (get-cgroup-total-rss)))
 
+(define MIN_DUMMY 1)
 (define MAX_DUMMY 32768)
+
+(define* (forward-usage in+out #:optional (sample? #t))
+  (put-u8 (cdr in+out) 0)
+  (force-output (cdr in+out))
+  (get-u8 (car in+out))
+  (and sample?
+       (cgroup-rss-usage)))
 
 (define (monitor-command-rss-usage . args)
   (let ((in+out (apply run-command-in-cgroup args)))
-    (let loop ((n 2)
-               (rss '()))
-      (if (> n MAX_DUMMY)
-          (reverse rss)
+    (let loop ((n MIN_DUMMY)
+               (rss (list (cons MIN_DUMMY (forward-usage in+out)))))
+      (if (>= n MAX_DUMMY)
           (begin
-            (put-u8 (cdr in+out) 0)
-            (force-output (cdr in+out))
-            (get-u8 (car in+out))
-            (loop
-             (* 2 n)
-             (cons
-              (cons (/ (log n) (log 2))
-                    (cgroup-rss-usage))
-              rss)))))))
+            (forward-usage in+out #f)
+            (reverse rss))
+          (let ((n (* 2 n)))
+            (loop n
+                  (cons
+                   (cons n (forward-usage in+out))
+                   rss)))))))
 
 (define (run-benchmark)
-  (let* ((libpatch
-          (with-cgroup
-           "libpatch"
-           (lambda ()
-             (printf "Running Libpatch benchmark ..\n")
-             (monitor-command-rss-usage
-              "libpatch-memory-usage" "1" "32768"))))
-         (dyninst
-          (with-cgroup
-           "dyninst"
-           (lambda ()
-             (printf "Running Dyninst benchmark ..\n")
-             (monitor-command-rss-usage
-              "dyninst-memory-usage" "1" "32768"
-              (find-binary "nolibpatch-memory-usage")))))
-         (diff (map
-                (lambda (d l)
-                  (let ((dx (car d))
-                        (dy (cdr d))
-                        (lx (car l))
-                        (ly (cdr l)))
-                    (if (not (= dx lx))
-                        (raise-exception
-                         (make-exception
-                          (make-programming-error)
-                          (make-exception-with-irritants
-                           (list dx ll))
-                          (make-exception-with-message
-                           "X axis differ.")))
-                        (cons dx (- dy ly)))))
-                dyninst
-                libpatch)))
+  (letrec* ((min-dummy (number->string MIN_DUMMY))
+            (max-dummy (number->string MAX_DUMMY))
+            (libpatch
+             (with-cgroup
+              "libpatch"
+              (lambda ()
+                (printf "Running Libpatch benchmark ..\n")
+                (monitor-command-rss-usage
+                 "libpatch-memory-usage" min-dummy max-dummy))))
+            (dyninst
+             (with-cgroup
+              "dyninst"
+              (lambda ()
+                (printf "Running Dyninst benchmark ..\n")
+                (monitor-command-rss-usage
+                 "dyninst-memory-usage" min-dummy max-dummy
+                 (find-binary "nolibpatch-memory-usage")))))
+            (diff (map
+                   (lambda (d l)
+                     (let ((dx (car d))
+                           (dy (cdr d))
+                           (lx (car l))
+                           (ly (cdr l)))
+                       (if (not (= dx lx))
+                           (raise-exception
+                            (make-exception
+                             (make-programming-error)
+                             (make-exception-with-irritants
+                              (list dx ll))
+                             (make-exception-with-message
+                              "X axis differ.")))
+                           (cons dx (- dy ly)))))
+                   dyninst
+                   libpatch)))
     `(("libpatch" . ,libpatch)
       ("dyninst" . ,dyninst)
       ("difference" . ,diff))))
@@ -170,7 +177,11 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
    data
    #:fill-points? #t
    #:y-axis-label "RSS usage [MB]"
-   #:x-axis-label "Patches (log2 scale)"
+   #:x-axis-label "# Patches"
+   #:x-ticks (unfold (cut > <> MAX_DUMMY)
+                     identity
+                     (cut * 2 <>)
+                     4096)
    #:write-to-png "memory-usage-benchmark.png"
    #:chart-params '(#:axis-text-height 10
                     #:margin 10)

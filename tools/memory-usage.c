@@ -92,13 +92,20 @@ int main(int argc, char *argv[])
 
 	ensure_patch(patch_init, NULL, 0);
 
+	read(STDIN_FILENO, &buf, sizeof(buf));
+	do_patching(0, min);
+	write(STDOUT_FILENO, &buf, sizeof(buf));
+
 	i = min;
-	while (i <= max) {
+	while (i < max) {
 		read(STDIN_FILENO, &buf, sizeof(buf));
 		do_patching(i, 2 * i);
-		i *= 2;
 		write(STDOUT_FILENO, &buf, sizeof(buf));
+		i *= 2;
 	}
+
+	read(STDIN_FILENO, &buf, sizeof(buf));
+	write(STDOUT_FILENO, &buf, sizeof(buf));
 
 	ensure_patch(patch_fini);
 

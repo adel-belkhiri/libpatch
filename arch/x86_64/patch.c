@@ -1138,20 +1138,24 @@ static const char *fmt_algo(enum patch_arch_algo algo)
 	panic("Invalid algorithm: %d", algo);
 }
 
-static size_t list_instruction_sizes_around(const cs_insn *insns,
-					    size_t insns_cnt,
+static size_t list_instruction_sizes_around(const struct patch_struct *patch,
 					    u8 sizes[MAX_REGION_INSN])
 {
 	size_t sizes_cnt;
 	size_t total_size;
+	const cs_insn *insns;
+	size_t insns_cnt;
 	u8 endbr64[] = {
 		0xf3, 0x0f, 0x1e, 0xfa,
 	};
 
+	insns     = patch->tp.dfunc->insns;
+	insns_cnt = patch->tp.dfunc->insns_cnt;
+
 	sizes_cnt  = 0;
 	total_size = 0;
 
-	for (size_t k=0; k<insns_cnt; ++k) {
+	for (size_t k=patch->tp.func_off; k<insns_cnt; ++k) {
 
 		size_t size;
 
@@ -1204,8 +1208,7 @@ patch_err make_patch_arch(struct patch_struct *patch)
 		u8 sizes[MAX_REGION_INSN] __unused;
 		size_t sizes_cnt __unused;
 
-		sizes_cnt = list_instruction_sizes_around(patch->tp.dfunc->insns,
-							  patch->tp.dfunc->insns_cnt,
+		sizes_cnt = list_instruction_sizes_around(patch,
 							  sizes);
 		tracepoint(libpatch, x86_64_patch,
 			   patch_origin(patch),

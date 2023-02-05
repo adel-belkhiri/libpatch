@@ -12,9 +12,11 @@ guix shell                        \
      guile-readline               \
      guix                         \
      lcov                         \
+     less                         \
      lttng-tools                  \
      lttng-ust                    \
      perf                         \
+     procps                       \
      strace                       \
      uftrace                      \
      --development libpatch       \

@@ -6,12 +6,12 @@
 
 #include <cassert>
 #include <ctime>
+#include <csignal>
 #include <memory>
 #include <thread>
 #include <vector>
 #include <thread>
-
-#include <sched.h>
+#include <sys/wait.h>
 
 #include <BPatch.h>
 #include <BPatch_addressSpace.h>
@@ -132,19 +132,6 @@ static void instrument_ret(BPatch &bpatch, BPatch_process *process)
     }
 }
 
-static pid_t pidstat(pid_t pid)
-{
-    pid_t cpid = fork();
-    if (cpid == 0) {
-        char cmd[4096];
-        snprintf(cmd, sizeof(cmd), "cpu-usage -p %d 100000 -o %s",
-                 pid, getenv("CPU_USAGE_OUTPUT"));
-        system(cmd);
-        _exit(EXIT_SUCCESS);
-    }
-    return cpid;
-}
-
 #define NSEC_PER_SEC  1000000000UL
 
 static uint64_t timespec_to_ns(const struct timespec *spec)
@@ -161,13 +148,27 @@ static uint64_t time_ns(void)
     return timespec_to_ns(&spec);
 }
 
+static pid_t inferior_pid = -1;
+
+static void on_term(int sig, siginfo_t *info, void *ucontext)
+{
+	(void)sig;
+	(void)info;
+	(void)ucontext;
+
+	if (inferior_pid > 1) {
+	    kill(inferior_pid, SIGTERM);
+	    waitpid(inferior_pid, NULL, 0);
+	}
+
+	_exit(EXIT_SUCCESS);
+}
+
 static int instrument(const char *how, const char *path, char **argv)
 {
     BPatch bpatch;
     int status;
-    pid_t pid;
     std::vector<BPatch_point*>* points;
-    pid_t stat = -1;
     std::atomic<bool> spam {true};
     std::thread spammer;
 
@@ -184,11 +185,19 @@ static int instrument(const char *how, const char *path, char **argv)
         instrument_ret(bpatch, process);
     } else if (0 == strcmp(how, "dyninst-toggle")) {
 
-        auto pid = process->getPid();
         uint64_t then_ns, threshold_ns;
         char *threshold;
 
-        stat = pidstat(pid);
+	struct sigaction act;
+
+	inferior_pid = process->getPid();
+
+	memset(&act, '\0', sizeof(act));
+
+	act.sa_sigaction = on_term;
+	act.sa_flags     = SA_SIGINFO;
+
+	sigaction(SIGTERM, &act, NULL);
 
         process->continueExecution();
 
@@ -243,10 +252,6 @@ static int instrument(const char *how, const char *path, char **argv)
         spammer.join();
     } else {
         wait_for_tracee(bpatch, process);
-    }
-
-    if (stat > 0) {
-        kill(stat, SIGTERM);
     }
 
     return EXIT_SUCCESS;

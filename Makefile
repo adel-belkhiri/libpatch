@@ -52,13 +52,13 @@ EXAMPLES=$(patsubst %.c,%,$(wildcard examples/*.c))
 NATIVES=$(patsubst %.c,%,$(wildcard tests/natives/*.c))
 
 # Tools
-TOOLS=tools/benchmark tools/libpatch-memory-usage
+TOOLS=tools/benchmark tools/throughput-benchmark tools/libpatch-memory-usage
 
 # RPATH
 RPATH:=-Wl,-rpath=$(libdir)
 
 ifdef ENABLE_DYNINST_BENCHMARK
-TOOLS+=tools/dyninst tools/benchmark-nopatch tools/nolibpatch-memory-usage tools/dyninst-memory-usage
+TOOLS+=tools/dyninst tools/benchmark-nopatch tools/throughput-benchmark-nopatch tools/nolibpatch-memory-usage tools/dyninst-memory-usage
 endif
 
 # Optional
@@ -116,7 +116,13 @@ tools/nolibpatch-memory-usage: tools/memory-usage.c tools/dummy.h
 	$(QUIET_LINK) $(CC) -O2 -I include -L . $(RPATH) -D WITHOUT_PATCH -o $@ $<
 
 tools/benchmark: tools/benchmark.c tools/dummy.h libpatch.so
-	$(QUIET_LINK) $(CC) -O2 -ggdb3 -I include -L . $(RPATH) -o $@ $< -pthread -lpatch
+	$(QUIET_LINK) $(CC) -O2 -I include -L . $(RPATH) -o $@ $< -pthread -lpatch
+
+tools/throughput-benchmark: tools/throughput-benchmark.c tools/dummy.h
+	$(QUIET_LINK) $(CC) -O2 -I include -D WITH_LIBPATCH -L . $(RPATH) -o $@ $< -pthread -lrt -lpatch
+
+tools/throughput-benchmark-nopatch: tools/throughput-benchmark.c tools/dummy.h
+	$(QUIET_LINK) $(CC) -O2 -I include -L . $(RPATH) -o $@ $< -pthread -lrt
 
 # Because Dyninst segault otherwise...
 tools/benchmark-nopatch: tools/benchmark.c tools/dummy.h

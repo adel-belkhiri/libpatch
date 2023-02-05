@@ -1,8 +1,10 @@
+
 benchmark
 benchmark-nopatch
+dummy.h
+dyninst
+dyninst-memory-usage
 libpatch-memory-usage
 nolibpatch-memory-usage
-dyninst-memory-usage
-dyninst
-dummy.h
-
+throughput-benchmark
+throughput-benchmark-nopatch

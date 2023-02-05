@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <assert.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
 #include <limits.h>
@@ -98,19 +99,30 @@ static void do_base(size_t n_threads, void *counters, size_t counter_gap)
 
 #ifdef WITH_LIBPATCH
 
-#define NSEC_PER_SEC  1000000000UL
+#define CLOCK    CLOCK_MONOTONIC
+#define MAX_NSEC 1000000000UL
 
-static uint64_t timespec_to_ns(const struct timespec *spec)
-{
-	return NSEC_PER_SEC * spec->tv_sec + spec->tv_nsec;
-}
-static uint64_t time_ns(void)
+void sleep_for(time_t sec, long nsec)
 {
 	struct timespec spec;
+	int err;
 
-	clock_gettime(CLOCK_REALTIME, &spec);
+	assert(0 <= sec);
+	assert(0 <= nsec && nsec < MAX_NSEC);
 
-	return timespec_to_ns(&spec);
+	assert(clock_gettime(CLOCK, &spec) >= 0);
+
+	spec.tv_sec  += sec;
+	spec.tv_nsec += nsec;
+
+	if (spec.tv_nsec >= MAX_NSEC) {
+		spec.tv_sec  += spec.tv_nsec / MAX_NSEC;
+		spec.tv_nsec %= MAX_NSEC;
+	}
+
+	while (0 != (err = clock_nanosleep(CLOCK, TIMER_ABSTIME, &spec, NULL))) {
+		assert(EINTR == err);
+	}
 }
 
 static void *spam_libpatch(void *nil)
@@ -130,8 +142,9 @@ static void *spam_libpatch(void *nil)
 	size_t max_functions;
 	char *spam_count;
 	int oldstate;
-	uint64_t then_ns, threshold_ns;
-	char *threshold;
+	time_t delay_s;
+	uint64_t delay_ns;
+	char *delay;
 
 	symbols_cnt = 0;
 	symbols_len = 16;
@@ -139,13 +152,16 @@ static void *spam_libpatch(void *nil)
 	symbols = calloc(symbols_len, sizeof(char*));
 
 	spam_count = getenv("BENCHMARK_SPAM_COUNT");
-	threshold  = getenv("BENCHMARK_SPAM_DELAY");
+	delay      = getenv("BENCHMARK_SPAM_DELAY");
 
 	assert(spam_count);
-	assert(threshold);
+	assert(delay);
 
 	max_functions = atoll(spam_count);
-	threshold_ns  = atoll(threshold);
+	delay_ns      = atoll(delay);
+
+	delay_s  = delay_ns / MAX_NSEC;
+	delay_ns = delay_ns % MAX_NSEC;
 
 	for (size_t i=0; i<max_functions; ++i) {
 
@@ -163,20 +179,10 @@ static void *spam_libpatch(void *nil)
 
 	ensure_patch(patch_init, NULL, 0);
 
-	then_ns = time_ns();
-
 	while (1) {
 
 		patch_result *results;
 		size_t results_cnt;
-		struct timespec now;
-		uint64_t now_ns;
-
-		now_ns = time_ns();
-
-		if ((now_ns - then_ns) < threshold_ns) {
-			continue;
-		}
 
 		for (size_t i=0; i<symbols_cnt; ++i) {
 			op.addr.func_sym    = symbols[i];
@@ -189,7 +195,7 @@ static void *spam_libpatch(void *nil)
 		patch_uninstall_all();
 		patch_gc(PATCH_GC_ALL, PATCH_GC_PFLOW_SYNC);
 
-		then_ns = now_ns;
+		sleep_for(delay_s, delay_ns);
 	}
 
 	return NULL;

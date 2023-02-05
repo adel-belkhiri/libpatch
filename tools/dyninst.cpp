@@ -132,36 +132,43 @@ static void instrument_ret(BPatch &bpatch, BPatch_process *process)
     }
 }
 
-#define NSEC_PER_SEC  1000000000UL
-
-static uint64_t timespec_to_ns(const struct timespec *spec)
-{
-    return NSEC_PER_SEC * spec->tv_sec + spec->tv_nsec;
-}
-
-static uint64_t time_ns(void)
-{
-    struct timespec spec;
-
-    clock_gettime(CLOCK_REALTIME, &spec);
-
-    return timespec_to_ns(&spec);
-}
-
 static pid_t inferior_pid = -1;
 
 static void on_term(int sig, siginfo_t *info, void *ucontext)
 {
-	(void)sig;
-	(void)info;
-	(void)ucontext;
+    (void)sig;
+    (void)info;
+    (void)ucontext;
 
-	if (inferior_pid > 1) {
-	    kill(inferior_pid, SIGTERM);
-	    waitpid(inferior_pid, NULL, 0);
-	}
+    if (inferior_pid > 1) {
+        kill(inferior_pid, SIGTERM);
+    }
+}
 
-	_exit(EXIT_SUCCESS);
+#define CLOCK    CLOCK_MONOTONIC
+#define MAX_NSEC 1000000000UL
+
+static void sleep_for(time_t sec, long nsec)
+{
+    struct timespec spec;
+    int err;
+
+    assert(0 <= sec);
+    assert(0 <= nsec && nsec < MAX_NSEC);
+
+    assert(clock_gettime(CLOCK, &spec) >= 0);
+
+    spec.tv_sec  += sec;
+    spec.tv_nsec += nsec;
+
+    if (spec.tv_nsec >= MAX_NSEC) {
+        spec.tv_sec  += spec.tv_nsec / MAX_NSEC;
+        spec.tv_nsec %= MAX_NSEC;
+    }
+
+    while (0 != (err = clock_nanosleep(CLOCK, TIMER_ABSTIME, &spec, NULL))) {
+        assert(EINTR == err);
+    }
 }
 
 static int instrument(const char *how, const char *path, char **argv)
@@ -185,10 +192,10 @@ static int instrument(const char *how, const char *path, char **argv)
         instrument_ret(bpatch, process);
     } else if (0 == strcmp(how, "dyninst-toggle")) {
 
-        uint64_t then_ns, threshold_ns;
-        char *threshold;
-
 	struct sigaction act;
+        time_t delay_s;
+        uint64_t delay_ns;
+        char *delay;
 
 	inferior_pid = process->getPid();
 
@@ -201,43 +208,36 @@ static int instrument(const char *how, const char *path, char **argv)
 
         process->continueExecution();
 
-        threshold = getenv("BENCHMARK_SPAM_DELAY");
+        delay = getenv("BENCHMARK_SPAM_DELAY");
 
-        assert(threshold);
+        assert(delay);
 
-        threshold_ns = atoll(threshold);
+        delay_ns = atoll(delay);
 
-        then_ns = time_ns();
+        delay_s  = delay_ns / MAX_NSEC;
+        delay_ns = delay_ns % MAX_NSEC;
 
         spammer = std::thread([&] {
             while (not process->isTerminated()) {
 
-                struct timespec now;
-                uint64_t now_ns;
+                auto points = get_spam_points(process->getImage());
+                auto snippet = make_snippet(process, "empty_probe");
+                auto image = process->getImage();
+                std::vector<BPatchSnippetHandle*> snippets;
 
-                now_ns = time_ns();
-
-                if (now_ns - then_ns >= threshold_ns) {
-
-                    auto points = get_spam_points(process->getImage());
-                    auto snippet = make_snippet(process, "empty_probe");
-                    auto image = process->getImage();
-                    std::vector<BPatchSnippetHandle*> snippets;
-
-                    process->beginInsertionSet();
-                    for (auto point : points) {
-                        snippets.push_back(process->insertSnippet(snippet, *point, BPatch_callBefore));
-                    }
-                    process->finalizeInsertionSet(true);
-
-                    process->beginInsertionSet();
-                    for ( auto h : snippets) {
-                        process->deleteSnippet(h);
-                    }
-                    process->finalizeInsertionSet(true);
-
-                    then_ns = now_ns;
+                process->beginInsertionSet();
+                for (auto point : points) {
+                    snippets.push_back(process->insertSnippet(snippet, *point, BPatch_callBefore));
                 }
+                process->finalizeInsertionSet(true);
+
+                process->beginInsertionSet();
+                for ( auto h : snippets) {
+                    process->deleteSnippet(h);
+                }
+                process->finalizeInsertionSet(true);
+
+                sleep_for(delay_s, delay_ns);
 
                 bpatch.pollForStatusChange();
             }

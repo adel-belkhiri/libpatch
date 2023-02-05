@@ -253,13 +253,14 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
     ("BENCHMARK_STACK_DEPTH" stack-depth)
     ("BENCHMARK_SPAM_DELAY"
      (number->string
-      (frequency->delay/ns
-       (string->number spamming)))))
+      (inexact->exact
+       (frequency->delay/ns
+        (string->number spamming))))))
 
-   (printf "Running throughput-benchmark T=~a/~a;P=~a;F=~,2f;D=~a ..\n"
+   (printf "Running throughput-benchmark T=~a/~a;P=~a;F=~a;D=~a ..\n"
            n-threads (current-processor-count)
            patches
-           frequency
+           spamming
            stack-depth)
 
    `(("base" .
@@ -322,7 +323,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
    #:max-x #f
    #:y-axis-label (format #f "Throughput [increment/ns] (sampling at ~a Hz)"
                           sampling-frequency)
-   #:x-axis-label "Time [s]"
+   #:x-axis-label "Sample"
    #:plot-avg&sd? #t
    #:write-to-png output
    #:chart-params '(#:title-text-height 20
@@ -340,7 +341,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
       (duration (single-char #\d) (value #t))
       (frequency (single-char #\f) (value #t))
       (help (single-char #\h) (value #f))
-      (output-directory (value #t))
+      (output (value #t))
       (patches (single-char #\p) (value #t))
       (spamming (single-char #\s) (value #t))
       (threads (single-char #\t) (value #t))))
@@ -371,7 +372,7 @@ OPTIONS
          (duration (option-ref options 'duration "10"))
          (frequency (option-ref options 'frequency "10"))
          (help-wanted (option-ref options 'help #f))
-         (output-directory (option-ref options 'output-directory #f))
+         (output (option-ref options 'output #f))
          (patches (option-ref options 'patches "4096"))
          (spamming (option-ref options 'spamming "0.2"))
          (threads (option-ref options 'threads
@@ -379,19 +380,17 @@ OPTIONS
     (when help-wanted
       (usage))
 
-    (when output-directory
-      (false-if-exception (mkdir output-directory))
-      (chdir (canonicalize-path output-directory)))
-
     (let* ((results (run-benchmark patches threads spamming depth
                                    duration frequency)))
       (printf "Plotting benchmark ..\n")
       (plot-benchmark
-       (format #f "T=~a/~a;P=~a;F=~,2f;D=~a"
+       (format #f "T=~a/~a;P=~a;F=~a;D=~a"
                threads (current-processor-count)
                patches
                spamming
                depth)
        frequency
-       "throughput-benchmark.png"
+       (or output
+           (format #f "throughput-T=~a-P=~a-F=~a-D=~a-benchmark.png"
+                   threads patches spamming depth))
        results))))

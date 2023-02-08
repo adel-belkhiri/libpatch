@@ -64,7 +64,6 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 	buf_new(bb_entries);
 	buf_push(bb_entries, &zero);
 
-	dfunca->is_leaf           = 1;
 	dfunca->has_indirect_jump = 0;
 
 	for (size_t i=0; i<dfunc->insns_cnt; ++i) {
@@ -83,7 +82,6 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 		for (size_t gi=0; gi<detail->groups_count; ++gi) {
 			switch (detail->groups[gi]) {
 			case CS_GRP_CALL:
-				dfunca->is_leaf = 0;
 				bb_entries = annotate_bb(bb_entries, dfunc,
 							 insn->address + insn->size);
 				break;

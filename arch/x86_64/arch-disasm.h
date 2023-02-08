@@ -4,7 +4,6 @@
 struct dfunc_arch {
 	uptr   *bb_entries;
 	size_t  bb_entries_cnt;
-	u8      is_leaf:1;
 	u8      has_indirect_jump:1;
 };
 

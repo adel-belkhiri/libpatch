@@ -175,31 +175,6 @@ out:
 	{ }
 }
 
-static void add_heap_pool(void)
-{
-	void *pool_write, *pool_exec;
-	u64 pool_size;
-
-	pool_size  = MAX_POOL_SIZE;
-	pool_exec  = xmemalign(system_page_size, pool_size);
-	pool_write = pool_exec;
-
-	assert(0 == (pool_size & (system_page_size - 1)));
-
-	if (enable_wxe) {
-		pool_write = alloc_page("heap-trampoline",
-					ALLOC_PAGE_WXORX | ALLOC_PAGE_HIJACK | ALLOC_PAGE_FIXED,
-					pool_size / system_page_size,
-					cast(uptr, pool_exec),
-					&pool_exec);
-	} else {
-		mprotect(pool_exec, pool_size,
-			 PROT_READ | PROT_WRITE | PROT_EXEC);
-	}
-
-	add_pool("~heap", pool_size, pool_write, pool_exec, false);
-}
-
 static void add_lib_pool(void)
 {
 	add_pool("lib", MAX_POOL_SIZE, NULL, NULL, true);
@@ -311,7 +286,6 @@ static gc_mod trampoline_gc;
 patch_err init_trampoline(void)
 {
 	add_after_null_pool();
-	add_heap_pool();
 	add_lib_pool();
 	add_stack_pool();
 

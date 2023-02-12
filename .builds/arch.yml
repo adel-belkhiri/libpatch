@@ -1,0 +1,27 @@
+image: archlinux
+packages:
+    - capstone
+    - coreutils
+    - elfutils
+    - findutils
+    - gcc
+    - guile
+    - libunwind
+    - liburcu
+    - make
+    - pkgconf
+sources:
+    - https://git.sr.ht/~old/libpatch
+environment:
+    LIBPATCH_SKIP_INTEGRATION_TESTS: true
+    LIBPATCH_STRESS_MAX_LOOP: 50
+tasks:
+    - configure: |
+        cd libpatch
+        LIBRARY_PATH=/usr/lib/x86_64-linux-gnu ./configure
+    - build: |
+        cd libpatch
+        make
+    - check: |
+        cd libpatch
+        make check

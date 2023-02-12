@@ -3,9 +3,8 @@ sources:
     - https://git.sr.ht/~old/libpatch
 environment:
     LIBPATCH_STRESS_MAX_LOOP: 50
+    GUIX_PACKAGE_PATH: libpatch/.guix
 tasks:
-    - pull: |
-        guix pull --channels=libpatch/.channels.scm
     - libpatch-asan: >
         guix build
         --with-source=libpatch-asan=libpatch

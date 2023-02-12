@@ -15,15 +15,29 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 (define (run-workflow name . args)
 
   (define workflow (format #f "./~a.w" name))
+  (define maybe-channels
+    (and=>
+     (getenv "WORKFLOW_CHANNELS")
+     canonicalize-path))
 
   (chdir name)
 
-  (apply
-   system*
-   "guix"
-   "workflow"
-   "run"
-   (append args (list workflow))))
+  (if maybe-channels
+      (apply
+       system*
+       "guix"
+       "time-machine"
+       (format #f "--channels=~a" maybe-channels)
+       "--"
+       "workflow"
+       "run"
+       (append args (list workflow)))
+      ((apply
+       system*
+       "guix"
+       "workflow"
+       "run"
+       (append args (list workflow))))))
 
 (define (usage)
   (format #t "Usage: ~a WORKFLOW\n" (car (program-arguments))))

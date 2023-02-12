@@ -1,6 +1,7 @@
 Guix:   [![builds.sr.ht status](https://builds.sr.ht/~old/libpatch/commits/master/guix.yml.svg)](https://builds.sr.ht/~old/libpatch/commits/master/guix.yml?)
 Debian: [![builds.sr.ht status](https://builds.sr.ht/~old/libpatch/commits/master/debian.yml.svg)](https://builds.sr.ht/~old/libpatch/commits/master/debian.yml?)
 Ubuntu: [![builds.sr.ht status](https://builds.sr.ht/~old/libpatch/commits/master/ubuntu.yml.svg)](https://builds.sr.ht/~old/libpatch/commits/master/ubuntu.yml?)
+Arch Linux: [![builds.sr.ht status](https://builds.sr.ht/~old/libpatch/commits/master/arch.yml.svg)](https://builds.sr.ht/~old/libpatch/commits/master/arch.yml?)
 
 # libpatch
 

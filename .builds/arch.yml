@@ -5,6 +5,7 @@ packages:
     - elfutils
     - findutils
     - gcc
+    - gdb
     - guile
     - libunwind
     - liburcu

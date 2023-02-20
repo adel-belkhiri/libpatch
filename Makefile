@@ -115,18 +115,18 @@ tools/libpatch-memory-usage: tools/memory-usage.c tools/dummy.h libpatch.so
 tools/nolibpatch-memory-usage: tools/memory-usage.c tools/dummy.h
 	$(QUIET_LINK) $(CC) -O2 -I include -L . $(RPATH) -D WITHOUT_PATCH -o $@ $<
 
-tools/benchmark: tools/benchmark.c tools/dummy.h libpatch.so
-	$(QUIET_LINK) $(CC) -O2 -I include -L . $(RPATH) -o $@ $< -pthread -lpatch
-
 tools/throughput-benchmark: tools/throughput-benchmark.c tools/dummy.h
 	$(QUIET_LINK) $(CC) -O2 -I include -D WITH_LIBPATCH -L . $(RPATH) -o $@ $< -pthread -lrt -lpatch
 
 tools/throughput-benchmark-nopatch: tools/throughput-benchmark.c tools/dummy.h
 	$(QUIET_LINK) $(CC) -O2 -I include -L . $(RPATH) -o $@ $< -pthread -lrt
 
+tools/benchmark: tools/benchmark.c libpatch.so
+	$(QUIET_LINK) $(CC) -O2 -ggdb3 -I include -L . $(RPATH) -o $@ $< -pthread -lpatch -linproctrace -ldl
+
 # Because Dyninst segault otherwise...
 tools/benchmark-nopatch: tools/benchmark.c tools/dummy.h
-	$(QUIET_LINK) $(CC) -O2 -I include -DWITHOUT_PATCH -L . $(RPATH) -o $@ $< -pthread
+	$(QUIET_LINK) $(CC) -O2 -I include -DWITHOUT_PATCH -L . $(RPATH) -o $@ $< -pthread -ldl
 
 # Dyninst has no pkg-config file ...
 tools/dyninst: tools/dyninst.cpp

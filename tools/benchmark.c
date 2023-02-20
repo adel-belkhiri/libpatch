@@ -6,12 +6,14 @@
 
 #define _GNU_SOURCE
 #include <assert.h>
+#include <dlfcn.h>
+#include <fcntl.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -157,6 +159,30 @@ static void *do_benchmark(void *barrier)
 	return result;
 }
 
+static void quick_gdb_collect_return(void)
+{
+	void *h = dlopen("libinproctrace.so", RTLD_NOW);
+	void **gdb_collect;
+	int fd;
+
+	if (!h) {
+		return;
+	}
+
+	gdb_collect = dlsym(h, "gdb_collect");
+
+	fd = open("/proc/self/mem", O_RDWR);
+
+	if (gdb_collect) {
+		char payload[] = { 0xc3 }; /* ret*/
+		lseek(fd, (off_t)gdb_collect, SEEK_SET);
+		write(fd, payload, sizeof(payload));
+	}
+
+	close(fd);
+	dlclose(h);
+}
+
 int main (int argc, char *argv[])
 {
 	long N_thread;
@@ -175,6 +201,8 @@ int main (int argc, char *argv[])
 		N_thread = atol(argv[3]);
 		break;
 	}
+
+	quick_gdb_collect_return();
 
 	threads = calloc(sizeof(pthread_t), N_thread);
 
@@ -214,5 +242,3 @@ int main (int argc, char *argv[])
 
 	return EXIT_SUCCESS;
 }
-
-#include "dummy.h"

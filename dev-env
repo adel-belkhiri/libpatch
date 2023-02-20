@@ -4,6 +4,7 @@ guix shell                        \
      coreutils                    \
      dyninst                      \
      gdb                          \
+     gdb:debug                    \
      git                          \
      guile-charting               \
      guile-colorized              \

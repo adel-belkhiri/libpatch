@@ -25,7 +25,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
     "uprobe"
     "uprobe-ret"
     "dyninst"
-    "dyninst-ret"))
+    "dyninst-ret"
+    "gdb"))
 
 (define benchmark-program
   (canonicalize-path "./tools/benchmark"))
@@ -68,7 +69,9 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
    (call-with-output-file "/sys/kernel/debug/tracing/uprobe_events"
      (cut display "\n" <>))))
 
-(define (run-benchmark% . args)
+(define* (run-benchmark% args
+                         #:key
+                         (before-wait (const #f)))
   (let ((output (make-tmpfile)))
     (dynamic-wind
       (const #t)
@@ -89,6 +92,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                        (exit EXIT_FAILURE))))
                  (begin
                    (close-port error)
+                   (before-wait cpid)
                    (let ((status (cdr (waitpid cpid))))
                      (unless (and=> (status:exit-val status) (cut = <> EXIT_SUCCESS))
                        (eprintf "Invoked benchmark failed:\n")
@@ -119,19 +123,43 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   (reset-tracing)
   (match name
     ((or "base" "patch" "patch-ret")
-     (run-benchmark% benchmark-program name loop thread))
+     (run-benchmark% (list benchmark-program name loop thread)))
     ("uprobe"
      (dynamic-wind
        (lambda () (init-uprobe benchmark-program "powmod"))
-       (lambda () (run-benchmark% benchmark-program "base" loop thread))
+       (lambda () (run-benchmark% (list benchmark-program "base" loop thread)))
        fini-uprobe))
     ("uprobe-ret"
      (dynamic-wind
        (lambda () (init-uprobe benchmark-program "powmod" #:ret? #t))
-       (lambda () (run-benchmark% benchmark-program "base" loop thread))
+       (lambda () (run-benchmark% (list benchmark-program "base" loop thread)))
        fini-uprobe))
     ((or "dyninst" "dyninst-ret")
-     (run-benchmark% dyninst-program name benchmark-nopatch-program "base" loop thread))))
+     (run-benchmark% (list dyninst-program
+                           name
+                           benchmark-nopatch-program
+                           "base" loop thread)))
+    ("gdb"
+     (let ((gdbserver:port 55555))
+       (run-benchmark%
+        (list "gdbserver"
+              (format #f ":~a" gdbserver:port)
+              benchmark-program
+              "base"
+              loop thread)
+        #:before-wait
+        (lambda _
+          (system*
+           "gdb"
+           "--batch-silent"
+           "--eval-command=set sysroot"
+           (format #f "--eval-command=target remote :~a" gdbserver:port)
+           "--eval-command=break main" ; Need libinproctrace.so to be loaded
+           "--eval-command=continue"
+           "--eval-command=ftrace 54"
+           "--eval-command=tstart"
+           "--eval-command=continue"
+           benchmark-program)))))))
 
 (define* (run-benchmarks benchmarks #:key loops threads)
   (map

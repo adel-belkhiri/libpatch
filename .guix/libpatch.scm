@@ -38,7 +38,7 @@
     (name "libpatch-latest")
     (native-inputs
      (modify-inputs (package-native-inputs libpatch)
-       (prepend lttng-ust)))))
+       (prepend lttng-ust gdb)))))
 
 ;;; Note that this build is not deterministic because of ASAN.
 (define-public libpatch/asan

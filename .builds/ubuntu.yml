@@ -3,6 +3,8 @@ packages:
     - coreutils
     - findutils
     - gcc
+    - gdb
+    - gdbserver
     - guile-3.0-dev
     - libcapstone-dev
     - libdw-dev

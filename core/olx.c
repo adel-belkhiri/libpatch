@@ -134,31 +134,6 @@ static void register_pool_gc(const struct pool *pool)
 		    pool->pages_cnt * system_page_size);
 }
 
-static void reclaim_olxs(struct mod_region *regions, size_t regions_cnt)
-{
-	for (size_t i=0; i<regions_cnt; ++i) {
-		drop_olx_buffer(cast(void*, regions[i].begin),
-				regions[i].size);
-	}
-}
-
-patch_err init_olx(void)
-{
-	olx_gc = gc_register_module("olx", reclaim_olxs);
-
-	return PATCH_OK;
-}
-
-void fini_olx(void)
-{
-	struct pool **pools;
-
-	pools = &all_pools;
-	while (*pools) {
-		drop_pool(pools);
-	}
-}
-
 static u64 compute_size_mask(size_t size)
 {
 	u64 mask;
@@ -211,6 +186,66 @@ found:
 	return pool->pages_exec + k * cache_l1_size;
 }
 
+static void free_olx(struct pool *pool, void *olx, size_t size)
+{
+	u64 mask;
+	size_t k, index, shift;
+	ptrdiff_t dist;
+
+	mask = compute_size_mask(size);
+
+	dist = olx - pool->pages_exec;
+
+	k     = dist / cache_l1_size;
+	index = k / 64;
+	shift =	k % 64;
+
+	mask <<= shift;
+
+	assert((pool->bitmap[index]) !=
+	       (pool->bitmap[index] | mask));
+
+	pool->bitmap[index] |= mask;
+}
+
+static void drop_olx_buffer(void *olx, size_t size)
+{
+	for (struct pool *pool=all_pools; pool; pool=pool->next) {
+		if (address_owned_by_pool(olx, pool)) {
+			free_olx(pool, olx, size);
+			return;
+		}
+	}
+
+	panic("OLX [%p:%zu] is not owned by any pool",
+	      olx, size);
+}
+
+static void reclaim_olxs(struct mod_region *regions, size_t regions_cnt)
+{
+	for (size_t i=0; i<regions_cnt; ++i) {
+		drop_olx_buffer(cast(void*, regions[i].begin),
+				regions[i].size);
+	}
+}
+
+patch_err init_olx(void)
+{
+	olx_gc = gc_register_module("olx", reclaim_olxs);
+
+	return PATCH_OK;
+}
+
+void fini_olx(void)
+{
+	struct pool **pools;
+
+	pools = &all_pools;
+	while (*pools) {
+		drop_pool(pools);
+	}
+}
+
 void *make_olx_buffer(size_t *psize)
 {
 	size_t size;
@@ -242,49 +277,18 @@ found:
 	return olx;
 }
 
-static void free_olx(struct pool *pool, void *olx, size_t size)
+static void dont_need_pages(void *pages, size_t pages_cnt)
 {
-	u64 mask;
-	size_t k, index, shift;
-	ptrdiff_t dist;
-
-	mask = compute_size_mask(size);
-
-	dist = olx - pool->pages_exec;
-
-	k     = dist / cache_l1_size;
-	index = k / 64;
-	shift =	k % 64;
-
-	mask <<= shift;
-
-	assert((pool->bitmap[index]) !=
-	       (pool->bitmap[index] | mask));
-
-	pool->bitmap[index] |= mask;
-}
-
-void drop_olx_buffer(void *olx, size_t size)
-{
-	for (struct pool *pool=all_pools; pool; pool=pool->next) {
-		if (address_owned_by_pool(olx, pool)) {
-			free_olx(pool, olx, size);
-			return;
-		}
-	}
-
-	panic("OLX [%p:%zu] is not owned by any pool",
-	      olx, size);
+	madvise(pages,
+		pages_cnt * system_page_size,
+		MADV_DONTNEED);
 }
 
 void diet_olx(void)
 {
-	struct pool *pool, **ppool;
+	struct pool *pool;
 
-	ppool = &all_pools;
-	pool  = *ppool;
-
-	while (pool) {
+	for (pool=all_pools; pool; pool=pool->next) {
 
 		bool used;
 
@@ -297,11 +301,12 @@ void diet_olx(void)
 		}
 
 		if (!used) {
-			drop_pool(ppool);
-		} else {
-			ppool = &pool->next;
+			dont_need_pages(pool->pages_write,
+					pool->pages_cnt);
+			if (pool->pages_exec != pool->pages_write) {
+				dont_need_pages(pool->pages_exec,
+						pool->pages_cnt);
+			}
 		}
-
-		pool = *ppool;
 	}
 }

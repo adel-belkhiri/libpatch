@@ -55,6 +55,10 @@ ssize_t CAT(full_, CALL)(int fd, void *buf, size_t count)
 			return wrote;
 		}
 
+		if (wrote == 0) {
+			break;
+		}
+
 		total += wrote;
 		left  -= wrote;
 	}

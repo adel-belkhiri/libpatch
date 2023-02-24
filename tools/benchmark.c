@@ -84,7 +84,7 @@ static void mcount_exit(struct patch_probe_context *ctx)
 	(void)ctx;
 }
 
-static void mcount(struct patch_probe_context *ctx, bool post)
+void benchmark_mcount(struct patch_probe_context *ctx, bool post)
 {
 	if (post) {
 		mcount_exit(ctx);
@@ -118,7 +118,6 @@ static void init_libpatch(uint64_t flags)
 {
 	patch_op op = {
 		.type            = PATCH_OP_INSTALL,
-		.probe           = mcount,
 		.addr.patch_addr = (uintptr_t)&powmod,
 	};
 
@@ -126,7 +125,7 @@ static void init_libpatch(uint64_t flags)
 	size_t results_cnt;
 
 	if (PATCH_FENTRY & flags) {
-		op.probe = mcount;
+		op.probe = benchmark_mcount;
 	} else {
 		op.probe = empty_probe;
 	}

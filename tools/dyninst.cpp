@@ -115,7 +115,7 @@ static void instrument_ret(BPatch &bpatch, BPatch_process *process)
     std::vector<BPatch_function*> targets;
 
     auto image = process->getImage();
-    auto snippet = make_snippet(process, "mcount");
+    auto snippet = make_snippet(process, "benchmark_mcount");
 
     image->findFunction("powmod", targets);
 

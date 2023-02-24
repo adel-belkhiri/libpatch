@@ -322,7 +322,8 @@ void patch_end_arch(void)
 	 * regions!  The simplest solution is to ATTACH -> SINGLESTEP -> CONT on
 	 * every thread.
 	 */
-	apply_to_all_threads(move_out_of_regions, NULL);
+	apply_to_all_threads(move_out_of_regions, NULL,
+			     NULL, NULL, NULL);
 
 	/* Replacy bodies of instructions. */
 	buf_for_each(it, patches_list) {

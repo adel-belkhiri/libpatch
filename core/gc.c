@@ -13,6 +13,7 @@
 #include <libunwind-ptrace.h>
 
 #include "core/internal.h"
+#include "sys/io.h"
 #include "utils/buf.h"
 #include "utils/list.h"
 
@@ -350,10 +351,8 @@ static void wait_for_thread_pflow(struct pflow *pflow, pid_t tid)
 }
 
 struct closure {
-	u64            policies;
-	struct pflow **preserved;
-	size_t         preserved_cnt;
-	size_t         preserved_len;
+	u64  policies;
+	int  fds[2];
 };
 
 static int check_pflows(void *closure_raw, pid_t tid)
@@ -388,14 +387,14 @@ static int check_pflows(void *closure_raw, pid_t tid)
 		if (PATCH_GC_PFLOW_SYNC & closure->policies) {
 			wait_for_thread_pflow(pflow, tid);
 		} else {
-			if (closure->preserved_cnt == closure->preserved_len){
-				closure->preserved_len *= 2;
-				closure->preserved = xrealloc(closure->preserved,
-							      sizeof(struct pflow) *
-							      closure->preserved_len);
-			}
-
-			closure->preserved[closure->preserved_cnt++] = pflow;
+			/*
+			 * Detach now from tracee to avoid imposing latency dues
+			 * to our write.
+			 */
+			detach_from_tracee();
+			safe_write(closure->fds[1],
+				   &pflow,
+				   sizeof(struct plow **));
 		}
 	}
 
@@ -429,34 +428,65 @@ static void sort_modules_reclamations(void)
 	}
 }
 
-static patch_err run_gc(uint64_t policies,
-			struct pflow ***preserved,
-			size_t *preserved_cnt)
+static void close_write_side(void *raw_c)
+{
+	struct closure *c = raw_c;
+
+	close(c->fds[1]);
+}
+
+static void close_read_side(void *raw_c)
+{
+	struct closure *c = raw_c;
+
+	close(c->fds[0]);
+}
+
+static patch_err run_gc(uint64_t policies, struct pflow ***pkeep)
 {
 	struct closure c;
+	struct pflow **keep;
 	patch_err err;
 
 	sort_modules_reclamations();
 
-	c.policies      = policies;
-	c.preserved     = xmalloc(sizeof(struct pflow*));
-	c.preserved_cnt = 0;
-	c.preserved_len = 1;
+	pipe(c.fds);
 
-	err = apply_to_all_threads(check_pflows, &c);
+	c.policies = policies;
 
-	*preserved     = c.preserved;
-	*preserved_cnt = c.preserved_cnt;
+	err = apply_to_all_threads(check_pflows, &c,
+				   close_write_side,
+				   close_read_side,
+				   close_write_side);
+	buf_new(keep);
+
+	while (1) {
+		int rd;
+		struct pflow *maybe_keep;
+
+		rd = safe_read(c.fds[0],
+			       &maybe_keep,
+			       sizeof(maybe_keep));
+
+		if (rd <= 0) {
+			break;
+		}
+
+		buf_push(keep, &maybe_keep);
+	}
+
+	close(c.fds[0]);
+
+	*pkeep = keep;
 
 	return err;
 }
 
 /* FIXME: O(k * n * m) */
 static void filter_module_reclamation(struct mod *mod,
-				      struct pflow **preserved,
-				      size_t preserved_cnt)
+				      struct pflow **preserved)
 {
-	for (size_t i=0; i<preserved_cnt; ++i) {
+	for (size_t i=0; i<buf_cnt(preserved); ++i) {
 		for (size_t j=0; j<buf_cnt(mod->to_reclaim); ++j) {
 
 			struct pflow_entry *entry;
@@ -481,7 +511,7 @@ static void filter_module_reclamation(struct mod *mod,
 	}
 }
 
-static void notify_modules(struct pflow **preserved, size_t preserved_cnt)
+static void notify_modules(struct pflow **preserved)
 {
 	struct mod *mod;
 
@@ -489,7 +519,7 @@ static void notify_modules(struct pflow **preserved, size_t preserved_cnt)
 
 		struct mod_region *region;
 
-		filter_module_reclamation(mod, preserved, preserved_cnt);
+		filter_module_reclamation(mod, preserved);
 
 		mod->reclaim(mod->to_reclaim, buf_cnt(mod->to_reclaim));
 
@@ -521,15 +551,14 @@ patch_err patch_gc(uint64_t what, uint64_t policies)
 	if (PATCH_GC_PFLOW & what) {
 
 		struct pflow **preserved;
-		size_t preserved_cnt;
 
-		err = run_gc(policies, &preserved, &preserved_cnt);
+		err = run_gc(policies, &preserved);
 
 		if (PATCH_OK == err) {
-			notify_modules(preserved, preserved_cnt);
+			notify_modules(preserved);
 		}
 
-		xfree(preserved);
+		buf_del(preserved);
 	}
 
 	return err;

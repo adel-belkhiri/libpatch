@@ -15,9 +15,10 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 
-
 #include "core/internal.h"
 #include "sys/sleep.h"
+
+static pid_t current_tracee = -1;
 
 static int wait_until_event_stop(pid_t tid)
 {
@@ -100,12 +101,14 @@ static void apply_to_thread(pid_t tid, int task_dir_fd, const char *pathname,
 	}
 
 	tracef("applying procedure %p to %d", proc, tid);
-	proc(data, tid);
 
+	current_tracee =  tid;
+
+	proc(data, tid);
 out:
 	close(task_fd);
 detach:
-	ptrace(PTRACE_DETACH, tid, NULL, 0);
+	detach_from_tracee();
 }
 
 static patch_err do_apply_to_all_threads(pid_t skip, int task_dir_fd,
@@ -152,7 +155,10 @@ out:
 }
 
 patch_err apply_to_all_threads(int (*proc)(void *data, pid_t),
-			       void *data)
+			       void *data,
+			       void (*after_fork_parent)(void *data),
+			       void (*after_fork_child)(void *data),
+			       void (*before_exit_child)(void *data))
 {
 #ifdef ENABLE_COVERAGE
 #define FLUSH_COVERAGE() __gcov_flush()
@@ -205,7 +211,13 @@ patch_err apply_to_all_threads(int (*proc)(void *data, pid_t),
 				_exit(EXIT_FAILURE);
 			}
 		}
+		if (after_fork_child) {
+			after_fork_child(data);
+		}
 		ret = do_apply_to_all_threads(me, task_dir_fd, proc, data);
+		if (before_exit_child) {
+			before_exit_child(data);
+		}
 		FLUSH_COVERAGE();
 		_exit(ret);
 	default: { }
@@ -220,6 +232,10 @@ patch_err apply_to_all_threads(int (*proc)(void *data, pid_t),
 
 	while (1) {
 		pid_t got;
+
+		if (after_fork_parent) {
+			after_fork_parent(data);
+		}
 
 		got = waitpid(tracer, &status, 0);
 
@@ -286,4 +302,12 @@ int resume_thread_computation_for(pid_t tid, time_t sec, long nsec)
 	err = wait_until_event_stop(tid);
 out:
 	return err;
+}
+
+void detach_from_tracee(void)
+{
+	if (current_tracee > 0) {
+		ptrace(PTRACE_DETACH, current_tracee, NULL, NULL);
+		current_tracee = -1;
+	}
 }

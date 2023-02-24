@@ -52,7 +52,9 @@ uptr dynamic_tp_entry(struct trampoline_info *tinfo,
 		ret = pinfo->k;
 	}
 
-	errno = saved_errno;
+	if (errno != saved_errno) {
+		errno = saved_errno;
+	}
 
 	return ret;
 }
@@ -121,7 +123,9 @@ uptr dynamic_tp_fentry(struct trampoline_info *tinfo,
 
 	tinfo->probe(ctx, false);
 out:
-	errno = saved_errno;
+	if (errno != saved_errno) {
+		errno = saved_errno;
+	}
 
 	return ret;
 }

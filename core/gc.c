@@ -496,10 +496,15 @@ static void filter_module_reclamation(struct mod *mod,
 		for (size_t j=0; j<buf_cnt(mod->to_reclaim); ++j) {
 
 			struct pflow_entry *entry;
+			struct mod_region *current;
+
+			current = &mod->to_reclaim[j];
 
 			cds_list_for_each_entry(entry, &(preserved[i]->head), node) {
-				if (entry->region.begin == mod->to_reclaim[j].begin) {
+				if (entry->region.begin == current->begin) {
 					struct mod_region *last;
+
+					drop_pflow(current->pflow);
 
 					last = buf_pop(mod->to_reclaim);
 
@@ -520,6 +525,11 @@ static void filter_module_reclamation(struct mod *mod,
 static void notify_modules(struct pflow **preserved)
 {
 	struct mod *mod;
+	struct pflow **reclaim_later;
+
+	buf_for_each(reclaim_later, preserved) {
+		ref_pflow(*reclaim_later);
+	}
 
 	buf_for_each(mod, modules) {
 
@@ -534,6 +544,10 @@ static void notify_modules(struct pflow **preserved)
 		}
 
 		buf_clear(mod->to_reclaim);
+	}
+
+	buf_for_each(reclaim_later, preserved) {
+		gc_mark(*reclaim_later);
 	}
 }
 

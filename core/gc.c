@@ -5,7 +5,9 @@
  */
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <string.h>
 #include <sys/ptrace.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -450,7 +452,11 @@ static patch_err run_gc(uint64_t policies, struct pflow ***pkeep)
 
 	sort_modules_reclamations();
 
-	pipe(c.fds);
+	if (pipe(c.fds) < 0) {
+		tracef("error while creating pipe: %s", strerror(errno));
+		err = PATCH_ESYS;
+		goto out;
+	}
 
 	c.policies = policies;
 
@@ -478,7 +484,7 @@ static patch_err run_gc(uint64_t policies, struct pflow ***pkeep)
 	close(c.fds[0]);
 
 	*pkeep = keep;
-
+out:
 	return err;
 }
 
@@ -550,7 +556,7 @@ patch_err patch_gc(uint64_t what, uint64_t policies)
 
 	if (PATCH_GC_PFLOW & what) {
 
-		struct pflow **preserved;
+		struct pflow **preserved = NULL;
 
 		err = run_gc(policies, &preserved);
 
@@ -558,7 +564,9 @@ patch_err patch_gc(uint64_t what, uint64_t policies)
 			notify_modules(preserved);
 		}
 
-		buf_del(preserved);
+		if (preserved) {
+			buf_del(preserved);
+		}
 	}
 
 	return err;

@@ -22,6 +22,7 @@ struct mod_region {
 extern struct pflow *make_pflow(void);
 extern void drop_pflow(struct pflow *pflow);
 extern void chain_pflow(struct pflow *pflow, uptr begin, size_t size);
+extern void annotate_pflow(struct pflow *pflow, void *data, void (*reclaim)(void*));
 
 extern patch_err init_gc(void);
 extern patch_err fini_gc(void);

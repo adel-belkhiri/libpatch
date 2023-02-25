@@ -29,6 +29,8 @@ struct pflow_entry {
 struct pflow {
 	struct cds_list_head head;
 	u64                  ref_cnt;
+	void                 *data;
+	void                 (*reclaim)(void*);
 };
 
 struct pool {
@@ -58,6 +60,9 @@ struct pflow *make_pflow(void)
 
 	CDS_INIT_LIST_HEAD(&pflow->head);
 
+	pflow->data    = NULL;
+	pflow->reclaim = NULL;
+
 	return pflow;
 }
 
@@ -79,6 +84,13 @@ void chain_pflow(struct pflow *pflow, uptr begin, size_t size)
 	cds_list_add_tail(&entry->node, &pflow->head);
 }
 
+void annotate_pflow(struct pflow *pflow,
+		    void *data, void (*reclaim)(void*))
+{
+	pflow->data    = data;
+	pflow->reclaim = reclaim;
+}
+
 void drop_pflow(struct pflow *pflow)
 {
 	struct pflow_entry *entry, *tmp;
@@ -88,6 +100,12 @@ void drop_pflow(struct pflow *pflow)
 		cds_list_for_each_entry_safe(entry, tmp, &pflow->head, node) {
 			xfree(entry);
 		}
+
+		if (pflow->reclaim) {
+			assert(pflow->data);
+			pflow->reclaim(pflow->data);
+		}
+
 		xfree(pflow);
 	} else {
 		--pflow->ref_cnt;
@@ -505,7 +523,6 @@ static void filter_module_reclamation(struct mod *mod,
 					struct mod_region *last;
 
 					drop_pflow(current->pflow);
-
 					last = buf_pop(mod->to_reclaim);
 
 					if (!last) {

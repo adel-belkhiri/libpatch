@@ -1221,7 +1221,7 @@ out:
 	return ret;
 }
 
-int drop_patch_arch(struct patch_struct *patch)
+struct pflow *drop_patch_arch(struct patch_struct *patch)
 {
 	struct pflow *pflow;
 
@@ -1246,7 +1246,5 @@ int drop_patch_arch(struct patch_struct *patch)
 			    patch->olx.size);
 	}
 
-	gc_mark(pflow);
-
-	return 0;
+	return pflow;
 }

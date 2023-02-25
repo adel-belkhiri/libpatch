@@ -76,9 +76,19 @@ static patch_err make_patch(const struct patch_tp *tp, struct patch_struct **ppa
 
 static void drop_patch(struct patch_struct *patch)
 {
-	drop_patch_arch(patch);
+	struct pflow *pflow;
+
+	pflow = drop_patch_arch(patch);
+
+	if (patch->tp.free_user) {
+		annotate_pflow(pflow,
+			       patch->tp.user_data,
+			       patch->tp.free_user);
+	}
+
+	gc_mark(pflow);
+
 	cds_list_del(&patch->node);
-	drop_patch_userdata(patch);
 	xfree(patch);
 }
 

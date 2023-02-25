@@ -182,7 +182,7 @@ extern void unpatch_arch(struct patch_struct *patch);
 extern void unpatch_end_arch(void);
 
 extern patch_err make_patch_arch(struct patch_struct *patch);
-extern int drop_patch_arch(struct patch_struct *patch);
+extern struct pflow *drop_patch_arch(struct patch_struct *patch);
 
 #include "end-arch-internal.h"
 

@@ -273,66 +273,58 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
      ("libpatch" .
       ,(run-benchmark% "libpatch" "libpatch" "throughput-benchmark")))))
 
-(define* (read-csv-results port #:key min-x max-x)
-  (let ((keep?
-         (match (list min-x max-x)
-           ((#f #f) (const #t))
-           (((? number?) #f)
-            (lambda (x) (>= x min-x)))
-           ((#f (? number?))
-            (lambda (x) (<= x max-x)))
-           (((? number?) (? number?))
-            (lambda (x)
-              (and
-               (>= x min-x)
-               (<= x max-x)))))))
-    (let lp ((results '()))
-      (let ((line (get-line port)))
-        (if (eof-object? line)
-            (begin
-              (delete-file (port-filename port))
-              (close-port port)
-              (reverse results))
-            (match (string-split line #\,)
-              ((x y)
-               (let ((x (string->number x))
-                     (y (string->number y)))
-                 (lp
-                  (if (keep? x)
-                      (cons (cons x y) results)
-                      results))))))))))
+(define *terminal-formats*
+  '(("png" . "pngcairo")
+    ("svg" . "svg")))
 
-(define* (plot-benchmark title sampling-frequency output data)
-  (reset-series!)
-  (for-each
-   (lambda (series+data)
-     (let ((series (car series+data))
-           (y-data (map cdr (cdr series+data))))
-       (if (null? y-data)
-           (begin
-             (eprintf "No data for series: ~a\n" series)
-             (add-series-avg+sd series (nan) (nan)))
-           (let* ((avg (average y-data))
-                  (sd (standard-deviation y-data avg)))
-             (add-series-avg+sd series avg sd)))))
-   data)
-  (my/make-scatter-plot
-   title
-   data
-   #:min-x #f
-   #:max-x #f
-   #:y-axis-label (format #f "Throughput [increment/ns] (sampling at ~a Hz)"
-                          sampling-frequency)
-   #:x-axis-label "Sample"
-   #:plot-avg&sd? #t
-   #:write-to-png output
-   #:chart-params '(#:title-text-height 20
-                    #:axis-text-height 10
-                    #:margin 10)
-   #:legend-params '(#:draw-outlines? #t
-                     #:draw-background? #t
-                     #:text-height 16)))
+(define (make-plot-script title sampling-frequency fmt output series)
+  (let ((script (make-tmpfile)))
+    (set-port-encoding! script "UTF-8")
+    (format script "\
+set encoding utf8
+set terminal ~a transparent enhanced font 'arial,12' fontscale 1.0 size 600, 400
+set output '~a'
+set key outside below center horizontal
+set xtics nomirror
+set ytics nomirror
 
+set title '~a'
+set xlabel 'Sample' font ',10'
+set ylabel 'Throughput [increment/ns] (sampling at ~a Hz)' font ',10'
+
+plot ~a
+"
+            (assoc-ref *terminal-formats* fmt)
+            output
+            title
+            sampling-frequency
+            series)
+    (force-output script)
+    (seek script 0 SEEK_SET)
+    script))
+
+(define* (plot-benchmark title sampling-frequency fmt output results)
+  (let ((series
+         (string-join
+          (map
+           (lambda (serie)
+             (let* ((tmp (make-tmpfile))
+                    (name (car serie))
+                    (data (cdr serie))
+                    (y-data (map cdr data))
+                    (avg (average y-data))
+                    (sd (standard-deviation y-data avg)))
+               (for-each
+                (lambda (x+y)
+                  (format tmp "~f ~f\n" (car x+y) (cdr x+y)))
+                data)
+               (format #f "'~a' title '~a ~,2f±~,2f'"
+                       (port-filename tmp) name avg sd)))
+           results)
+          ", "
+          'infix)))
+    (gnuplot
+     (make-plot-script title sampling-frequency fmt output series))))
 
 (define (main args)
 
@@ -340,11 +332,15 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
     '((depth (single-char #\D) (value #t))
       (duration (single-char #\d) (value #t))
       (frequency (single-char #\f) (value #t))
+      (format (value #t))
+      (list-formats (value #f))
       (help (single-char #\h) (value #f))
-      (output (value #t))
+      (output (single-char #\o) (value #t))
       (patches (single-char #\p) (value #t))
+      (repl (single-char #\r) (value #f))
       (spamming (single-char #\s) (value #t))
       (threads (single-char #\t) (value #t))))
+
 
   (define (usage)
     (printf "\
@@ -354,12 +350,20 @@ OPTIONS
   -D, --depth=N            stack depth of benchmarks
   -d, --duration=SECOND    sampling duration in second
   -f, --frequency=HZ       frequency of sampling in hertz
+      --format=FORMAT      output in FORMAT
   -h, --help               display this message
-      --output=PATH        write results to PATH
+      --list-formats       list available formats
+  -o, --output=PATH        write results to PATH
   -p, --patches=N          run benchmarks with N patches
+  -r, --repl               manipulate results in a REPL
   -s, --spamming=HZ        frequency of spamming in hertz
   -t, --threads=N          run benchmarks with N threads
 " (car (program-arguments)))
+    (exit EXIT_SUCCESS))
+
+  (define (list-formats)
+    (printf "Available formats are:\n\n~{  - ~a\n~}\n"
+            (map car *terminal-formats*))
     (exit EXIT_SUCCESS))
 
   (sigaction SIGINT
@@ -371,26 +375,35 @@ OPTIONS
          (depth (option-ref options 'depth "128"))
          (duration (option-ref options 'duration "10"))
          (frequency (option-ref options 'frequency "10"))
+         (fmt (option-ref options 'format "png"))
          (help-wanted (option-ref options 'help #f))
+         (formats-wanted (option-ref options 'list-formats #f))
          (output (option-ref options 'output #f))
          (patches (option-ref options 'patches "4096"))
+         (repl? (option-ref options 'repl #f))
          (spamming (option-ref options 'spamming "0.2"))
          (threads (option-ref options 'threads
                               (number->string (current-processor-count)))))
-    (when help-wanted
+    (cond
+     (help-wanted
       (usage))
+     (formats-wanted
+      (list-formats)))
 
     (let* ((results (run-benchmark patches threads spamming depth
                                    duration frequency)))
       (printf "Plotting benchmark ..\n")
-      (plot-benchmark
-       (format #f "T=~a/~a;P=~a;F=~a;D=~a"
-               threads (current-processor-count)
-               patches
-               spamming
-               depth)
-       frequency
-       (or output
-           (format #f "throughput-T=~a-P=~a-F=~a-D=~a-benchmark.png"
-                   threads patches spamming depth))
-       results))))
+      (if repl?
+          (launch-repl `(("Throughput results" the-results ,results)))
+          (plot-benchmark
+           (format #f "T=~a/~a;P=~a;F=~a;D=~a"
+                   threads (current-processor-count)
+                   patches
+                   spamming
+                   depth)
+           frequency
+           fmt
+           (or output
+               (format #f "throughput-T=~a-P=~a-F=~a-D=~a-benchmark.~a"
+                       threads patches spamming depth fmt))
+           results)))))

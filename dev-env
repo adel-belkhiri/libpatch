@@ -1,12 +1,13 @@
 #!/bin/sh
 guix shell                        \
      --pure                       \
+     --development libpatch       \
      coreutils                    \
      dyninst                      \
      gdb                          \
      gdb:debug                    \
      git                          \
-     guile-charting               \
+     gnuplot                      \
      guile-colorized              \
      guile-json                   \
      guile-quickcheck             \
@@ -20,5 +21,4 @@ guix shell                        \
      procps                       \
      strace                       \
      uftrace                      \
-     --development libpatch       \
      -- $@

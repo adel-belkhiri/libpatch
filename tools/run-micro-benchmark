@@ -20,8 +20,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 
 (define *benchmarks*
   '("base"
-    "patch"
-    "patch-ret"
+    "libpatch"
+    "libpatch-ret"
     "uprobe"
     "uprobe-ret"
     "dyninst"
@@ -122,7 +122,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 (define (run-benchmark name loop thread)
   (reset-tracing)
   (match name
-    ((or "base" "patch" "patch-ret")
+    ((or "base" "libpatch" "libpatch-ret")
      (run-benchmark% (list benchmark-program name loop thread)))
     ("uprobe"
      (dynamic-wind
@@ -177,31 +177,59 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
        threads)))
    benchmarks))
 
-(define (plot-benchmark data)
-  (my/make-scatter-plot/line
-   ""
-   data
-   #:min-x 1
-   #:x-ticks (iota (current-processor-count) 1)
-   #:y-axis-label "Time [ns]"
-   #:x-axis-label "Number of threads"
-   #:chart-params '(#:axis-text-height 10
-                    #:margin 10)
-   #:legend-params '(#:draw-outlines? #t
-                     #:draw-background? #t
-                     #:text-height 16)
-   #:write-to-png "micro-benchmark.png"))
+(define (make-plot-script output series)
+  (let ((script (make-tmpfile)))
+    (set-port-encoding! script "UTF-8")
+    (format script "\
+set encoding utf8
+set terminal pngcairo transparent enhanced font 'arial,12' fontscale 1.0 size 600, 400
+set output '~a'
+set key outside below center horizontal
+set xtics nomirror
+set ytics nomirror
+
+set xlabel 'Number of threads' font ',10'
+set ylabel 'Time [ns] ' font ',10'
+
+plot ~a
+"
+            output
+            series)
+    (force-output script)
+    (seek script 0 SEEK_SET)
+    script))
+
+(define (plot-benchmark output results)
+  (let ((series
+         (string-join
+          (map
+           (lambda (serie)
+             (let ((tmp (make-tmpfile))
+                   (name (car serie))
+                   (data (cdr serie)))
+               (for-each
+                (lambda (x+y)
+                  (format tmp "~f ~f\n" (car x+y) (cdr x+y)))
+                data)
+               (format #f "'~a' title '~a' with linespoints"
+                       (port-filename tmp) name)))
+           results)
+          ", "
+          'infix)))
+    (gnuplot
+     (make-plot-script output series))))
 
 (define *supported-formats*
-  `((json . ,(cut print-benchmark/json "micro-benchmark.json" <>))
+  `((json . ,print-benchmark/json)
     (png . ,plot-benchmark)))
 
 (define (main% options args)
-
   (let* ((fmt (assq-ref options 'format))
          (formatter (assq-ref *supported-formats* fmt))
          (invalid-benchmarks
-          (lset-difference string=? args *benchmarks*)))
+          (lset-difference string=? args *benchmarks*))
+         (output (or (assq-ref options 'output)
+                     (format #f "micro-benchmark.~a" fmt))))
     (cond
      ((not (null? invalid-benchmarks))
       (raise-exception
@@ -218,6 +246,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
          "Unsupported format."))))
      (else
       (formatter
+       output
        (dynamic-wind
          (const #f)
          (lambda ()
@@ -238,7 +267,7 @@ OPTIONS:
       --list-benchmarks           list possible benchmarks
       --list-formats              list available output formats
   -l, --loops=N                   run benchmarks with N loops
-      --output-directory=PATH     write results into directory PATH
+  -o, --output=PATH               write results to PATH
   -t, --threads=<list>            comma-seperated list of number of threads
 " (car (program-arguments)))
     (exit error-code))
@@ -265,11 +294,9 @@ OPTIONS:
                          #:short-name #\l
                          #:require-arg? #t
                          #:transform string->number)
-     (option '("output-directory") #t #f
-             (lambda (option name dir options args)
-               (false-if-exception (mkdir dir))
-               (chdir dir)
-               (values options args)))
+     (make-simple-option "output"
+                         #:short-name #\o
+                         #:require-arg? #t)
      (make-simple-option "threads"
                          #:short-name #\t
                          #:require-arg? #t
@@ -294,6 +321,7 @@ OPTIONS:
            (values options (cons operand args)))
          `((format . png)
            (loops . 100000000)
-           (threads . ,(iota (current-processor-count) 1)))
+           (threads . ,(iota (current-processor-count) 1))
+           (output . #f))
          '()))
     main%))

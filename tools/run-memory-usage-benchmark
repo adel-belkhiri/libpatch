@@ -171,35 +171,53 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
       ("dyninst" . ,dyninst)
       ("difference" . ,diff))))
 
-(define (plot-benchmark data)
-  (my/make-scatter-plot
-   ""
-   data
-   #:fill-points? #t
-   #:y-axis-label "RSS usage [MB]"
-   #:x-axis-label "# Patches"
-   #:x-ticks (unfold (cut > <> MAX_DUMMY)
-                     identity
-                     (cut * 2 <>)
-                     4096)
-   #:write-to-png "memory-usage-benchmark.png"
-   #:chart-params '(#:axis-text-height 10
-                    #:margin 10)
-   #:legend-params '(#:draw-outlines? #t
-                     #:draw-background? #t
-                     #:text-height 16)))
+(define (make-plot-script output series)
+  (let ((script (make-tmpfile)))
+    (set-port-encoding! script "UTF-8")
+    (format script "\
+set encoding utf8
+set terminal pngcairo transparent enhanced font 'arial,12' fontscale 1.0 size 600, 400
+set output '~a'
+set key outside below center horizontal
+set xtics nomirror
+set ytics nomirror
+
+set xlabel '# Patches' font ',10'
+set ylabel 'RSS usage [MB]' font ',10'
+
+plot ~a
+"
+            output
+            series)
+    (force-output script)
+    (seek script 0 SEEK_SET)
+    script))
+
+(define (plot-benchmark output results)
+  (let ((series
+         (string-join
+          (map
+           (lambda (serie)
+             (let ((tmp (make-tmpfile))
+                   (name (car serie))
+                   (data (cdr serie)))
+               (for-each
+                (lambda (x+y)
+                  (format tmp "~f ~f\n" (car x+y) (cdr x+y)))
+                data)
+               (format #f "'~a' title '~a'"
+                       (port-filename tmp) name)))
+           results)
+          ", "
+          'infix)))
+    (gnuplot
+     (make-plot-script output series))))
 
 (define (main args)
 
   (define *supported-formats*
-    `((json . ,(cut print-benchmark/json "memory-usage-benchmark.json" <>))
+    `((json . ,print-benchmark/json)
       (png . ,plot-benchmark)))
-
-  (define option-spec
-    '((format (single-char #\f) (value #t))
-      (help (single-char #\h) (value #f))
-      (list-formats (value #f))
-      (output-directory (value #t))))
 
   (define (usage)
     (printf "\
@@ -210,7 +228,7 @@ OPTIONS:
   -f, --format=FORMAT             generate output in FORMAT instead of png
   -h, --help                      display this message
       --list-formats              list available output formats
-      --output-directory=PATH     write results into directory PATH
+  -o, --output=PATH               write result to PATH
 " (car (program-arguments))))
 
   (define options-desc
@@ -228,12 +246,9 @@ OPTIONS:
                (printf "Available formats are:\n\n~{  - ~a\n~}\n"
                        (map car *supported-formats*))
                (exit EXIT_SUCCESS)))
-     (option '("output-directory") #t #f
-             (lambda (option name dir options args)
-               (false-if-exception (mkdir dir))
-               (chdir dir)
-               (values options args)))))
-
+     (make-simple-option "output"
+                         #:short-name #\o
+                         #:require-arg? #t)))
   (sigaction SIGINT
     (lambda _
       (when (abort?)
@@ -248,14 +263,18 @@ OPTIONS:
                      (usage EXIT_FAILURE))
                    (lambda (operand options args)
                      (values options (cons operand args)))
-                   '((format . png))
+                   '((format . png)
+                     (output . #f))
                    '()))
     (lambda (options args)
       (let* ((fmt (assq-ref options 'format))
              (format-procedure
-              (assq-ref *supported-formats* fmt)))
+              (assq-ref *supported-formats* fmt))
+             (output (or (assq-ref options 'output)
+                         (format #f "memory-usage-benchmark.~a" fmt))))
         (if format-procedure
             (format-procedure
+             output
              (run-benchmark))
             (raise-exception
              (make-exception

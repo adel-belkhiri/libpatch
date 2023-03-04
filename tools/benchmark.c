@@ -215,10 +215,10 @@ int main (int argc, char *argv[])
 		pthread_barrier_wait(&barrier);
 	}
 #ifndef WITHOUT_PATCH
-	else if (streq("patch", type)) {
+	else if (streq("libpatch", type)) {
 		init_libpatch(0);
 		pthread_barrier_wait(&barrier);
-	} else if (streq("patch-ret", type)) {
+	} else if (streq("libpatch-ret", type)) {
 		init_libpatch(PATCH_FENTRY);
 		pthread_barrier_wait(&barrier);
 	}

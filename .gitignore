@@ -22,3 +22,8 @@ config.status
 .config.mk
 .config.h
 pre-inst-env
+inst-env
+Makefile
+config.scm
+config.h
+build*/

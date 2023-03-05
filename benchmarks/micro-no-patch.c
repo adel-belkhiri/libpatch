@@ -21,30 +21,13 @@
 
 #include <pthread.h>
 
-#include <libpatch/patch.h>
-
-#define array_size(arr) ((sizeof(arr) / sizeof(arr[0])))
-
 #define die(FMT, ARGS...)				\
 	({						\
 		fprintf(stderr, FMT "\n", ##ARGS);	\
 		exit(EXIT_FAILURE);			\
 	})
 
-#define ensure_patch(FN, ARGS...)		\
-	({					\
-		patch_err err = FN(ARGS);	\
-		if (PATCH_OK != err) {		\
-			die(#FN "(): %d", err); \
-		}				\
-	})
-
-extern int main (int argc, char *argv[]);
-
-static inline _Bool streq(const char *A, const char *B)
-{
-	return 0 == strcmp(A, B);
-}
+struct patch_probe_context;
 
 __attribute__((optimize("O0")))
 static uint64_t powmod(uint64_t b, uint64_t e, uint64_t m)
@@ -106,37 +89,13 @@ static double run_benchmark(size_t loop)
 		b = i % 128;
 
 		r = powmod(b, b + 1, b + 2);
+
+		(void)r;
 	}
 	end = gettime();
 
 	return (end - start) / (double)loop;
 }
-
-#ifndef WITHOUT_PATCH
-
-static void init_libpatch(uint64_t flags)
-{
-	patch_op op = {
-		.type            = PATCH_OP_INSTALL,
-		.addr.patch_addr = (uintptr_t)&powmod,
-	};
-
-	patch_result *results;
-	size_t results_cnt;
-
-	if (PATCH_FENTRY & flags) {
-		op.probe = benchmark_mcount;
-	} else {
-		op.probe = empty_probe;
-	}
-
-	ensure_patch(patch_init, NULL, 0);
-	ensure_patch(patch_queue, flags, &op);
-	ensure_patch(patch_commit, &results, &results_cnt);
-	ensure_patch(patch_drop_results, results, results_cnt);
-
-}
-#endif
 
 static void usage(const char *prog)
 {
@@ -206,30 +165,20 @@ int main (int argc, char *argv[])
 	threads = calloc(sizeof(pthread_t), N_thread);
 
 	pthread_barrier_init(&barrier, NULL, N_thread + 1);
-	for (size_t i=0; i<N_thread; ++i) {
+	for (long i=0; i<N_thread; ++i) {
 		pthread_create(&threads[i], NULL, do_benchmark, &barrier);
 	}
 
 	/* Start base */
 	if (streq("base", type)) {
 		pthread_barrier_wait(&barrier);
-	}
-#ifndef WITHOUT_PATCH
-	else if (streq("libpatch", type)) {
-		init_libpatch(0);
-		pthread_barrier_wait(&barrier);
-	} else if (streq("libpatch-ret", type)) {
-		init_libpatch(PATCH_FENTRY);
-		pthread_barrier_wait(&barrier);
-	}
-#endif
-	else {
+	} else {
 		fprintf(stderr, "Unknown type %s\n", type);
 		return EXIT_FAILURE;
 	}
 
 	avg = 0.0f;
-	for (size_t i=0; i<N_thread; ++i) {
+	for (long i=0; i<N_thread; ++i) {
 		void *result;
 		pthread_join(threads[i], &result);
 		avg += *(double*)result;

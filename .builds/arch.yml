@@ -19,7 +19,7 @@ environment:
 tasks:
     - configure: |
         cd libpatch
-        LIBRARY_PATH=/usr/lib/x86_64-linux-gnu ./configure
+        ./configure
     - build: |
         cd libpatch
         make

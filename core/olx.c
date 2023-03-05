@@ -127,13 +127,6 @@ static bool address_owned_by_pool(void *addr, const struct pool *pool)
 		(addr < (pool->pages_exec + pool->pages_cnt * system_page_size)));
 }
 
-static void register_pool_gc(const struct pool *pool)
-{
-	gc_add_pool(olx_gc,
-		    cast(uptr, pool->pages_exec),
-		    pool->pages_cnt * system_page_size);
-}
-
 static u64 compute_size_mask(size_t size)
 {
 	u64 mask;

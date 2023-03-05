@@ -1,0 +1,28 @@
+PROJECT=@@srcdir@/.project
+
+all:
+	$(PROJECT) all
+
+check:
+	$(PROJECT) check
+
+clean:
+	$(PROJECT) clean
+
+dist:
+	$(PROJECT) dist
+
+help:
+	$(PROJECT) help
+
+install:
+	$(PROJECT) install
+
+installcheck:
+	$(PROJECT) installcheck
+
+repl:
+	$(PROJECT) repl
+
+
+.PHONY: all check clean dist help install repl

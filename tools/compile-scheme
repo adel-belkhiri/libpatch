@@ -3,7 +3,8 @@
 exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
-(include "common.scm")
+(use-modules
+ (tools common))
 
 (define (main args)
 

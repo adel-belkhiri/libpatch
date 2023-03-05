@@ -38,15 +38,12 @@ extern int func(int x);
 		}				\
 	})
 
-#define array_size(ARR) ((sizeof(ARR)) / (sizeof(ARR[0])))
-
 static int exit_value = 0;
 
 static void install_probe(void)
 {
 	patch_result *results;
 	size_t results_count;
-	patch_err err;
 	patch_op op = {
 		.type           = PATCH_OP_INSTALL,
 		.addr.func_sym = "func",

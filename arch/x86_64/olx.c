@@ -35,7 +35,7 @@ static void push_abs_jump(bv_t *disps, bv_t *ilist, bv_t *dlist, uptr to)
 	push_bytevector(disps, &resolve, sizeof(resolve));
 }
 
-static void push_loop(bv_t *ilist, u8 opcode, uptr target, uptr alternative)
+static void push_loop(bv_t *ilist, u8 opcode)
 {
 	u8 loop[] = { 0x00, ABS_JMP_SIZE };
 
@@ -409,6 +409,8 @@ static void ensure_at_least_free(const free_set regs_free, size_t cnt)
 		total += regs_free[i] ? 1 : 0;
 	}
 
+	(void) cnt;
+	(void) total;
 	assert(total >= cnt);
 }
 
@@ -511,7 +513,7 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 			case 0xe1:
 			case 0xe2:
 			case 0xe3:
-				push_loop(ilist, x86->opcode[0], target, k);
+				push_loop(ilist, x86->opcode[0]);
 				break;
 			default: /* conditionals */
 				push_cond_jump(ilist, x86, ABS_JMP_SIZE);

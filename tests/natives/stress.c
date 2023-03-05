@@ -36,13 +36,10 @@ extern int func(int x);
 		}				\
 	})
 
-#define array_size(ARR) ((sizeof(ARR)) / (sizeof(ARR[0])))
-
 static void install_probe(void)
 {
 	patch_result *results;
 	size_t results_count;
-	patch_err err;
 	patch_op op = {
 		.type           = PATCH_OP_INSTALL,
 		.addr.func_sym = "identity",
@@ -145,11 +142,6 @@ static size_t threads_cnt;
 
 static void *do_spammer(void *barrier)
 {
-	pid_t ppid;
-	int r;
-
-	ppid = getppid();
-
 	printf("spammer: %d\n", gettid());
 
 	while (__atomic_load_n(&run, __ATOMIC_RELAXED)) {
@@ -166,7 +158,6 @@ static void *do_spammer(void *barrier)
 
 static pthread_t spawn_signal_spammer()
 {
-	sigset_t set;
 	pthread_t spammer;
 
 	pthread_create(&spammer, NULL, do_spammer, NULL);
@@ -202,7 +193,7 @@ int main(void)
 	printf("PID: %d\n", getpid()); fflush(NULL);
 
 	__atomic_store_n(&run, true, __ATOMIC_RELAXED);
-	for (size_t i=0; i<ncpu-1; ++i) {
+	for (long i=0; i<ncpu-1; ++i) {
 		pthread_create(&threads[i], NULL, worker, NULL);
 	}
 
@@ -210,7 +201,7 @@ int main(void)
 
 	ensure_patch(patch_init, opts, array_size(opts));
 
-	for (size_t i=0; i<max_loop; ++i) {
+	for (long i=0; i<max_loop; ++i) {
 		install_probe();
 		uninstall_probe();
 		patch_gc(PATCH_GC_PFLOW, 0);
@@ -221,7 +212,7 @@ int main(void)
 	__atomic_store_n(&run, false, __ATOMIC_RELAXED);
 	pthread_join(spammer, NULL);
 
-	for (size_t i=0; i<ncpu-1; ++i) {
+	for (long i=0; i<ncpu-1; ++i) {
 		pthread_join(threads[i], NULL);
 	}
 	printf("done!\n");

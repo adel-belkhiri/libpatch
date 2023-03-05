@@ -3,11 +3,10 @@
 exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
-(include "common.scm")
-
 (use-modules
  (srfi srfi-1)
- (srfi srfi-26))
+ (srfi srfi-26)
+ (tools common))
 
 (define (run-example name)
   (format (current-output-port)

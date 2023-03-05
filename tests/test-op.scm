@@ -1,6 +1,6 @@
-(include "common.scm")
-
 (use-modules
+ (libpatch patch)
+ (tests common)
  (srfi srfi-26))
 
 (define cookies '())

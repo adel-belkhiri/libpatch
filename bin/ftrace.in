@@ -29,37 +29,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                '()))
    ":" 'infix))
 
-(define (get-libasan libpatch)
-  (let ((commands `(("ldd" ,libpatch)
-                    ("grep" "libasan")
-                    ("cut" "-d" " " "-f" "3"))))
-    (receive (from to pids)
-        (pipeline commands)
-      (let ((path (get-line from)))
-        (close to)
-        (close from)
-        (for-each status:exit-val pids)
-        (if (eof-object? path)
-            #f
-            path)))))
-
-(define (make-simple-dependency-getter local lib-name)
-  (lambda ()
-    (or
-     (false-if-exception (canonicalize-path (string-append "@srcdir@/" local lib-name)))
-     (canonicalize-path (string-append "@libdir@/" lib-name)))))
-
-(define get-libpatch (make-simple-dependency-getter "" "libpatch.so"))
-
-(define get-libftrace (make-simple-dependency-getter "lib/" "libftrace.so"))
-
-(define (get-ldpreload)
-  (let ((preload (or (getenv "LD_PRELOAD")
-                     (get-libasan (get-libpatch))))
-        (ftrace (get-libftrace)))
-    (if preload
-        (string-append "LD_PRELOAD=" preload ":" ftrace)
-        (string-append "LD_PRELOAD=" ftrace))))
+(define (get-ldpreload) "LD_PRELOAD=libpatch-ftrace.so")
 
 (define* (run-command cmd args #:key debug? perf?)
   (maybe-setenv "FTRACE_SYMBOLS" "symbols.txt")

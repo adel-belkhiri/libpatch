@@ -3,9 +3,9 @@
 exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
-(include "common.scm")
-
-(use-modules (ice-9 match))
+(use-modules
+ (ice-9 match)
+ (tools common))
 
 (define (main args)
   (match args

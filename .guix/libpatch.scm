@@ -31,14 +31,15 @@
   #:use-module (guix platform)
   #:use-module (guix transformations)
   #:use-module (guix utils)
-  #:use-module (srfi srfi-1))
+  #:use-module (srfi srfi-1)
+  #:use-module (gnu packages cross-base))
 
 (define-public libpatch/latest
   (package/inherit libpatch
     (name "libpatch-latest")
     (native-inputs
      (modify-inputs (package-native-inputs libpatch)
-       (prepend lttng-ust gdb)))))
+       (prepend coreutils lttng-ust gdb)))))
 
 ;;; Note that this build is not deterministic because of ASAN.
 (define-public libpatch/asan

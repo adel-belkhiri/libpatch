@@ -1,0 +1,408 @@
+#!/bin/sh
+#-*-Scheme-*-
+srcdir=$(realpath $(dirname "$0"))
+builddir=$(pwd)
+exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0" "$@"
+!#
+
+(use-modules
+ ((config) #:prefix conf:)
+ (.configure build)
+ (.configure utils)
+ (ice-9 exceptions)
+ (ice-9 match)
+ (ice-9 format)
+ (ice-9 string-fun)
+ (srfi srfi-1)
+ (srfi srfi-26)
+ (tools common))
+
+;;; Configurations.
+(srcdir conf:srcdir)
+(builddir conf:builddir)
+(c-toolchain conf:CC)
+(c++-toolchain conf:CXX)
+
+(base-cppflags
+ `(,(string-append "-I" conf:builddir)
+   ,(string-append "-I" conf:srcdir)
+   ,(string-append "-I" conf:srcdir "/include")
+   "-iprefix" ,(string-append conf:srcdir "/include/libpatch")
+   "-include" ,(string-append conf:srcdir "/include/.libpatch/def.h")))
+
+(base-cflags
+ (or (false-if-exception
+      (module-variable (resolve-interface '(config))
+                       "CFLAGS"))
+     '("-O2"
+       "-g"
+       "-Wall" "-Wextra" "-Werror"
+       "-Wno-unused-parameter"
+       "-Wno-unused-function")))
+
+(when (getenv "BUILD_SERIAL")
+  (parallel-build? #f))
+
+;;; Helpers.
+(define-syntax-rule (with-working-directory new-dir body ...)
+  (let ((old-dir (getcwd)))
+    (dynamic-wind
+      (lambda () (chdir new-dir))
+      (lambda () body ...)
+      (lambda () (chdir old-dir)))))
+
+;;; Sources.
+(define guile-go-dir
+  (string-append conf:libdir "/guile/3.0/site-ccache/libpatch"))
+
+(define (source-file file)
+  (string-append conf:srcdir "/" file))
+
+(define rpath
+  (string-append "-Wl,-rpath=" conf:libdir))
+
+(define x86-64-sources
+  (list
+   "disasm.c"
+   "dynamic.c"
+   "init.c"
+   "olx.c"
+   "patch.c"
+   "fentry-handler.S"
+   "generic-handler.S"))
+
+(define arch-sources
+  (map
+   (cut string-append "arch/" conf:arch "/" <>)
+   (match conf:arch
+     ("x86_64" x86-64-sources))))
+
+(define arch-include
+  (string-append "-I" conf:srcdir "/arch/" conf:arch))
+
+(define common-sources
+  (list
+   "core/const.c"
+   "core/disasm.c"
+   "core/dwarf.c"
+   "core/dynamic.c"
+   "core/gc.c"
+   "core/global.c"
+   "core/olx.c"
+   "core/panic.c"
+   "core/patch.c"
+   "core/thread.c"
+   "core/tls.c"
+   "core/tracepoint.c"
+   "core/trampoline.c"
+   "core/wxe.c"
+   "mem/alloc.c"
+   "mem/page-allocator.c"
+   "sys/io.c"
+   "sys/read.c"
+   "sys/sleep.c"
+   "sys/write.c"))
+
+(define libpatch
+  (c-binary
+   (inputs
+    (append
+     arch-sources
+     common-sources))
+   (external-dependencies
+    (list conf:capstone
+          conf:libdw
+          conf:libunwind-ptrace
+          conf:liburcu-bp
+          (when conf:with-tracepoints conf:lttng-ust)))
+   (cppflags (list arch-include))
+   (cflags (list "-fvisibility=hidden"))
+   (libs (list "-pthread"))
+   (library? #t)
+   (output "lib/libpatch.so")
+   (install-location conf:libdir)))
+
+(define libtest
+  (c-binary
+   (inputs
+    (list (string-append "tests/libtest/" conf:arch "/program.S")))
+   (library? #t)
+   (output "tests/libtest.so")))
+
+(define libftrace
+  (c-binary
+   (enabled? conf:build-libftrace)
+   (inputs
+    (list "lib/libpatch-ftrace.c" libpatch))
+   (external-dependencies
+    (list conf:lttng-ust))
+   (ldflags (list "-Llib" rpath))
+   (library? #t)
+   (output "lib/libpatch-ftrace.so")
+   (install-location conf:libdir)))
+
+(define libpatch-coverage
+  (c-binary
+   (enabled? conf:build-libcoverage)
+   (inputs
+    (list "lib/libpatch-coverage.c" libpatch))
+   (ldflags (list "-Llib" rpath))
+   (library? #t)
+   (output "lib/libpatch-coverage.so")
+   (install-location conf:libdir)))
+
+(define benchmarks
+  (append-map
+   (lambda (source+libs)
+     (let ((source (car source+libs))
+           (libs (cdr source+libs)))
+       (list
+        (c-binary
+         (inputs (list source libpatch))
+         (ldflags (list "-Llib" rpath))
+         (libs libs)
+         (output (string-drop-right source 2)))
+        (let ((source (string-append
+                       (string-drop-right source 2)
+                       "-no-patch.c")))
+          (c-binary
+           (enabled? conf:has-dyninst)
+           (inputs (list source))
+           (libs libs)
+           (output (string-drop-right source 2)))))))
+   '(("benchmarks/memory-usage.c" . ())
+     ("benchmarks/throughput.c" . ("-pthread" "-lrt"))
+     ("benchmarks/micro.c" . ("-pthread" "-ldl")))))
+
+(define dyninst-wrappers
+  (parameterize ((base-cppflags '()))
+    (map
+     (lambda (source)
+       (c++-binary
+        (enabled? conf:has-dyninst)
+        (inputs (list source))
+        (external-dependencies
+         (list conf:dyninst))
+        (libs (list "-pthread"))
+        (output (string-drop-right source 4))))
+     '("benchmarks/dyninst.cpp"
+       "benchmarks/dyninst-memory-usage.cpp"))))
+
+(define guile-sources
+  '("libpatch/ffi.scm"
+    "libpatch/interface.scm"
+    "libpatch/module.scm"
+    "libpatch/patch.scm"))
+
+(define guile-modules
+  (map
+   (lambda (source)
+     (guile-module
+      (inputs (list source libpatch))
+      (load-paths (list (builddir) (srcdir)))
+      (extensions-path (list "lib"))
+      (install-location guile-go-dir)))
+   guile-sources))
+
+(define examples
+  (map
+   (lambda (source)
+     (c-binary
+      (enabled? conf:toolchain-support-falign)
+      (inputs
+       (list (string-append "examples/" source)
+             libpatch))
+      (cflags (list "-O0" "-g"
+                    "-falign-functions"
+                    "-falign-jumps"
+                    "-falign-labels"
+                    "-falign-loops"))
+      (ldflags (list "-Llib" rpath))
+      (output
+       (string-append "examples/" (basename source ".c")))))
+   '("tutorial.c"
+     "post-handler.c"
+     "indirect-call.c")))
+
+(define native-tests
+  (map
+   (lambda (source)
+     (c-binary
+      (enabled? conf:toolchain-support-falign)
+      (inputs
+       (list (string-append "tests/natives/" source)
+             libpatch))
+      (cflags (list "-O0" "-g"
+                    "-falign-functions"
+                    "-falign-jumps"
+                    "-falign-labels"
+                    "-falign-loops"))
+      (ldflags (list "-Llib" rpath))
+      (libs (list "-pthread"))
+      (output
+       (string-append "tests/natives/" (basename source ".c")))))
+   '("stress.c"
+     "tail-call.c")))
+
+(define every-outputs
+  (append
+   (list
+    libpatch
+    libtest
+    libftrace
+    libpatch-coverage)
+;   benchmarks
+ ;  dyninst-wrappers
+   examples
+   native-tests
+   guile-modules))
+
+(define* (all #:optional (reset-after? #t))
+  (require every-outputs)
+  (when reset-after?
+    (reset! every-outputs)))
+
+(define (run-tests env)
+
+  (define tests
+    (map
+     (cut string-append "tests/" <>)
+     (filter
+      (negate unspecified?)
+      `("test-commit.scm"
+        "test-compile-header.scm"
+        "test-coverage.scm"
+        "test-examples.scm"
+        ,(when conf:build-libftrace "test-ftrace.scm")
+        "test-init.scm"
+        "test-linkage.scm"
+        "test-natives.scm"
+        "test-op.scm"))))
+
+  (define test-driver (string-append conf:srcdir "/tools/test-driver"))
+
+  (define (run-test name)
+    (mkdir-p (string-append conf:builddir "/tests"))
+    (format #t ">>>>> Begin test-suite: ~a\n~!" name)
+    (let ((ret
+           (success-value
+            (system* env
+                     test-driver
+                     "--test-name" (string-append conf:srcdir "/" name)
+                     "--log-file" (string-append conf:builddir "/" name ".log")
+                     "--trs-file" (string-append conf:builddir "/" name ".trs")
+                     "--brief=no"
+                     (string-append
+                      "--color-tests="
+                      (if (getenv "NOCOLOR")
+                          "no"
+                          "yes"))))))
+      (format #t "<<<<< End test-suite: ~a [~a]\n~!" name ret)
+      ret))
+
+  (require (append examples native-tests))
+
+  (exit
+   (fold logior 0 (map (cut run-test <>) tests))))
+
+(define (check)
+  (run-tests "./pre-inst-env"))
+
+(define (install-check)
+  (run-tests "./inst-env"))
+
+(define (dist)
+  (with-working-directory conf:srcdir
+    (system* "git" "archive"
+             "--format=tar.gz"
+             "--prefix=/libpatch"
+             (string-append "--output=" conf:builddir "/libpatch.tar.gz")
+             "HEAD"
+             conf:srcdir)))
+
+(define (install)
+
+  (define libpatch-includedir
+    (string-append conf:includedir "/libpatch"))
+
+  (define libpatch-includedir/arch
+    (string-append libpatch-includedir "/" conf:arch))
+
+  (define guile-scm-dir
+    (string-append conf:datarootdir "/guile/site/3.0/libpatch"))
+
+  ;; Binaries.
+  (when conf:build-libftrace
+    (install! "bin/ftrace" conf:bindir))
+
+  ;; Libraries.
+  (install! (list libpatch libftrace libpatch-coverage))
+
+  ;; pkg-config stuff.
+  (install! "etc/libpatch.pc"
+            (string-append conf:libdir "/pkgconfig"))
+
+  ;; Generic public header file.
+  (install! (source-file "/include/libpatch/patch.h")
+            libpatch-includedir)
+
+  ;; Architecture dependant public header file.
+  (install! (source-file "/include/libpatch/x86_64/patch.h")
+            libpatch-includedir/arch)
+
+  ;; Guile binding sources.
+  (install! (map (cut source-file <>) guile-sources)
+            guile-scm-dir)
+
+  ;; Guile compiled bindings.
+  (install! guile-modules))
+
+(define (clean)
+  (clean! every-outputs))
+
+(define (repl)
+  (use-modules
+   (ice-9 top-repl))
+  (load-user-init)
+  (top-repl))
+
+(define (main args)
+
+  (define (usage exit-code)
+    (format (current-output-port) "\
+Usage: ~a ACTION
+
+ACTION:
+  all         build everything
+  check       run test suites
+  clean       clean build directory
+  install     install libraries and programs
+  help        display this message
+
+" (car (program-arguments)))
+    (exit exit-code))
+
+  (with-exception-handler
+      (lambda (exn)
+        (if (eq? 'quit (exception-kind exn))
+            (raise-exception exn)
+            (begin
+              (print-exception (current-error-port)
+                               #f
+                               (exception-kind exn)
+                               (exception-args exn))
+              (primitive-exit EXIT_FAILURE))))
+    (lambda ()
+      (match (cadr args)
+        ("all" (all #f))
+        ("clean" (clean))
+        ("check" (check))
+        ("dist" (dist))
+        ("help" (usage EXIT_SUCCESS))
+        ("install" (install))
+        ("installcheck" (install-check))
+        ("repl" (repl))
+        (cmd
+         (parameterize ((current-output-port (current-error-port)))
+           (format (current-error-port) "Invalid argument `~a'.\n" cmd)
+           (usage EXIT_FAILURE)))))))

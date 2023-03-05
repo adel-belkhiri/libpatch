@@ -13,10 +13,6 @@
 
 #include <libpatch/patch.h>
 
-#include "dummy.h"
-
-#define array_size(arr) ((sizeof(arr) / sizeof(arr[0])))
-
 #define die(FMT, ARGS...)				\
 	({						\
 		fprintf(stderr, FMT "\n", ##ARGS);	\
@@ -37,17 +33,6 @@ void empty_probe(struct patch_probe_context *ctx, bool ret_or_probe)
 	(void)ret_or_probe;
 }
 
-#ifdef WITHOUT_PATCH
-int main(int argc, char *argv[])
-{
-	(void)argc;
-	(void)argv;
-
-	pause();
-
-	return EXIT_SUCCESS;
-}
-#else
 static void do_patching(size_t from, size_t to)
 {
 	char func[80];
@@ -60,7 +45,7 @@ static void do_patching(size_t from, size_t to)
 	size_t results_cnt;
 
 	for (size_t i=from; i<to; ++i) {
-		snprintf(func, sizeof(func), "dummy_%d", i);
+		snprintf(func, sizeof(func), "dummy_%d", cast(int, i));
 		op.addr.func_sym    = func;
 		op.addr.insn_offset = 0;
 		ensure_patch(patch_queue, 0, &op);
@@ -111,4 +96,5 @@ int main(int argc, char *argv[])
 
 	return EXIT_SUCCESS;
 }
-#endif
+
+#include "dummy.h"

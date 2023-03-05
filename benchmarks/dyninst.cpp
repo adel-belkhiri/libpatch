@@ -67,7 +67,6 @@ static std::vector<BPatch_point*> get_spam_points(BPatch_image *image)
 {
     std::vector<BPatch_function*> functions;
     std::vector<BPatch_point*> points;
-    char *line;
     char *spam_count;
     size_t max_functions;
 
@@ -81,7 +80,7 @@ static std::vector<BPatch_point*> get_spam_points(BPatch_image *image)
 
         char func[32];
 
-        snprintf(func, sizeof(func), "dummy_%d", i);
+        snprintf(func, sizeof(func), "dummy_%d", static_cast<int>(i));
 
         image->findFunction(func, functions);
     }
@@ -146,7 +145,7 @@ static void on_term(int sig, siginfo_t *info, void *ucontext)
 }
 
 #define CLOCK    CLOCK_MONOTONIC
-#define MAX_NSEC 1000000000UL
+#define MAX_NSEC 1000000000L
 
 static void sleep_for(time_t sec, long nsec)
 {
@@ -174,8 +173,6 @@ static void sleep_for(time_t sec, long nsec)
 static int instrument(const char *how, const char *path, char **argv)
 {
     BPatch bpatch;
-    int status;
-    std::vector<BPatch_point*>* points;
     std::atomic<bool> spam {true};
     std::thread spammer;
 
@@ -220,9 +217,10 @@ static int instrument(const char *how, const char *path, char **argv)
         spammer = std::thread([&] {
             while (not process->isTerminated()) {
 
-                auto points = get_spam_points(process->getImage());
-                auto snippet = make_snippet(process, "empty_probe");
                 auto image = process->getImage();
+                auto points = get_spam_points(image);
+                auto snippet = make_snippet(process, "empty_probe");
+
                 std::vector<BPatchSnippetHandle*> snippets;
 
                 process->beginInsertionSet();

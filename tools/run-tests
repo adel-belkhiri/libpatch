@@ -3,29 +3,12 @@
 exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
-(include "common.scm")
-
 (use-modules
+ (config)
  (ice-9 format)
  (srfi srfi-1)
- (srfi srfi-26))
-
-(define (run-test name)
-  (format #t ">>>>> Begin test-suite: ~a\n~!" name)
-  (define ret
-    (success-value
-     (system* "./tools/test-driver"
-              "--test-name" name
-              "--log-file" (string-append name ".log")
-              "--trs-file" (string-append name ".trs")
-              "--brief=no"
-              (string-append
-               "--color-tests="
-               (if (getenv "NOCOLOR")
-                   "no"
-                   "yes")))))
-  (format #t "<<<<< End test-suite: ~a [~a]\n~!" name ret)
-  ret)
+ (srfi srfi-26)
+ (tools common))
 
 (define (main args)
   (ld-preload-asan)

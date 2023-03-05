@@ -1,6 +1,10 @@
-(use-modules
- (ice-9 popen)
- (ice-9 textual-ports))
+(define-module (tools common)
+  #:use-module (ice-9 popen)
+  #:use-module (ice-9 textual-ports)
+  #:export (setenv*
+            success-value
+            get-libasan-path
+            ld-preload-asan))
 
 (define-syntax-rule (setenv* (name value) ...)
   (begin

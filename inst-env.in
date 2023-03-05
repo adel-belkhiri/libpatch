@@ -1,0 +1,21 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+(define (prepend-to-env name value)
+  (let ((old (getenv name)))
+    (if old
+        (setenv name (format #f "~a:~a" value old))
+        (setenv name value))))
+
+(define (main args)
+  (prepend-to-env "GUILE_LOAD_PATH" "@datarootdir@/guile/site/3.0:@srcdir@")
+  (prepend-to-env "GUILE_LOAD_COMPILED_PATH" "@libdir@/guile/3.0/site-ccache")
+  (prepend-to-env "GUILE_EXTENSIONS_PATH" "@builddir@/tests")
+  (prepend-to-env "LD_LIBRARY_PATH" "@libdir@")
+  (prepend-to-env "PATH" "@bindir@:@sbindir@")
+  (prepend-to-env "C_INCLUDE_PATH" "@includedir@")
+  (prepend-to-env "CC" "@CC@")
+  (prepend-to-env "GUILE_AUTO_COMPILE" "0")
+  (exit (status:exit-val (apply system* (cdr args)))))

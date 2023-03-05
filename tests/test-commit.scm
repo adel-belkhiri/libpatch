@@ -1,7 +1,12 @@
-(include "common.scm")
-
-(use-modules
- (ice-9 match))
+(define-module (tests test-commit)
+  #:use-module (ice-9 exceptions)
+  #:use-module (libpatch patch)
+  #:use-module (ice-9 match)
+  #:use-module (srfi srfi-1)
+  #:use-module (srfi srfi-26)
+  #:use-module (srfi srfi-64)
+  #:use-module (system foreign)
+  #:use-module (tests common))
 
 ;;; Value that will be toggle by our probe.
 (define capture-probe (make-parameter #f))
@@ -183,10 +188,10 @@
   ;; coverage.
   (test-group "Install multiple patches"
     (repeat 10
-            (test-assert "Multiple patches"
-              (patches! (map (lambda (target)
-                               (libtest-addr target))
-                             (shuffle valid-targets))))))
+      (test-assert "Multiple patches"
+        (patches! (map (lambda (target)
+                         (libtest-addr target))
+                       (shuffle valid-targets))))))
 
   (test-assert "Uninstall of failed installed"
     (and

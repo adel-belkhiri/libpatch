@@ -24,6 +24,6 @@ int main(void)
         (unsetenv "LD_PRELOAD")
         (with-output-to-port bin
           (lambda ()
-            (zero? (system* "@CC@" "-I" "include" "-x" "c" "-" "-o" "/dev/stdout"))))))))
+            (zero? (system* (getenv "CC") "-x" "c" "-" "-o" "/dev/stdout"))))))))
 
 (test-end "Compile header")

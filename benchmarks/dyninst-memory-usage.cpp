@@ -57,7 +57,7 @@ static std::vector<BPatch_point*> get_points(BPatch_image *image)
 
         char func[80];
 
-        snprintf(func, sizeof(func), "dummy_%d", i);
+        snprintf(func, sizeof(func), "dummy_%d", static_cast<int>(i));
 
         image->findFunction(func, functions);
     }
@@ -75,9 +75,9 @@ static void do_main(size_t min, size_t max, char *path, const char **argv)
     BPatch bpatch;
 
     auto process = bpatch.processCreate(path, argv);
-    auto points  = get_points(process->getImage());
-    auto snippet = make_snippet(process, "empty_probe");
     auto image   = process->getImage();
+    auto points  = get_points(image);
+    auto snippet = make_snippet(process, "empty_probe");
 
     std::vector<BPatchSnippetHandle*> snippets;
     size_t i;
@@ -135,7 +135,6 @@ int main(int argc, char *argv[])
     char ld_library[PATH_MAX];
 
     size_t min, max;
-    char buf;
 
     if (argc < 4) {
         die("Usage: dyninst-memory-usage MIN MAX PROG [ARGS] ...\n");

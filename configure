@@ -1,792 +1,227 @@
 #!/bin/sh
 #-*-Scheme-*-
-exec guile --no-auto-compile -e main -s "$0" "$@"
+exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
- (ice-9 control)
+ (.configure colors)
+ (.configure config-file)
+ (.configure configuration)
+ (.configure fs-search)
+ (.configure guess)
+ (.configure option)
+ (.configure package)
+ (.configure progress)
+ (.configure template-file)
+ (.configure toolchain)
+ (.configure variable)
  (ice-9 exceptions)
- (ice-9 format)
  (ice-9 match)
- (ice-9 popen)
- (ice-9 regex)
- (ice-9 textual-ports)
- (oop goops)
  (srfi srfi-1)
- (srfi srfi-9)
- (srfi srfi-9 gnu)
- (srfi srfi-26))
+ (srfi srfi-26)
+ (system base target))
 
-
-;;; goops
-(define current-source (make-parameter '()))
+(define (make-simple-action name value)
+  (lambda* (this-opt _value #:key variables #:allow-other-keys)
+    (let ((var (assoc-ref variables name)))
+      (if var
+          (set-variable-value! var value)
+          (raise-exception
+           (make-exception
+            (make-programming-error)
+            (make-exception-with-irritants name)
+            (make-exception-with-message
+             "Unknown variable")))))))
 
-(define (format-source source)
-  (format #f "~a:~a:~a"
-          (or (assq-ref source 'filename) "<unknown-file>")
-          (or (false-if-exception (1+ (assq-ref source 'line))) "?")
-          (or (assq-ref source 'column) "?")))
+(define dyninst-allowed? #t)
+(define lttng-allowed? #t)
 
-(define (alist->plist alist)
-  (if (null? alist)
-      alist
-      (cons* (caar alist)
-             (cadar alist)
-             (alist->plist (cdr alist)))))
+(define* (has-dyninst? #:key packages #:allow-other-keys)
+  (and
+   dyninst-allowed?
+   (package-exists?
+    (assoc-ref packages "dyninst"))))
 
-(define (plist->alist plist)
-  (if (null? plist)
-      plist
-      (acons
-       (car plist) (cadr plist)
-       (plist->alist (cddr plist)))))
+(define* (has-lttng-ust? #:key packages #:allow-other-keys)
+  (and
+   lttng-allowed?
+   (package-exists?
+    (assoc-ref packages "lttng-ust"))))
 
-(define-public (procedure-name-or proc)
-  (or (procedure-name proc) proc))
+(define (support-flags? . flags)
+  (lambda* (#:key variables #:allow-other-keys)
+    (apply
+     toolchain-support-flags?
+     (variable-value (assoc-ref variables "CC"))
+     flags)))
 
-(define-class <configure-class> (<class>))
-
-(define (check-instance-slots-type cls instance)
-  (for-each
-   (lambda (slot-def)
-     (let ((slot-type (memq #:type (slot-definition-options slot-def)))
-           (slot-name (slot-definition-name slot-def)))
-       (when slot-type
-         (let ((slot-value (slot-ref instance slot-name))
-               (slot-pred (cadr slot-type)))
-           (unless (slot-pred slot-value)
-             (let ((source
-                    (format-source
-                     (or (object-property instance #:source)
-                         (current-source)))))
-               (raise-exception
-                (make-exception
-                 (make-programming-error)
-                 (make-exception-with-origin source)
-                 (make-exception-with-irritants (list slot-name
-                                                      (procedure-name-or slot-pred)
-                                                      slot-value))
-                 (make-exception-with-message
-                  (format #f "Bad value of slot for instance of class ~a" cls))))))))))
-   (class-slots cls)))
-
-(define-method (make (cls <configure-class>) . args)
-  (let* ((alist (plist->alist args))
-         (parent (assq-ref alist #:specialize)))
-    (let ((instance
-           (if parent
-               (if (is-a? parent cls)
-                   (let ((child (shallow-clone parent)))
-                     (for-each (lambda (slot&value)
-                                 (slot-set! child
-                                            (keyword->symbol (car slot&value))
-                                            (cdr slot&value)))
-                               (alist-delete #:specialize alist))
-                     child)
-                   (raise-exception
-                    (make-exception
-                     (make-programming-error)
-                     (make-exception-with-irritants parent)
-                     (make-exception-with-message "Mismatch of types of inherited object."))))
-               (next-method))))
-      (check-instance-slots-type (class-of instance) instance)
-      instance)))
-
-(define-syntax define-configure-class
-  (lambda (x)
-    (define (type->ctor type)
-      (datum->syntax type
-        (string->symbol
-         (string-delete
-          (char-set #\< #\>)
-          (symbol->string (syntax->datum type))))))
-    (define (type->pred type)
-      (datum->syntax type
-        (symbol-append
-         (string->symbol
-          (string-delete
-           (char-set #\< #\>)
-           (symbol->string (syntax->datum type))))
-         '?)))
-    (syntax-case x ()
-      ((_ type (super ...) (slot-name slot-definition ...) ...)
-       (identifier? #'type)
-       (with-syntax ((ctor-name (type->ctor #'type))
-                     (pred-name (type->pred #'type)))
-         #'(begin
-             (define-class type (super ...)
-               (slot-name slot-definition ...) ...
-               #:metaclass <configure-class>)
-             (define (pred-name x)
-               (is-a? x type))
-             (define-syntax ctor-name
-               (lambda (x)
-                 (with-ellipsis :::
-                   (define (name->keyword name&value)
-                     (list
-                      (symbol->keyword
-                       (syntax->datum (car name&value)))
-                      (cadr (syntax->datum name&value))))
-                   (syntax-case x ()
-                     ((_ (name value) :::)
-                      #`(parameterize ((current-source (current-source-location)))
-                          (make type
-                            #,@(datum->syntax x
-                                 (alist->plist (map name->keyword
-                                                    #'((name value) :::)))))))))))))))))
-
-(define-configure-class <option> ()
-  (switch
-   #:getter option-switch%
-   #:init-value #f
-   #:init-keyword #:switch)
-  (feature?
-   #:getter option-feature?
-   #:init-value #f
-   #:init-keyword #:feature
-   #:type boolean?)
-  (name
-   #:getter option-name
-   #:init-value #f
-   #:init-keyword #:name
-   #:type string?)
-  (value
-   #:getter option-value%
-   #:init-value #f
-   #:init-keyword #:value
-   #:type (const #t))
-  (synopsis
-   #:getter option-synopsis
-   #:init-value ""
-   #:init-keyword #:synopsis
-   #:type string?)
-  (format
-   #:getter option-format
-   #:init-value "~a"
-   #:init-keyword #:format
-   #:type string?))
-
-(define-configure-class <c-option> (<option>))
-(define-configure-class <mk-option> (<option>))
-
-(define-configure-class <file> ()
-  (port
-   #:getter file-port
-   #:init-value #f
-   #:init-keyword #:port
-   #:type port?))
-
-(define-configure-class <c-file> (<file>))
-(define-configure-class <mk-file> (<file>))
-
-(define-configure-class <template-file> ()
-  (input
-   #:getter template-file-input
-   #:init-value #f
-   #:init-keyword #:input
-   #:type string?)
-  (mode
-   #:getter template-mode
-   #:init-value #o644
-   #:init-keyword #:mode)
-  (output
-   #:getter template-file-output%
-   #:init-value #f
-   #:init-keyword #:output))
-
-(define-method (template-file-output (tpl <template-file>))
-  (or (template-file-output% tpl)
-      (let ((input (template-file-input tpl)))
-        (substring input
-                   0 (- (string-length input)
-                        (string-suffix-length ".in" input))))))
-
-(define-method (option-switch (of <option>))
-  (let ((value (option-switch% of)))
-    (if value
-        value
-        (option-name of))))
-
-(define-method (option-value (of <option>))
-  (let ((value (option-value% of)))
-    (if (promise? value)
-        (force value)
-        value)))
-
-(define-method (option-value (of <option>) value)
-  (slot-set! of 'value value))
-
-(define-method (export-option (option <c-option>) (file <c-file>))
-  (unless (string-null? (option-synopsis option))
-    (format (file-port file) "\n/* ~a */"
-            (option-synopsis option)))
-  (newline (file-port file))
-  (if (option-value option)
-      (cond
-       ((boolean? (option-value option))
-        (format (file-port file) "#define ~a\n"
-                (option-name option)))
-       ((string? (option-value option))
-        (format (file-port file) "#define ~a \"~@?\"\n"
-                (option-name option)
-                (option-format option)
-                (option-value option)))
-       (else
-        (format (file-port file) "#define ~a ~@?\n"
-                (option-name option)
-                (option-format option)
-                (option-value option))))
-      (format (file-port file) "/* #undef ~a */\n"
-              (option-name option))))
-
-(define-method (export-option (option <option>) (file <mk-file>))
-  (unless (string-null? (option-synopsis option))
-    (format (file-port file) "\n# ~a" (option-synopsis option)))
-  (newline (file-port file))
-  (if (option-value option)
-      (format (file-port file) "~a=~@?\n"
-              (option-name option)
-              (option-format option)
-              (if (boolean? (option-value option))
-                  "1"
-                  (option-value option)))
-      (format (file-port file) "~a=\n"
-              (option-name option))))
-
-
-;;; utils
-(define (guess-srcdir)
-  (let ((good-guess (lambda (guess)
-                      (and
-                       (file-exists? (string-append guess "/libpatch"))
-                       guess))))
-    (or (and=> (false-if-exception (canonicalize-path ".")) good-guess)
-        (and=> (false-if-exception (canonicalize-path "..")) good-guess)
-        (raise-exception
-         (make-exception
-          (make-external-error)
-          (make-exception-with-message
-           "Could not guess source directory.  Please provide --srcdir."))))))
-
-(define (guess-arch)
-  (utsname:machine (uname)))
-
-(define find-library-or-false
-  (let* ((fhs-libs "/lib:/usr/local/lib:/lib32:/lib64:/usr/lib:/usr/lib32:/usr/lib64:/usr/lib/x86_64-linux-gnu")
-         (libs (append (or (and=> (getenv "LIBRARY_PATH")
-                                  (cut string-split <> #\:))
-                           '())
-                       (string-split fhs-libs #\:))))
-    (lambda (name)
-      (let/ec return
-        (for-each (lambda (path)
-                    (let ((try (string-append path "/" name)))
-                      (when (file-exists? try)
-                        (return try))))
-                  libs)
-        #f))))
-
-(define find-binary-or-false
-  (let ((paths (string-split (getenv "PATH") #\:)))
-    (lambda (name)
-      (let/ec return
-        (for-each (lambda (path)
-                    (let ((try (string-append path "/" name)))
-                      (when (file-exists? try)
-                        (return try))))
-                  paths)
-        #f))))
-
-
-;;; colors: guix/colors.scm
-(define-record-type <color>
-  (make-color symbols ansi)
-  color?
-  (symbols  color-symbols)
-  (ansi     color-ansi))
-
-(define (print-color color port)
-  (format port "#<color ~a>"
-          (string-join (map symbol->string
-                            (color-symbols color)))))
-
-(set-record-type-printer! <color> print-color)
-
-(define-syntax define-color-table
-  (syntax-rules ()
-    "Define NAME as a macro that builds a list of color attributes."
-    ((_ name (color escape) ...)
-     (begin
-       (define-syntax color-codes
-         (syntax-rules (color ...)
-           ((_)
-            '())
-           ((_ color rest (... ...))
-            `(escape ,@(color-codes rest (... ...))))
-           ...))
-
-       (define-syntax-rule (name colors (... ...))
-         "Return a list of color attributes that can be passed to
-'colorize-string'."
-         (make-color '(colors (... ...))
-                     (color-codes->ansi (color-codes colors (... ...)))))))))
-
-(define-color-table color
-  (CLEAR        "0")
-  (RESET        "0")
-  (BOLD         "1")
-  (DARK         "2")
-  (UNDERLINE    "4")
-  (UNDERSCORE   "4")
-  (BLINK        "5")
-  (REVERSE      "6")
-  (CONCEALED    "8")
-  (BLACK       "30")
-  (RED         "31")
-  (GREEN       "32")
-  (YELLOW      "33")
-  (BLUE        "34")
-  (MAGENTA     "35")
-  (CYAN        "36")
-  (WHITE       "37")
-  (ON-BLACK    "40")
-  (ON-RED      "41")
-  (ON-GREEN    "42")
-  (ON-YELLOW   "43")
-  (ON-BLUE     "44")
-  (ON-MAGENTA  "45")
-  (ON-CYAN     "46")
-  (ON-WHITE    "47"))
-
-(define (color-codes->ansi codes)
-  "Convert CODES, a list of color attribute codes, to a ANSI escape string."
-  (match codes
-    (()
-     "")
-    (_
-     (string-append (string #\esc #\[)
-                    (string-join codes ";" 'infix)
-                    "m"))))
-
-(define %reset
-  (color RESET))
-
-(define (colorize-string str color)
-  "Return a copy of STR colorized using ANSI escape sequences according to
-COLOR.  At the end of the returned string, the color attributes are reset such
-that subsequent output will not have any colors in effect."
-  (string-append (color-ansi color)
-                 str
-                 (color-ansi %reset)))
-
-(define %found-color
-  (color BOLD GREEN))
-
-(define %missing-color
-  (color BOLD YELLOW))
-
-(define %required-color
-  (color BOLD RED))
-
-
-;;; options parsing
-(define (find-option name options)
-  (find (lambda (option)
-          (string=? name (option-switch option)))
-        options))
-
-;;; Argument is one of the following form:
-;;;
-;;; --OPTION=VALUE
-;;; --enable-FEATURE | --disable-FEATURE
-;;; --enable-FEATURE=VALUE
-;;; VAR=VALUE
-(define (parse-argument! arg options)
-
-  (cond
-   ((string=? arg "--help")
-    (usage options)
-    (exit EXIT_SUCCESS)))
-
-  (match (string-split arg #\=)
-    ((left right ..1)
-     (cond
-      ((string-prefix? "--enable-" left)
-       (let ((opt (find-option (substring left 9) options)))
-         (if opt
-             (option-value opt (string-join right "="))
-             (format (current-error-port)
-                     "ignoring unknown argument `~a'\n" arg)))
-       options)
-      ((string-prefix? "--" left)
-       (let ((opt (find-option (substring left 2) options)))
-         (if opt
-             (option-value opt (string-join right "="))
-             (format (current-error-port)
-                     "ignoring unknown argument `~a'\n" arg)))
-       options)
-      (else
-       (cons
-        (mk-option
-         (name left)
-         (value (string-join right "="))
-         (synopsis "Command line configuration"))
-        options))))
-    ((feature)
-     (let* ((prefix+value
-             (cond
-              ((string-prefix? "--enable-" feature) (cons 9 #t))
-              ((string-prefix? "--disable-" feature) (cons 10 #f))
-              (else
-               (raise-exception
-                (make-exception
-                 (make-exception-with-irritants arg)
-                 (make-exception-with-message "Invalid argument"))))))
-            (prefix (car prefix+value))
-            (value (cdr prefix+value)))
-       (let ((opt (find-option
-                   (substring feature prefix)
-                   options)))
-         (if opt
-             (option-value opt value)
-             (format (current-error-port)
-                     "ignoring unknown argument `~a'\n" arg)))
-       options))))
-
-(define (parse-arguments! args options)
-  (if (null? args)
-      options
-      (parse-arguments!
-       (cdr args)
-       (parse-argument! (car args) options))))
-
-
-;;; export
-(define (export-options options file)
-  (for-each (lambda (option)
-              (false-if-exception (export-option option file))) options))
-
-(define (make-config-status)
-  (format (current-output-port)
-          "creating config.status\n")
-  (call-with-output-file "config.status"
-    (cut format <> "\
-#!/bin/sh
-[ \"$#\" == \"0\" ] && exec -c $0 \"\"
-~{export ~a\n~}
-exec ~a~{ ~a~}
-" (filter
-   (lambda (env)
-     (match (string-split env #\=)
-       ((or ("_" _) ("SHLVL" _)) #f)
-       (_ #t)))
-   (environ))
-(canonicalize-path (car (program-arguments)))
-(cdr (program-arguments))))
-  (chmod "config.status" #o755))
-
-(define* (check-dependency name lib #:optional required?)
-  (let ((has? (and (find-library-or-false lib) #t)))
-    (format (current-output-port)
-            "checking for dependency ~20,,,'.a~a\n"
-            name
-            (cond
-             (has? (colorize-string "OK" %found-color))
-             (required? (colorize-string "NO" %required-color))
-             (else (colorize-string "NO" %missing-color))))
-    has?))
-
-
-(define (make-configuration-file file-type port options)
-  (format (current-output-port)
-          "creating configuration file ~a\n" (port-filename port))
-  (export-options options (make file-type #:port port)))
-
-(define (options->hash-table options)
-  (letrec ((table (make-hash-table))
-           (option->hash-table
-            (lambda (option)
-              (hash-set! table
-                         (option-name option)
-                         (option-value option)))))
-    (for-each option->hash-table options)
-    table))
-
-(define template-regex (make-regexp "@([a-zA-Z_-]+)@"))
-
-(define (make-template-file tpl variables)
-  (format (current-output-port)
-          "creating template file ~a -> ~a\n"
-          (template-file-input tpl)
-          (template-file-output tpl))
-  (call-with-output-file (template-file-output tpl)
-    (lambda (output)
-      (call-with-input-file (template-file-input tpl)
-        (lambda (input)
-          (let lp ((line (get-line input)))
-            (unless (eof-object? line)
-              (regexp-substitute/global
-               output
-               template-regex
-               line
-               'pre
-               (lambda (m)
-                 (let ((var (match:substring m 1)))
-                   (or (hash-ref variables var)
-                       (raise-exception
-                        (make-exception
-                         (make-exception-with-irritants (list (port-filename input) var))
-                         (make-exception-with-message
-                          "Unknown template variable"))))))
-               'post)
-              (newline output)
-              (lp (get-line input))))))))
-  (chmod (template-file-output tpl)
-         (template-mode tpl)))
-
-(define (auto-detect-toolchain)
-
-  (define (auto-detect-toolchain% name)
-    (let ((found? (find-binary-or-false name)))
-      (format (current-output-port)
-              "looking for C toolchain ~20,,,'.a~a\n"
-              name
-              (if found?
-                  (colorize-string "OK" %found-color)
-                  (colorize-string "NO" %missing-color)))
-      (and found? name)))
-
-  (or (auto-detect-toolchain% "gcc")
-      (auto-detect-toolchain% "clang")
-      (auto-detect-toolchain% "cc")
-      (raise-exception
-       (make-exception
-        (make-external-error)
-        (make-exception-with-message
-         "Could not detect a valid C toolchain")))))
-
-
-;;; main
-(define (main% args)
-
-  (define hard-dependencies
-    '(("capstone"  . "libcapstone.so")
-      ("libdwarf"  . "libdw.so")
-      ("libunwind" . "libunwind-ptrace.so")
-      ("liburcu"   . "liburcu-bp.so")))
-
-  (for-each
-   (lambda (dep+lib)
-     (unless (check-dependency (car dep+lib) (cdr dep+lib) #t)
-       (raise-exception
-        (make-exception
-         (make-exception-with-irritants dep+lib)
-         (make-external-error)
-         (make-exception-with-message
-          "Missing hard dependency")))))
-   hard-dependencies)
-
-  (define toolchain (auto-detect-toolchain))
-
-  (define options
-    (parse-arguments!
-     (cdr args)
-     (append mk-options c-options)))
-
-  (define libpatch-variables
-    `(("LIBPATCH_VERSION" . "1.0.0")
-      ("CC"               . ,toolchain)))
-
-  (let ((variables (options->hash-table (filter mk-option? options))))
-    (for-each (lambda (name+value)
-                (hash-set! variables
-                           (car name+value)
-                           (cdr name+value)))
-              libpatch-variables)
-    (for-each (cut make-template-file <> variables) template-files))
-
-  (call-with-output-file ".config.mk"
-    (lambda (port)
-      (format port "\
-# Auto-detected
-CC=~a
-" toolchain)
-      (make-configuration-file <mk-file> port options)))
-
-  (call-with-output-file ".config.h"
-    (lambda (port)
-      (make-configuration-file <c-file> port options)))
-
-  (make-config-status))
+(define libpatch-configuration
+  (configuration
+   (unique-file "dev-env")
+   (arguments (cdr (program-arguments)))
+   (packages
+    (list
+     (package
+       (name "capstone"))
+     (package
+       (name "libdw"))
+     (package
+       (name "libunwind-ptrace"))
+     (package
+       (name "liburcu-bp"))
+     (package
+       (name "lttng-ust")
+       (required? #f))
+     (package
+       (name "dyninst")
+       (resolver
+        (lambda (this)
+          (let* ((lib (find-library "libdyninstAPI.so"))
+                 (header (find-header "BPatch.h"))
+                 (exists? (and lib header #t)))
+            (set! (package-exists? this) exists?)
+            (when exists?
+              (set! (package-libs-only-l this) "-ldyninstAPI")
+              (set! (package-libs-only-L this)
+                    (string-append "-L" (dirname lib)))
+              (set! (package-cflags-only-I this)
+                    (string-append "-I" (dirname header)))))))
+       (required? #f))))
+   (variables
+    (append
+     (list
+      (variable
+       (name "LIBPATCH_VERSION")
+       (value "1.0.0"))
+      (variable
+       (name "CC")
+       (value (delay (guess-c-toolchain))))
+      (variable
+       (name "CXX")
+       (value (delay (guess-c++-toolchain))))
+      (variable
+       (name "arch")
+       (value (delay (target-cpu))))
+      (variable
+       (name "with-tracepoints")
+       (value has-lttng-ust?))
+      (variable
+       (name "build-libftrace")
+       (value has-lttng-ust?))
+      (variable
+       (name "build-libcoverage")
+       (value #t))
+      (variable
+       (name "with-coverage")
+       (value #f))
+      (variable
+       (name "has-dyninst")
+       (value has-dyninst?))
+      (variable
+       (name "toolchain-support-falign")
+       (value (support-flags?
+               "-falign-functions"
+               "-falign-jumps"
+               "-falign-labels"
+               "-falign-loops"))))
+     %standard-directory-variables))
+   (options
+    (append
+     (list
+      (option
+       (switch "disable-tracepoints")
+       (synopsis "disable static tracepoints")
+       (action (make-simple-action "with-tracepoints" #f)))
+      (option
+       (switch "disable-ftrace-build")
+       (synopsis "do no build libftrace.so")
+       (action (make-simple-action "build-libftrace" #f)))
+      (option
+       (switch "disable-patch-coverage-build")
+       (synopsis "do not build libpatch-coverage.so")
+       (action (make-simple-action "build-libcoverage" #f)))
+      (option
+       (switch "with-coverage")
+       (synopsis "enable coverage of libpatch.so")
+       (action (make-simple-action "with-coverage" #t)))
+      (option
+       (switch "without-lttng")
+       (synopsis "disable any usage of LTTng")
+       (action (lambda _ (set! lttng-allowed? #f))))
+      (option
+       (switch "without-dyninst")
+       (synopsis "disable any usage of Dyninst for benchmarking")
+       (action (lambda _ (set! dyninst-allowed? #f)))))
+     %standard-directory-options))
+   (templates
+    (list
+     (template-file
+      (input "Makefile.in"))
+     (template-file
+      (input "etc/libpatch.pc.in"))
+     (template-file
+      (input "bin/ftrace.in")
+      (mode #o744))
+     (template-file
+      (input "bin/patch-coverage.in")
+      (mode #o744))
+     (template-file
+      (input "pre-inst-env.in")
+      (mode #o744))
+     (template-file
+      (input "inst-env.in")
+      (mode #o744))))
+   (config-files
+    (list
+     (c-config-file
+      (path ".config.h")
+      (namespace "CONFIG_"))
+     (scm-config-file
+      (path "config.scm")
+      (namespace "config"))))
+   (status-file
+    "config.status")))
 
 (define (main args)
   (with-exception-handler
       (lambda (exn)
-        (print-exception (current-error-port)
-                         #f
-                         (exception-kind exn)
-                         (exception-args exn))
-        (primitive-exit EXIT_FAILURE))
+        (if (eq? 'quit (exception-kind exn))
+            (raise-exception exn)
+            (begin
+              (print-exception (current-error-port)
+                               #f
+                               (exception-kind exn)
+                               (exception-args exn))
+              (primitive-exit EXIT_FAILURE))))
     (lambda ()
-      (main% args))))
-
-
-;;; Template files
-(define template-files
-  (list
-   (template-file
-    (input "etc/libpatch.pc.in"))
-   (template-file
-    (input "tests/test-compile-header.scm.in"))
-   (template-file
-    (input "scripts/ftrace.in")
-    (mode #o744))
-   (template-file
-    (input "scripts/patch-coverage.in")
-    (mode #o744))
-   (template-file
-    (input "pre-inst-env.in")
-    (mode #o744))))
-
-
-;;; C configuration.
-(define has-dyninst?
-  (check-dependency
-   "dyninst"
-   "libdyninstAPI.so"))
-
-(define has-lttng-ust?
-  (check-dependency
-   "lttng-ust"
-   "liblttng-ust.so"))
-
-(define c-options
-  (list
-   (c-option
-    (switch "tracepoints")
-    (feature? #t)
-    (name "ENABLE_TRACEPOINTS")
-    (value (delay has-lttng-ust?))
-    (synopsis "Enable static tracepoints"))
-   (c-option
-    (switch "ftrace")
-    (feature? #t)
-    (name "ENABLE_LIBFTRACE")
-    (value (delay has-lttng-ust?))
-    (synopsis "Compile libftrace.so"))
-   (c-option
-    (switch "patch-coverage")
-    (feature? #t)
-    (name "ENABLE_LIBCOVERAGE")
-    (value #t)
-    (synopsis "Compile libpatch-coverage.so"))
-   (c-option
-    (switch "coverage")
-    (feature? #t)
-    (name "ENABLE_COVERAGE")
-    (value #f)
-    (synopsis "Enable coverage with gcov"))
-   (c-option
-    (switch "dyninst")
-    (feature? #t)
-    (name "ENABLE_DYNINST_BENCHMARK")
-    (value (delay has-dyninst?))
-    (synopsis "Compile some benchmark tools for comparing against Dyninst"))))
-
-
-;;; Make configuration.
-(define mk-options
-  (let* ((prefix
-          (mk-option
-           (name "prefix")
-           (value "/usr/local")))
-         (exec-prefix
-          (mk-option
-           (name "exec-prefix")
-           (value
-            (delay (option-value prefix)))))
-         (datarootdir
-          (mk-option
-           (name "datarootdir")
-           (value (delay (string-append (option-value prefix) "/share")))))
-         (localstatedir
-          (mk-option
-           (name "localstatedir")
-           (value (delay (string-append (option-value prefix) "/var")))))
-         (docdir
-          (mk-option
-           (name "docdir")
-           (value (delay (string-append (option-value datarootdir)
-                                        "/doc/libpatch")))))
-         (mandir
-          (mk-option
-           (name "mandir")
-           (value (delay (string-append (option-value datarootdir) "/man"))))))
-    (list
-     prefix
-     exec-prefix
-     (mk-option
-      (name "bindir")
-      (value (delay (string-append (option-value exec-prefix) "/bin"))))
-     (mk-option
-      (name "sbindir")
-      (value (delay (string-append (option-value exec-prefix) "/sbin"))))
-     (mk-option
-      (name "libexecdir")
-      (value (delay (string-append (option-value exec-prefix) "/libexec"))))
-     datarootdir
-     (mk-option
-      (name "datadir")
-      (value (delay (option-value datarootdir))))
-     (mk-option
-      (name "sysconfdir")
-      (value (delay (string-append (option-value prefix) "/etc"))))
-     (mk-option
-      (name "sharedstatedir")
-      (value (delay (string-append (option-value prefix) "/com"))))
-     localstatedir
-     (mk-option
-      (name "runstatedir")
-      (value (delay (string-append (option-value localstatedir) "/run"))))
-     (mk-option
-      (name "includedir")
-      (value (delay (string-append (option-value prefix) "/include"))))
-     (mk-option
-      (name "oldincludedir")
-      (value "/usr/include"))
-     docdir
-     (mk-option
-      (name "infodir")
-      (value (delay (string-append (option-value datarootdir) "/info"))))
-     (mk-option
-      (name "htmldir")
-      (value (delay (option-value docdir))))
-     (mk-option
-      (name "dvidir")
-      (value (delay (option-value docdir))))
-     (mk-option
-      (name "pdfdir")
-      (value (delay (option-value docdir))))
-     (mk-option
-      (name "psdir")
-      (value (delay (option-value docdir))))
-     (mk-option
-      (name "libdir")
-      (value (delay (string-append (option-value exec-prefix) "/lib"))))
-     (mk-option
-      (name "lispdir")
-      (value (delay (string-append (option-value datarootdir)
-                                   "/emacs/site-lisp"))))
-     (mk-option
-      (name "localedir")
-      (value (delay (string-append (option-value datarootdir) "/locale"))))
-     mandir
-     (mk-option
-      (name "srcdir")
-      (value (delay (guess-srcdir)))
-      (synopsis "Set source directory (not supported)"))
-     (mk-option
-      (switch "target")
-      (name "arch")
-      (value (delay (guess-arch)))
-      (synopsis "Build for given architecture")))))
+      (call-with-values
+          (lambda ()
+            (configure libpatch-configuration))
+        (lambda (variables _ errors)
+          (with-nest-progress
+           "features summary"
+           (for-each
+            (match-lambda
+              ((feature-name . feature-description)
+               (let ((name+feature (assoc feature-name variables)))
+                 (if name+feature
+                     (progress "~a ~a"
+                               (if (cdr name+feature)
+                                   (colorize-string "OK" %enabled-color)
+                                   (colorize-string "NO" %disabled-color))
+                               feature-description)
+                     (raise-exception
+                      (make-exception
+                       (make-exception-with-origin
+                        "Features summary")
+                       (make-programming-error)
+                       (make-exception-with-irritants feature-name)
+                       (make-exception-with-message
+                        "Unknown feature")))))))
+            '(("build-libftrace" . "compile libftace.so")
+              ("build-libcoverage" . "compile libpatch-coverage.so")
+              ("with-coverage" . "compile libpatch.so with -fprofile-arch")
+              ("with-tracepoints" . "compile libpatch.so with lttng-ust tracepoints"))))
+          (exit (if (null? errors)
+                    EXIT_SUCCESS
+                    EXIT_FAILURE)))))))

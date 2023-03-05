@@ -1,13 +1,29 @@
-(use-modules
- (ice-9 exceptions)
- (libpatch module)
- (libpatch patch)
- ((libpatch ffi) #:prefix ffi:)
- (system foreign)
- (system foreign-library)
- (srfi srfi-1)
- (srfi srfi-26)
- (srfi srfi-64))
+(define-module (tests common)
+  #:use-module (ice-9 exceptions)
+  #:use-module (libpatch module)
+  #:use-module (libpatch patch)
+  #:use-module ((libpatch ffi) #:prefix ffi:)
+  #:use-module (system foreign)
+  #:use-module (system foreign-library)
+  #:use-module (srfi srfi-1)
+  #:use-module (srfi srfi-26)
+  #:use-module (srfi srfi-64)
+  #:declarative? #f
+  #:export (arch
+            config
+            const-config
+            default-target
+            libtest
+            libtest-addr
+            malloc
+            null-handler
+            on-panic
+            patch-me
+            patch-me-leaf
+            repeat
+            risc?
+            shuffle
+            test-patch-error))
 
 (define-syntax-rule (repeat N expr expr* ...)
   (let lp ((n N) (lst '()))

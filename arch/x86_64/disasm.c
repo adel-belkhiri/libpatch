@@ -9,7 +9,7 @@
 #include "core/disasm.h"
 #include "utils/buf.h"
 
-static uptr *annotate_bb(uptr *bb_entries, const struct dfunc *dfunc, uptr addr)
+static uptr *annotate_bb(uptr *bb_entries, uptr addr)
 {
 	buf_push(bb_entries, &addr);
 
@@ -82,7 +82,7 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 		for (size_t gi=0; gi<detail->groups_count; ++gi) {
 			switch (detail->groups[gi]) {
 			case CS_GRP_CALL:
-				bb_entries = annotate_bb(bb_entries, dfunc,
+				bb_entries = annotate_bb(bb_entries,
 							 insn->address + insn->size);
 				break;
 			case CS_GRP_JUMP:
@@ -98,9 +98,8 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 				assert(1 == x86->op_count);
 				assert(X86_OP_IMM == x86->operands[0].type);
 				bb_entries = annotate_bb(bb_entries,
-							 dfunc,
 							 x86->operands[0].imm);
-				bb_entries = annotate_bb(bb_entries, dfunc,
+				bb_entries = annotate_bb(bb_entries,
 							 insn->address +
 							 insn->size);
 				break;

@@ -23,8 +23,6 @@
 static void probe(struct patch_probe_context *ctx, bool ret);
 extern int func(int x);
 
-#define array_size(ARR) (sizeof(ARR) / sizeof(ARR[0]))
-
 #define die(FMT, ARGS...)				\
 	({						\
 		fprintf(stderr, FMT "\n", ##ARGS);	\

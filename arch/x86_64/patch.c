@@ -53,7 +53,7 @@ static inline void store_patch_head(struct patch_struct *patch, u8 byte)
 	store_byte(patch_head(patch), byte);
 }
 
-static void store_jmp(struct patch_struct *patch, uptr at)
+static void store_jmp(uptr at)
 {
 	store_byte(at, 0xe9);
 }
@@ -897,7 +897,7 @@ found_hole:
 	memset(cast(void*, tgt_addr.wr - (target - nop_begin)),
 	       trap_byte, target - nop_begin);
 
-	store_jmp(patch, cast(uptr, tgt_addr.wr));
+	store_jmp(cast(uptr, tgt_addr.wr));
 	memcpy(cast(void*, tgt_addr.wr + 1), &big_off, sizeof(big_off));
 
 	patch->arch.algo      = ARCH_ALGO_NOP_JMP;
@@ -1123,20 +1123,6 @@ static patch_err check_head(const struct patch_struct *patch)
 	return (is_insn_patchable(patch_insn(patch, 0)) ?
 		PATCH_OK :
 		PATCH_EFAIL);
-}
-
-static const char *fmt_algo(enum patch_arch_algo algo)
-{
-	switch (algo) {
-	case ARCH_ALGO_NONE:        return "none";
-	case ARCH_ALGO_FIT:         return "fit";
-	case ARCH_ALGO_PUNNING:     return "punning";
-	case ARCH_ALGO_ALIAS:       return "alias";
-	case ARCH_ALGO_NOP_JMP_FIT: return "nop-fit";
-	case ARCH_ALGO_NOP_JMP:     return "nop";
-	}
-
-	panic("Invalid algorithm: %d", algo);
 }
 
 static size_t list_instruction_sizes_around(const struct patch_struct *patch,

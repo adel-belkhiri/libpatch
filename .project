@@ -32,8 +32,11 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
 
 (base-cflags
  (or (false-if-exception
-      (module-variable (resolve-interface '(config))
-                       "CFLAGS"))
+      (string-split
+       (variable-ref
+        (module-variable (resolve-interface '(config))
+                         'CFLAGS))
+       #\space))
      '("-O2"
        "-g"
        "-Wall" "-Wextra" "-Werror"

@@ -254,8 +254,8 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
     libtest
     libftrace
     libpatch-coverage)
-;   benchmarks
- ;  dyninst-wrappers
+   benchmarks
+   dyninst-wrappers
    examples
    native-tests
    guile-modules))

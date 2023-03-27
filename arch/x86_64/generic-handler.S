@@ -24,14 +24,15 @@ generic_handler:
 	endbr64
 	/*
 	 * [ctx...]:   <- SP
-	 * 0x90(%rsp): flags
-	 * 0x98(%rsp): PC (trampoline)
-	 * 0xa0(%rsp): %rdi
+	 * 0x98(%rsp): flags
+	 * 0xa0(%rsp): PC (trampoline)
+	 * 0xa8(%rsp): %rdi
+	 * 0xb0(%rsp): [preseved red-zone] (128 bytes)
 	 */
 	pushf
 	.cfi_adjust_cfa_offset 0x8
-	sub $0x90, %rsp
-	.cfi_adjust_cfa_offset 0x90
+	sub $0x98, %rsp
+	.cfi_adjust_cfa_offset 0x98
 
 	/* gregs */
 	movq %rax,   16(%rsp)
@@ -41,7 +42,7 @@ generic_handler:
 	movq %rsi,   48(%rsp)
 
 	/* Real %rdi is on the stack. */
-	movq 0xa0(%rsp), %rsi
+	movq 0xa8(%rsp), %rsi
 	movq %rsi, 56(%rsp)
 
 	movq %rbp,   64(%rsp)
@@ -54,8 +55,8 @@ generic_handler:
 	movq %r14,   120(%rsp)
 	movq %r15,   128(%rsp)
 
-	/* Stack pointer. (0xa8 + 128 [redzone]) */
-	lea 0x128(%rsp), %rsi
+	/* Stack pointer. (0xb0 + 128 [redzone]) */
+	lea 0x130(%rsp), %rsi
 	movq %rsi, 8(%rsp)
 
 	/* Pass context as second parameter. */
@@ -64,6 +65,23 @@ generic_handler:
 	/* Use preserved register as base. */
 	movq %rsp, %rbp
 	.cfi_def_cfa_register %rbp
+
+	/* Extended states location in context. */
+	lea 144(%rsp), %rbx
+
+	/* Save extended states. */
+	sub xsave_max_size(%rip), %rsp
+	andq $0xffffffffffffffc0, %rsp
+	mov $0xffffffff, %eax
+	mov $0xffffffff, %edx
+	/* Clear XSTATE_BV and XCOMP_BV and bytes 23:8. */
+	xor %r12, %r12
+	mov %r12, 512(%rsp)
+	mov %r12, 520(%rsp)
+	mov %r12, 528(%rsp)
+	xsave (%rsp)
+	mov %rsp, (%rbx)
+	mov %rsp, %rbx
 
 	/*
 	 * Save original stack pointer.
@@ -77,12 +95,19 @@ generic_handler:
 
 	call dynamic_tp_entry
 
+	/* Keep continuation. */
+	mov %rax, %rdi
+	/* Restore extended states. */
+	mov $0xffffffff, %eax
+	mov $0xffffffff, %edx
+	xrstor (%rbx)
+
 	/* Restore original stack pointer. */
 	pop %rsp
 	.cfi_def_cfa_register %rsp
 
 	/* Store continuation (OLX). */
-	movq %rax, 0x98(%rsp)
+	movq %rdi, 0xa0(%rsp)
 
 	/* Restore gregs. */
 	movq 16(%rsp),	%rax
@@ -90,8 +115,8 @@ generic_handler:
 	movq 32(%rsp),	%rcx
 	movq 40(%rsp),	%rdx
 	movq 48(%rsp),	%rsi
-	movq 56(%rsp),  %rdi
-	movq 64(%rsp),  %rbp
+	movq 56(%rsp),	%rdi
+	movq 64(%rsp),	%rbp
 	movq 72(%rsp),	%r8
 	movq 80(%rsp),	%r9
 	movq 88(%rsp),	%r10
@@ -102,11 +127,11 @@ generic_handler:
 	movq 128(%rsp), %r15
 
 	/* Restore stack and flags. */
-	add $0x90, %rsp
-	.cfi_adjust_cfa_offset -0x90
+	add $0x98, %rsp
+	.cfi_adjust_cfa_offset -0x98
 	popf
 	.cfi_adjust_cfa_offset -0x8
 
-        /* rdi + red zone */
+	/* rdi + red zone */
 	retq $0x88
 	.cfi_endproc

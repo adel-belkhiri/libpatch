@@ -96,10 +96,142 @@ static void fini_sigtrap(void)
 	sigaction(trap_sig, &act, NULL);
 }
 
+static inline void cpuid(u32 in_eax, u32 in_ecx,
+			 u32 *out_eax, u32 *out_ebx,
+			 u32 *out_ecx, u32 *out_edx)
+{
+	register u32 eax asm ("eax") = in_eax;
+	register u32 ebx asm ("ebx");
+	register u32 ecx asm ("ecx") = in_ecx;;
+	register u32 edx asm ("edx");
+
+	asm volatile ("cpuid"
+		      : "+r" (eax), "=r" (ebx), "+r" (ecx), "=r" (edx)
+		      :
+		      :);
+
+	if (out_eax) {
+		*out_eax = eax;
+	}
+
+	if (out_ebx) {
+		*out_ebx = ebx;
+	}
+
+	if (out_ecx) {
+		*out_ecx = ecx;
+	}
+
+	if (out_edx) {
+		*out_edx = edx;
+	}
+}
+
+struct xstate_component {
+	u32  offset;
+	u32  size;
+};
+
+#define CPUID_XSAVE_FEATURE (1 << 26)
+
+u64 xsave_bitmap;
+u32 xsave_max_size;
+
+struct xstate_component xstate_components[64];
+
+static patch_err init_xstates(void)
+{
+	u32 xsave_bitmap_hi, xsave_bitmap_lo;
+	u32 features;
+	patch_err ret;
+
+	cpuid(1, 0,
+	      NULL,
+	      NULL,
+	      &features,
+	      NULL);
+
+	if (CPUID_XSAVE_FEATURE != (features & CPUID_XSAVE_FEATURE)) {
+		ret = PATCH_EFAIL;
+		goto out;
+
+	}
+
+	cpuid(0xd, 0,
+	      &xsave_bitmap_lo,
+	      NULL,
+	      &xsave_max_size,
+	      &xsave_bitmap_hi);
+
+	xsave_bitmap = ((cast(u64, xsave_bitmap_hi) << 32) |
+			cast(u64, xsave_bitmap_lo));
+
+	/* x87/SSE state is fixed. */
+	for (size_t k=0; k<2; ++k) {
+		xstate_components[k].offset = 0;
+		xstate_components[k].size   = 512;
+	}
+
+	for (size_t k=2; k<array_size(xstate_components); ++k) {
+		cpuid(0xd, k,
+		      &xstate_components[k].size,
+		      &xstate_components[k].offset,
+		      NULL, NULL);
+
+	}
+	ret = PATCH_OK;
+out:
+	return ret;
+}
+
+__public
+patch_err patch_x86_64_state_component(void *extended_states, uint8_t i,
+				       void **state, size_t *size)
+{
+	patch_err ret = PATCH_BUG;
+
+	if (i < 2) {
+		*state = extended_states;
+		*size  = 512;
+		goto out;
+	}
+
+	if (unlikely(i >= 64)) {
+		ret = PATCH_EINVAL;
+		goto out;
+	}
+
+	if (0 == (xsave_bitmap & (1 << i))) {
+		ret = PATCH_ENOTSUP;
+		goto out;
+	}
+
+	if (unlikely(0 == xstate_components[i].offset)) {
+		ret = PATCH_ENOTSUP;
+		goto out;
+	}
+
+	*state = extended_states + xstate_components[i].offset;
+
+	if (size) {
+		*size = xstate_components[i].size;
+	}
+
+	ret = PATCH_OK;
+out:
+	return ret;
+}
+
 patch_err patch_init_arch(const patch_opt *opts, size_t opts_cnt)
 {
 	patch_err err;
 	bool success;
+
+	err = init_xstates();
+
+	if (PATCH_OK != err) {
+		goto out;
+	}
 
 	for (size_t i=0; i<opts_cnt; ++i) {
 		switch (opts[i].what) {

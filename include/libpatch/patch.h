@@ -10,6 +10,24 @@
 #include <stddef.h>
 #include <stdint.h>
 
+typedef enum patch_err {
+	PATCH_BUG = -1,		/*< Internal use only.	        */
+	PATCH_OK,
+	PATCH_EINVAL,		/*< Invalid arguments passed.   */
+	PATCH_ENOTSUP,		/*< Operation not supported.    */
+	PATCH_EFINI,		/*< Error while finalization.   */
+	PATCH_EFAIL,		/*< Fail to patch.	        */
+	PATCH_ESYS,		/*< System error.	        */
+	PATCH_ECONF,		/*< Error while configuring.    */
+	PATCH_ENEXIST,		/*< Patch does not exist.       */
+	PATCH_EEXIST,		/*< Patch already exist.        */
+	PATCH_EDISASM,		/*< Disassembler error.	        */
+	PATCH_EDWARF,		/*< Dwarf error.                */
+	PATCH_EINIT,		/*< Library is not initialiezd. */
+	PATCH_ETRAMP,           /*< Trampoline [de]allocation.  */
+	PATCH_EGC,		/*< Garbage collecot process.   */
+} patch_err;
+
 #if __x86_64__
 #  include <libpatch/x86_64/patch.h>
 #endif
@@ -47,25 +65,6 @@
  */
 #define PATCH_COROUTINE_MAIN NULL
 
-
-typedef enum patch_err {
-	PATCH_BUG = -1,		/*< Internal use only.	        */
-	PATCH_OK,
-	PATCH_EINVAL,		/*< Invalid arguments passed.   */
-	PATCH_ENOTSUP,		/*< Operation not supported.    */
-	PATCH_EFINI,		/*< Error while finalization.   */
-	PATCH_EFAIL,		/*< Fail to patch.	        */
-	PATCH_ESYS,		/*< System error.	        */
-	PATCH_ECONF,		/*< Error while configuring.    */
-	PATCH_ENEXIST,		/*< Patch does not exist.       */
-	PATCH_EEXIST,		/*< Patch already exist.        */
-	PATCH_EDISASM,		/*< Disassembler error.	        */
-	PATCH_EDWARF,		/*< Dwarf error.                */
-	PATCH_EINIT,		/*< Library is not initialiezd. */
-	PATCH_ETRAMP,           /*< Trampoline [de]allocation.  */
-	PATCH_EGC,		/*< Garbage collecot process.   */
-} patch_err;
-
 typedef struct patch_result {
 	void       *data;
 	uint64_t    cookie;
@@ -77,6 +76,7 @@ struct patch_probe_context {
 	patch_reg sp;				   /*< Stack pointer.		  */
 	patch_reg gregs[PATCH_ARCH_GREGS_COUNT];   /*< General purpose registers. */
 	void *user_data;			   /*< Custom user data.	  */
+	void *extended_states;
 	patch_reg status;			   /*< Flags register.		  */
 };
 

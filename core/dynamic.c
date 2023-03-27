@@ -130,6 +130,7 @@ out:
 	return ret;
 }
 
+
 static void restore_frame(const struct ret_handler_info *info)
 {
 	*(info->pc_origin) = info->original_pc;

@@ -117,7 +117,7 @@
     (apply
      (if (parallel-build?)
          invoke/parallel
-         invoke/parallel)
+         invoke/serial)
      (list
       header
       (car real-args)

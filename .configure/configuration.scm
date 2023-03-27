@@ -87,7 +87,7 @@
 #!/bin/sh
 [ \"$#\" == \"0\" ] && exec -c $0 \"\"
 ~{export ~a\n~}
-exec ~a~{ ~a~}
+exec ~a~{ '~a'~}
 "
          (sort
           (map

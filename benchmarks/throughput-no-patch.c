@@ -38,6 +38,8 @@ static void usage(void)
 
 static size_t max_stack_depth;
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winfinite-recursion"
 static void *do_spin_increment(uint64_t *counter, size_t depth)
 {
 	/* Force huge stack frame to punish libpatch. */
@@ -52,7 +54,7 @@ static void *do_spin_increment(uint64_t *counter, size_t depth)
 
 	return NULL;
 }
-
+#pragma GCC diagnostic pop
 
 static void *spin_increment(void *raw_counter)
 {

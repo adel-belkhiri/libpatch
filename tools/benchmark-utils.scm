@@ -1,11 +1,23 @@
-;;; IMPORT ME.
-
-(use-modules
- (ice-9 match)
- (ice-9 popen)
- (ice-9 textual-ports)
- (ice-9 top-repl)
- (srfi srfi-37))
+(define-module (tools benchmark-utils)
+  #:use-module (ice-9 match)
+  #:use-module (ice-9 popen)
+  #:use-module (ice-9 textual-ports)
+  #:use-module (ice-9 top-repl)
+  #:use-module (json)
+  #:use-module (srfi srfi-26)
+  #:use-module (srfi srfi-37)
+  #:export (abort?
+            bytes->mega-bytes
+            make-simple-option
+            with-environment
+            make-tmpfile
+            average
+            standard-deviation
+            printf
+            eprintf
+            launch-repl
+            gnuplot
+            print-benchmark/json))
 
 ;;; Helpers.
 (define (abort?)
@@ -40,21 +52,6 @@
               (transform value)
               options)
              args))))
-
-(define find-binary
-  (let ((paths (string-split (getenv "PATH") #\:)))
-    (lambda (name)
-      (let/ec return
-        (for-each (lambda (path)
-                    (let ((try (string-append path "/" name)))
-                      (when (file-exists? try)
-                        (return try))))
-                  paths)
-        (raise-exception
-         (make-exception
-          (make-external-error)
-          (make-exception-with-irritants name)
-          (make-exception-with-message "Could not find binary in PATH")))))))
 
 (define-syntax-rule (with-environment ((name value) ...) expr expr* ...)
   (dynamic-wind
@@ -130,6 +127,5 @@
 
 ;;; Formatters.
 (define (print-benchmark/json path data)
-  (use-modules (json))
   (call-with-output-file path
     (cut scm->json data <> #:pretty #t)))

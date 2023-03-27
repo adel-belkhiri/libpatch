@@ -4,6 +4,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
+ (ice-9 control)
  (ice-9 exceptions)
  (ice-9 format)
  (ice-9 match)
@@ -14,9 +15,9 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (ice-9 threads)
  (srfi srfi-1)
  (srfi srfi-26)
- (srfi srfi-37))
-
-(include-from-path "tools/benchmark-utils.scm")
+ (srfi srfi-37)
+ (tools utils)
+ (tools benchmark-utils))
 
 (define *benchmarks*
   '("base"
@@ -28,14 +29,14 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
     "dyninst-ret"
     "gdb"))
 
-(define benchmark-program
-  (canonicalize-path "./tools/benchmark"))
+(define micro-benchmark-program
+  (find-binary "micro"))
 
-(define benchmark-nopatch-program
-  (canonicalize-path "./tools/benchmark-nopatch"))
+(define micro-benchmark-no-patch-program
+  (find-binary "micro-no-patch"))
 
-(define dyninst-program
-  (canonicalize-path "./tools/dyninst"))
+(define dyninst-wrapper
+  (find-binary "dyninst"))
 
 (define (reset-tracing)
   (false-if-exception
@@ -123,28 +124,28 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   (reset-tracing)
   (match name
     ((or "base" "libpatch" "libpatch-ret")
-     (run-benchmark% (list benchmark-program name loop thread)))
+     (run-benchmark% (list micro-benchmark-program name loop thread)))
     ("uprobe"
      (dynamic-wind
-       (lambda () (init-uprobe benchmark-program "powmod"))
-       (lambda () (run-benchmark% (list benchmark-program "base" loop thread)))
+       (lambda () (init-uprobe micro-benchmark-program "powmod"))
+       (lambda () (run-benchmark% (list micro-benchmark-program "base" loop thread)))
        fini-uprobe))
     ("uprobe-ret"
      (dynamic-wind
-       (lambda () (init-uprobe benchmark-program "powmod" #:ret? #t))
-       (lambda () (run-benchmark% (list benchmark-program "base" loop thread)))
+       (lambda () (init-uprobe micro-benchmark-program "powmod" #:ret? #t))
+       (lambda () (run-benchmark% (list micro-benchmark-program "base" loop thread)))
        fini-uprobe))
     ((or "dyninst" "dyninst-ret")
-     (run-benchmark% (list dyninst-program
+     (run-benchmark% (list dyninst-wrapper
                            name
-                           benchmark-nopatch-program
+                           micro-benchmark-no-patch-program
                            "base" loop thread)))
     ("gdb"
      (let ((gdbserver:port 55555))
        (run-benchmark%
         (list "gdbserver"
               (format #f ":~a" gdbserver:port)
-              benchmark-program
+              micro-benchmark-program
               "base"
               loop thread)
         #:before-wait

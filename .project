@@ -282,7 +282,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
         "test-natives.scm"
         "test-op.scm"))))
 
-  (define test-driver (string-append conf:srcdir "/tools/test-driver"))
+  (define test-driver (string-append conf:srcdir "/scripts/test-driver"))
 
   (define (run-test name)
     (mkdir-p (string-append conf:builddir "/tests"))

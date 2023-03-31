@@ -283,6 +283,18 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
      '("stress.c"
        "tail-call.c"))))
 
+(define manpages
+  (map
+   (lambda (source)
+     (manpage
+      (enabled? conf:build-manpages)
+      (highlight? conf:manpages-source-highlight)
+      (inputs
+       (list source))
+      (output
+       (string-replace-substring source ".org" ""))))
+   '("doc/man/man3/libpatch.3.org")))
+
 (define every-outputs
   (append
    (list
@@ -293,6 +305,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
    benchmarks
    dyninst-wrappers
    examples
+   manpages
    native-tests
    guile-modules))
 

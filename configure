@@ -62,31 +62,31 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
    (packages
     (list
      (package
-       (name "capstone"))
+      (name "capstone"))
      (package
-       (name "libdw"))
+      (name "libdw"))
      (package
-       (name "libunwind-ptrace"))
+      (name "libunwind-ptrace"))
      (package
-       (name "liburcu-bp"))
+      (name "liburcu-bp"))
      (package
-       (name "lttng-ust")
-       (required? #f))
+      (name "lttng-ust")
+      (required? #f))
      (package
-       (name "dyninst")
-       (resolver
-        (lambda (this)
-          (let* ((lib (find-library "libdyninstAPI.so"))
-                 (header (find-header "BPatch.h"))
-                 (exists? (and lib header #t)))
-            (set! (package-exists? this) exists?)
-            (when exists?
-              (set! (package-libs-only-l this) "-ldyninstAPI")
-              (set! (package-libs-only-L this)
-                    (string-append "-L" (dirname lib)))
-              (set! (package-cflags-only-I this)
-                    (string-append "-I" (dirname header)))))))
-       (required? #f))))
+      (name "dyninst")
+      (resolver
+       (lambda (this)
+         (let* ((lib (find-library "libdyninstAPI.so"))
+                (header (find-header "BPatch.h"))
+                (exists? (and lib header #t)))
+           (set! (package-exists? this) exists?)
+           (when exists?
+             (set! (package-libs-only-l this) "-ldyninstAPI")
+             (set! (package-libs-only-L this)
+                   (string-append "-L" (dirname lib)))
+             (set! (package-cflags-only-I this)
+                   (string-append "-I" (dirname header)))))))
+      (required? #f))))
    (variables
     (append
      (list
@@ -118,11 +118,20 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
        (name "build-libcoverage")
        (value #t))
       (variable
+       (name "build-manpages")
+       (value (delay (and (find-binary "emacs") #t))))
+      (variable
+       (name "manpages-source-highlight")
+       (value (delay (and (find-binary "source-highlight") #t))))
+      (variable
        (name "with-coverage")
        (value #f))
       (variable
        (name "has-dyninst")
        (value has-dyninst?))
+      (variable
+       (name "build-benchmarks")
+       (value #t))
       (variable
        (name "toolchain-support-falign")
        (value (support-flags?
@@ -157,6 +166,10 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
        (switch "with-coverage")
        (synopsis "enable coverage of libpatch.so")
        (action (make-simple-action "with-coverage" #t)))
+      (option
+       (switch "without-manpages")
+       (synopsis "disable manpages generation")
+       (action (make-simple-action "build-manpages" #f)))
       (option
        (switch "without-lttng")
        (synopsis "disable any usage of LTTng")
@@ -235,10 +248,12 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
                        (make-exception-with-irritants feature-name)
                        (make-exception-with-message
                         "Unknown feature")))))))
-            '(("build-libftrace"   . "compile libftace.so")
+            '(("build-benchmarks" . "compile benchmarks")
+              ("build-libftrace" . "compile libftace.so")
               ("build-libcoverage" . "compile libpatch-coverage.so")
-              ("with-coverage"     . "compile libpatch.so with -fprofile-arch")
-              ("with-tracepoints"  . "compile libpatch.so with lttng-ust tracepoints"))))
+              ("build-manpages" . "generate man pages")
+              ("with-coverage" . "compile libpatch.so with -fprofile-arch")
+              ("with-tracepoints" . "compile libpatch.so with lttng-ust tracepoints"))))
           (exit (if (null? errors)
                     EXIT_SUCCESS
                     EXIT_FAILURE)))))))

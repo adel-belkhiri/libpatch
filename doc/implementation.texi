@@ -1,7 +1,0 @@
-@node Implementation Details
-@chapter Implementation Details
-
-@c Local Variables:
-@c mode: texinfo
-@c TeX-master: "libpatch"
-@c End:

@@ -30,6 +30,7 @@
             generate-file
             guile-module
             install!
+            manpage
             parallel-build?
             require
             reset!
@@ -116,9 +117,10 @@
          #:output (or stdout (current-output-port))))
 
 (define* (invoke% header args stdout)
-  (let ((real-args (filter string-not-null?
-                           (append-map
-                            (cut string-split <> #\space) args))))
+  (let ((real-args
+         (filter string-not-null?
+                 (append-map
+                  (cut string-split <> #\space) args))))
     (apply
      (if (parallel-build?)
          invoke/parallel
@@ -193,10 +195,41 @@
            (cond
             ((string? input)
              (string-append (srcdir) "/" input))
-            (else input)))
+            (else input))))))
+
+(define-configure-class <manpage> (<buildable>)
+  (highlight?
+   #:getter manpage-highlight?
+   #:init-value #f
+   #:init-keyword #:highlight?
+   #:type boolean?))
+
+(define-method (initialize (this <manpage>) initargs)
+  (next-method)
+  (set! (inputs-of this)
+        (map
+         (cut string-append (srcdir) "/" <>)
          (inputs-of this)))
   (set! (output-of this)
-        (string-append (builddir) "/" (output-of this))))
+        (string-append (builddir) p"/" (output-of this))))
+
+(define-method (build (this <manpage>)
+                      (inputs <list>)
+                      (output <string>))
+  (mkdir-p (dirname output))
+  (invoke (format #f "MAN\t~a" output)
+          (list "emacs"
+                (car inputs)
+                "--quick"
+                "--batch"
+                (format #f "--eval=
+(progn
+  (require 'ox-man)
+  (setq org-man-source-highlight ~a)
+  (org-export-to-file 'man \"~a\"))
+"
+                        (if (manpage-highlight? this) 't 'nil)
+                        output))))
 
 (define-configure-class <guile-module> (<buildable>)
   (load-paths

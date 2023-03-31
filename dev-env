@@ -4,6 +4,7 @@ guix shell                        \
      --development libpatch       \
      coreutils                    \
      dyninst                      \
+     emacs-no-x                   \
      gdb                          \
      gdb:debug                    \
      git                          \
@@ -17,8 +18,10 @@ guix shell                        \
      less                         \
      lttng-tools                  \
      lttng-ust                    \
+     man-db                       \
      perf                         \
      procps                       \
+     source-highlight             \
      strace                       \
      uftrace                      \
      -- $@

@@ -220,7 +220,7 @@
                 ":"
                 'infix))
              "GUILE_AUTO_COMPILE=0"))
-          #:stdout (tmpfile)))
+          #:stdout the-null-port))
 
 (define-method (build (this <guile-module>)
                       (input <list>)
@@ -377,6 +377,30 @@
    (cflags (c-binary-cflags bin))
    (pic? (c-binary-shared? bin))))
 
+(define (make-dependencies-flags-getter . types)
+  (lambda (bin)
+    (append-map
+     (lambda (dep)
+       (append-map
+        (lambda (type)
+          (string-split
+           (assq-ref dep type)
+           #\space))
+        types))
+     (c-binary-external-dependencies bin))))
+
+(define dependencies-cppflags
+  (make-dependencies-flags-getter 'cflags-only-I))
+
+(define dependencies-cflags
+  (make-dependencies-flags-getter 'cflags-only-other))
+
+(define dependencies-ldflags
+  (make-dependencies-flags-getter 'libs-only-L 'libs-only-other))
+
+(define dependencies-libs
+  (make-dependencies-flags-getter 'libs-only-l))
+
 (define-method (initialize (bin <c-binary>) initargs)
   (next-method)
   (set! (c-binary-external-dependencies bin)
@@ -385,28 +409,22 @@
   (set! (c-binary-cppflags bin)
         (append
          (base-cppflags)
-         (map (cut assq-ref <> 'cflags-only-I)
-              (c-binary-external-dependencies bin))
+         (dependencies-cppflags bin)
          (c-binary-cppflags bin)))
   (set! (c-binary-cflags bin)
         (append
          (base-cflags)
-         (map (cut assq-ref <> 'cflags-only-other)
-              (c-binary-external-dependencies bin))
+         (dependencies-cflags bin)
          (c-binary-cflags bin)))
   (set! (c-binary-ldflags bin)
         (append
          (base-ldflags)
-         (map (cut assq-ref <> 'libs-only-L)
-              (c-binary-external-dependencies bin))
-         (map (cut assq-ref <> 'libs-only-other)
-              (c-binary-external-dependencies bin))
+         (dependencies-ldflags bin)
          (c-binary-ldflags bin)))
   (set! (c-binary-libs bin)
         (append
          (base-libs)
-         (map (cut assq-ref <> 'libs-only-l)
-              (c-binary-external-dependencies bin))
+         (dependencies-libs bin)
          (c-binary-libs bin)))
   (set! (inputs-of bin)
         (map
@@ -555,7 +573,7 @@
   (let ((file (output-of this)))
     (when (file-exists? file)
       (format (current-output-port)
-              "\tRM\t~a\n" file)
+        "\tRM\t~a\n" file)
       (false-if-exception (delete-file file)))))
 
 (define-method (clean! (stuffs <list>))

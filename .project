@@ -161,6 +161,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
            (libs (cdr source+libs)))
        (list
         (c-binary
+         (enabled? conf:build-benchmarks)
          (inputs (list source libpatch))
          (ldflags (list "-Llib" rpath))
          (libs libs)
@@ -169,7 +170,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
                        (string-drop-right source 2)
                        "-no-patch.c")))
           (c-binary
-           (enabled? conf:has-dyninst)
+           (enabled? (and conf:build-benchmarks conf:has-dyninst))
            (inputs (list source))
            (libs libs)
            (output (string-drop-right source 2)))))))

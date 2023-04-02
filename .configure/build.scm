@@ -47,6 +47,11 @@
 
 (define parallel-build? (make-parameter #t))
 
+(define diagnostics-color
+  (if (isatty? (current-output-port))
+      "-fdiagnostics-color=always"
+      "-fdiagnostics-color=never"))
+
 (define (make-file-converter suffix)
   (lambda (file)
     (let ((k (string-rindex file #\.)))
@@ -282,7 +287,7 @@
             (("*.c" "*.cpp")
              (list (toolchain-of this)
                    (c-object-cppflags this) "-MMD"
-                   "-fdiagnostics-color=always"
+                   diagnostics-color
                    (c-object-cflags this)
                    (if (c-object-pic? this) "-fPIC" "")
                    "-c"
@@ -290,7 +295,7 @@
                    output
                    input))
             (("*.S" "*.s")
-             (list (toolchain-of this) "-fdiagnostics-color=always"
+             (list (toolchain-of this) diagnostics-color
                    "-c" "-o" output input))
             (else
              (raise-exception
@@ -467,7 +472,7 @@
      (format #f "LINK\t~a" output)
      (list (toolchain-of this)
            (c-binary-cppflags this)
-           "-fdiagnostics-color=always"
+           diagnostics-color
            (c-binary-cflags this)
            (c-binary-ldflags this)
            (if (c-binary-library? this)

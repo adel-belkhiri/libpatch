@@ -4,7 +4,7 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
-#include <capstone/capstone.h>
+#include <capstone.h>
 
 #include "core/internal.h"
 #include "utils/list.h"

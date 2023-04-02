@@ -48,7 +48,7 @@
                   (colorize-string "NO" %missing-color)
                   guess
                   found))
-    (and found (basename found))))
+    found))
 
 (define (guess-c-toolchain)
   (with-nest-progress

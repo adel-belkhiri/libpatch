@@ -91,6 +91,12 @@
 
 (define-method (export-variable (conf <c-config-file>)
                                 (name <string>)
+                                (value <list>))
+  ;; NO OP.
+  #f)
+
+(define-method (export-variable (conf <c-config-file>)
+                                (name <string>)
                                 (pkg <package>))
   ;; NO OP.
   #f)

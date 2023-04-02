@@ -1,0 +1,270 @@
+#+TITLE: patch_make
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_make - create a new patch
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  #define PATCH_REGS_ALL
+
+  enum patch_location {
+          PATCH_LOCATION_ABSOLUTE,
+          PATCH_LOCATION_RANGE,
+          PATCH_LOCATION_NEIGHBOURHOOD,
+          PATCH_LOCATION_SEQUENCE,
+  };
+
+  enum patch_location_direction {
+          PATCH_LOCATION_FORWARD,
+          PATCH_LOCATION_BACKWARD,
+  };
+
+  enum patch_location_algorithm {
+          PATCH_LOCATION_FIRST,
+          PATCH_LOCATION_BEST,
+  };
+
+  struct patch_location {
+          enum patch_location           type;
+          enum patch_location_direction direction;
+          enum patch_location_algorithm algorithm;
+          union {
+                  uintptr_t absolute_address;
+                  struct {
+                          uintptr_t lower_limit;
+                          uintptr_t upper_limit;
+                  } range;
+                  struct {
+                          uintptr_t lower_limit;
+                          uintptr_t around;
+                          uintptr_t upper_limit;
+                  } neighbourhood;
+                  struct {
+                          size_t    addresses_count;
+                          uintptr_t addresses;
+                  } sequence;
+          };
+  };
+
+  struct patch_exec_context {
+          patch_reg  program_counter;
+          patch_reg  stack_pointer;
+          patch_reg  general_purpose_registers[PATCH_ARCH_GREGS_COUNT];
+          void      *user_data;
+          void      *extended_states;
+          patch_reg  status_register;
+  };
+
+  struct patch_probe {
+          uint64_t  read_registers;
+          uint64_t  write_registers;
+          uint64_t  clobber_registers;
+          void     *user_data;
+          void    (*free_user_data)(void *user_data);
+          void    (*procedure)(struct patch_exec_context *ctx, _Bool post_or_ret);
+  };
+
+  enum patch_exec_model {
+          PATCH_EXEC_MODEL_PROBE,
+          PATCH_EXEC_MODEL_PROBE_AROUND,
+          PATCH_EXEC_MODEL_PROBE_AROUND_STEP,
+          PATCH_EXEC_MODEL_PROBE_RETURN,
+          PATCH_EXEC_MODEL_DIVERT,
+  };
+
+  enum patch_abi {
+          PATCH_ABI_SYSV,
+  };
+
+  struct patch_exec_model {
+          enum patch_exec_model type;
+          union {
+                  struct patch_probe probe;
+                  uintptr_t          divertion;
+          };
+  };
+
+  patch_status patch_make(const struct patch_location *location,
+                          const struct patch_exec_model *execution_model,
+                          enum patch_abi abi,
+                          patch_handle *patch);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_make()* function creates a new patch at _location_ with
+  _execution_model_ following the _abi_.
+
+  A patch handle is stored in _patch_ if the call was succesfull.  That handle
+  can then be used anywhere that require one.
+
+  The lifetime of an handle is bounded to its internal reference counter.  When
+  creating a new patch, the resulting handle stored in _*patch_ has a reference
+  counter of one.  Calling {{{REFMAN(patch_drop,3)}}} on the handle decrements
+  its reference counter.  The handle becomes invalid whenever the reference
+  counter is zero.
+
+** Location
+   
+   A location determines where a patch should be made.  The location selected
+   for the patch is called the patch origin.
+
+   _location->type_ selects the sub-member in the anonymous union of the
+   structure.  _location->direction_ stipulates the topological order of the
+   locations to try when multiple locations are possible.
+   *PATCH_LOCATION_FORWARD* means from lower to high addresses and
+   *PATCH_LOCATION_BACKWARD* means the opposite.  The _location->algorithm_
+   stipulates how the search should be made.  *PATCH_LOCATION_FIRST* means find
+   the first possible solution while *PATCH_LOCATION_BEST* means find the best
+   solution.  The definition of best is internal to Libpatch.  See *EXAMPLES* on
+   how to specify locations.
+
+** Execution model
+   
+   An execution model determines what to execute at a patch location.
+   _execution_moduel->type_ selects the sub-member in the anonymous union of the
+   structure.
+
+*** Probe
+
+    A probe is a callback that will be executed when the program reach the patch
+    origin.  The callback accepts two arguments.  The first argument is the
+    execution context of the program at the moment of reaching the patch origin.
+    The second argument is used to determine if the probe is been invoked before
+    or after the execution of the replaced instructions at the patch origin.
+
+    An execution context also has a user defined data which is passed to the
+    probe when creating it.  That user data is associated with the probe, so it
+    can be access by multiple threads at any time.  The user data can be freed
+    by providing a second callback to be called whenever the probe can be
+    reclaimed.  See {{{REFMAN(patch_gc,3)}}}.
+
+    Registers accesses can be provided in the probe.  This is intended for low
+    level optimization.  When in doubt, use *PATCH_REGS_ALL* for read, write and
+    clobber accesses.
+
+*** PATCH_EXEC_MODEL_PROBE
+
+    Execute _execution_model->probe_ before executing the instructions at the
+    patch origin.
+
+*** PATCH_EXEC_MODEL_PROBE_AROUND
+
+    Execute _execution_model->probe_ before and after the instructions at the
+    patch origin.  To distinguish between the two calls, the second parameter
+    passed to the probe (*post_or_ret*) is set to *true* when executing after
+    the instructions at the patch origin.
+
+    But see *NOTES* about some limitations.
+
+*** PATCH_EXEC_MODEL_PROBE_AROUND_STEP
+
+    Same as *PATCH_EXEC_MODEL_PROBE_AROUND*, but the second execution of the
+    probe is done after the execution of the first instruction at the patch
+    origin.  After this, the rest of the instructions after the patch origin are
+    executed.
+    
+*** PATCH_EXEC_MODEL_PROBE_RETURN
+    
+    Execute _execution_model->probe_ before any space is allocated on the stack
+    and after the function returns.  To distinguish between the two calls, the
+    second parameter passed to the probe (*post_or_ret*) is set to *true* when
+    executing after returning from the function.  This execution model is only
+    valid when providing a location of type *PATCH_LOCATION_ABSOLUTE* where
+    _location->absolute_address_ can be any address within the target function
+    to instrument.  The actual location where the patch is installed can be
+    determined by using {{{REFMAN(patch_canon,3)}}}.
+
+*** PATCH_EXEC_MODEL_DIVERT
+
+    Branch to _execution_model->divertion_.  This model is intended for
+    replacing whole function but it can be used with any valid location of type
+    *PATCH_LOCATION_ABSOLUTE*.
+
+** ABI
+
+   The _abi_ stipulates what calling convention is used at the location.  When
+   in doubt, use *PATCH_ABI_OS*.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   A solution was found and _*patch_ is filled with an handle with an internal
+   reference counter set to one.  The patch is in the state *PATCH_DISABLED* and
+   thus has no effect on the program.
+
+** PATCH_EXISTS
+
+   A patch exists at the desired location.  This can only be returned if
+   _location->type_ is *PATCH_LOCATION_ABSOLUTE*, and a patch already exists at
+   _location->absolute_address_.
+
+** PATCH_ERR_INVAL
+
+   Invalid argument.  At least on of the argument _location_, _execution_model_
+   or _patch_ is *NULL*.
+
+** PATCH_ERR_ABI
+
+   _abi_ is not a supported ABI.
+
+** PATCH_ERR_LOCATION
+
+   _location_ could not be correctly determined.
+
+   If _location->type_ is *PATCH_LOCATION_ABSOLUTE*, it means that
+   _location->absolute_address_ is not inside a function or that it is not
+   correctly aligned on an instruction boundary.
+
+   If _location->type_ is *PATCH_LOCATION_RANGE*, it either means that
+   _location->range_ span zero or multiple functions.  A range should only span
+   a sub-region of a single function.
+
+   If _location->type_ is *PATCH_LOCATION_NEIGHBOURHOOD*, it either means that
+   _location->neighbourhood_ span zero or multiple functions.  A neighbourhood
+   should only span a sub-region of a single function.
+
+   If _location->type_ is *PATCH_LOCATION_SEQUENCE*, it means that at least one
+   address in _location->sequence.addresses_ is not in the same function as
+   another address.  A sequence of addresses must denote addresses of a single
+   function.
+
+** PATCH_ERR_DISASM
+
+   _location_ was correctly resolved, but there was an error when disassembling
+   the function at that location.
+
+** PATCH_ERR_FAIL
+
+   Could not find any valid solution at _location_.  This does not mean that no
+   solution exists if for example a patch already exists at a plausible
+   location.
+
+* NOTES
+
+  * All handles become invalid after a call to {{{REFMAN(patch_fini,3)}}}.
+
+  * For execution models relying on probe, the patch origin can span multiple
+    instructions on some architectures.  Thus, all of these instructions must be
+    executed in an out of line execution (OLX) buffer after the execution of the
+    probe.  Some execution models allow to execute the probe a second time after
+    the execution of the OLX buffer.  However, this is not always possible.
+    Consider for example if there is a branching instruction in the OLX buffer
+    that goes outside of it.  Then Libpatch
+    
+* EXAMPLES
+
+* SEE ALSO
+
+  {{{REFMAN(patch_drop,3)}}}, {{{REFMAN(patch_state,3)}}},
+  {{{REFMAN(patch_address,3)}}}, {{{REFMAN(patch_canon,3)}}},
+  {{{REFMAN(patch_enable,3)}}}, {{{REFMAN(patch_disable,3)}}},
+  {{{REFMAN(libpatch,3)}}}

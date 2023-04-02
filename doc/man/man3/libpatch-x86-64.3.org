@@ -1,0 +1,318 @@
+#+TITLE: libpatch-x86-64
+#+INCLUDE: "top.org"
+#+MAN_CLASS_OPTIONS: :section-id "3"
+
+* NAME
+
+  Libpatch x86-64 - Architecture specific 
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/x86_64/patch.h>
+
+  #define PATCH_ARCH_GREGS_COUNT
+
+  #define PATCH_X86_64_RAX
+  #define PATCH_X86_64_RBX
+  #define PATCH_X86_64_RCX
+  #define PATCH_X86_64_RDX
+  #define PATCH_X86_64_RSI
+  #define PATCH_X86_64_RDI
+  #define PATCH_X86_64_RBP
+  #define PATCH_X86_64_R8
+  #define PATCH_X86_64_R9
+  #define PATCH_X86_64_R10
+  #define PATCH_X86_64_R11
+  #define PATCH_X86_64_R12
+  #define PATCH_X86_64_R13
+  #define PATCH_X86_64_R14
+  #define PATCH_X86_64_R15
+
+  #define PATCH_X86_64_X87_STATE
+  #define PATCH_X86_64_SSE_STATE
+  #define PATCH_X86_64_AVX_STATE
+  #define PATCH_X86_64_MPX_BNDREGS_STATE
+  #define PATCH_X86_64_MPX_BNDCSR_STATE
+  #define PATCH_X86_64_AVX512_OPMASK_STATE
+  #define PATCH_X86_64_AVX512_ZMM_HI256_STATE
+  #define PATCH_X86_64_AVX512_HI16_ZMM_STATE
+  #define PATCH_X86_64_PT_STATE
+  #define PATCH_X86_64_PKRU_STATE
+  #define PATCH_X86_64_PASID_STATE
+  #define PATCH_X86_64_CET_U_STATE
+  #define PATCH_X86_64_CET_S_STATE
+  #define PATCH_X86_64_HDC_STATE
+  #define PATCH_X86_64_UINTR_STATE
+  #define PATCH_X86_64_LBR_STATE
+  #define PATCH_X86_64_HWP_STATE
+  #define PATCH_X86_64_AMX_TILECFG_STATE
+  #define PATCH_X86_64_AMX_TILEDATA_STATE
+
+  typedef uint64_t patch_reg;
+
+  /* Can be used for x87/SSE state. */
+  struct patch_x86_64_legacy {
+          uint16_t fcw;
+          uint16_t fsw;
+          uint8_t  ftw;
+          uint8_t  reserved;
+          uint16_t fop;
+          uint32_t fip_low;
+          union {
+                  uint16_t fcs;
+                  uint16_t fip_mid;
+          };
+          union {
+                  uint16_t reserved2;
+                  uint16_t fip_hi;
+          };
+          uint32_t fdp_low;
+          union {
+                  uint16_t fds;
+                  uint16_t fdp_mid;
+          };
+          union {
+                  uint16_t fdp_hi;
+                  uint16_t reserved3;
+          };
+          uint32_t mxcsr;
+          uint32_t mxcsr_mask;
+          uint8_t mm0[10];
+          uint8_t reserved4[6];
+          uint8_t mm1[10];
+          uint8_t reserved5[6];
+          uint8_t mm2[10];
+          uint8_t reserved6[6];
+          uint8_t mm3[10];
+          uint8_t reserved7[6];
+          uint8_t mm4[10];
+          uint8_t reserved8[6];
+          uint8_t mm5[10];
+          uint8_t reserved9[6];
+          uint8_t mm6[10];
+          uint8_t reserved10[6];
+          uint8_t mm7[10];
+          uint8_t reserved11[6];
+          uint64_t xmm0[2];
+          uint64_t xmm1[2];
+          uint64_t xmm2[2];
+          uint64_t xmm3[2];
+          uint64_t xmm4[2];
+          uint64_t xmm5[2];
+          uint64_t xmm6[2];
+          uint64_t xmm7[2];
+          uint64_t xmm8[2];
+          uint64_t xmm9[2];
+          uint64_t xmm10[2];
+          uint64_t xmm11[2];
+          uint64_t xmm12[2];
+          uint64_t xmm13[2];
+          uint64_t xmm14[2];
+          uint64_t xmm15[2];
+          uint8_t reserved12[48];
+          uint8_t unused[48];
+  } __attribute__((__packed__));
+
+  struct patch_x86_64_xsave_header {
+          uint64_t xstate_bv;
+          uint64_t xcomp_bv;
+          uint8_t  reserved[48];
+  } __attribute__((__packed__));
+
+  struct patch_x86_64_avx {
+          uint64_t ymm0[2];
+          uint64_t ymm1[2];
+          uint64_t ymm2[2];
+          uint64_t ymm3[2];
+          uint64_t ymm4[2];
+          uint64_t ymm5[2];
+          uint64_t ymm6[2];
+          uint64_t ymm7[2];
+          uint64_t ymm8[2];
+          uint64_t ymm9[2];
+          uint64_t ymm10[2];
+          uint64_t ymm11[2];
+          uint64_t ymm12[2];
+          uint64_t ymm13[2];
+          uint64_t ymm14[2];
+          uint64_t ymm15[2];
+  } __attribute__((__packed__));
+
+  struct patch_x86_64_mpx_bndregs {
+          uint64_t bnd0[2];
+          uint64_t bnd1[2];
+          uint64_t bnd2[2];
+          uint64_t bnd3[2];
+  } __attribute__((__packed__));
+
+  struct patch_x86_64_mpx_bndcsr {
+          uint64_t bndcfgu;
+          uint64_t bndstatus;
+  } __attribute__((__packed__));
+
+  struct patch_x86_64_avx512_opmask {
+          uint64_t k0;
+          uint64_t k1;
+          uint64_t k2;
+          uint64_t k3;
+          uint64_t k4;
+          uint64_t k5;
+          uint64_t k6;
+          uint64_t k7;
+  } __attribute__((__packed__));
+
+  struct patch_x86_64_avx512_zmm_hi256 {
+          uint64_t zmm0[4];
+          uint64_t zmm1[4];
+          uint64_t zmm2[4];
+          uint64_t zmm3[4];
+          uint64_t zmm4[4];
+          uint64_t zmm5[4];
+          uint64_t zmm6[4];
+          uint64_t zmm7[4];
+          uint64_t zmm8[4];
+          uint64_t zmm9[4];
+          uint64_t zmm10[4];
+          uint64_t zmm11[4];
+          uint64_t zmm12[4];
+          uint64_t zmm13[4];
+          uint64_t zmm14[4];
+          uint64_t zmm15[4];
+  } __attribute__((__packed__));
+
+  struct patch_x86_64_avx512_hi16_zmm {
+          uint64_t zmm16[8];
+          uint64_t zmm17[8];
+          uint64_t zmm18[8];
+          uint64_t zmm19[8];
+          uint64_t zmm20[8];
+          uint64_t zmm21[8];
+          uint64_t zmm22[8];
+          uint64_t zmm23[8];
+          uint64_t zmm24[8];
+          uint64_t zmm25[8];
+          uint64_t zmm26[8];
+          uint64_t zmm27[8];
+          uint64_t zmm28[8];
+          uint64_t zmm29[8];
+          uint64_t zmm30[8];
+          uint64_t zmm31[8];
+  } __attribute__((__packed__));
+
+  /* Not implemented */
+  struct patch_x86_64_amx_tilecfg {
+
+  } __attribute__((__packed__));
+
+  /* Not implemented. */
+  struct patch_x86_64_amx_tiledata {
+
+  } __attribute__((__packed__));
+
+  extern patch_err patch_x86_64_state_component(void *extended_states, uint8_t i,
+                                                void **state, size_t *size);
+
+  static inline patch_err patch_x86_64_x87_state(void *extended_states,
+                                                 struct patch_x86_64_legacy **state)
+
+  static inline patch_err patch_x86_64_sse_state(void *extended_states,
+                                                 struct patch_x86_64_legacy **state)
+
+  static inline patch_err patch_x86_64_avx_state(void *extended_states,
+                                                 struct patch_x86_64_avx **state)
+
+  static inline patch_err patch_x86_64_mpx_bndregs_state(void *extended_states,
+                                                         struct patch_x86_64_mpx_bndregs **state)
+
+  static inline patch_err patch_x86_64_mpx_bndcsr_state(void *extended_states,
+                                                        struct patch_x86_64_mpx_bndcsr **state)
+
+  static inline patch_err patch_x86_64_avx512_opmask_state(void *extended_states,
+                                                           struct patch_x86_64_avx512_opmask **state)
+
+  static inline patch_err patch_x86_64_avx512_zmm_hi256_state(void *extended_states,
+                                                              struct patch_x86_64_avx512_zmm_hi256 **state)
+
+  static inline patch_err patch_x86_64_avx512_hi16_zmm_state(void *extended_states,
+                                                             struct patch_x86_64_avx512_hi16_zmm **state)
+
+  static inline patch_err patch_x86_64_pkru_state(void *extended_states, uint32_t *state)
+#+end_src
+
+* DESCRIPTION
+
+  This header is automatically included by *<libpatch/patch.h>* if on x86-64.
+  It defines values to access the general purpose registers and the extended
+  states in an execution context structure.
+
+  The inlined functions are all wrappers around *patch_x86_64_state_component()*
+  which is the architecture specific function that extract the desired state
+  component from the extended states.
+
+  Accessing a register or an extended state in a way that was not specify in the
+  execution model is a violation of the contract between the instrumenter and
+  Libpatch.  The access is thus undefined behavior.
+  
+* EXAMPLE
+
+** Reading a general purpose register
+
+   In this example, the content of the RAX register is printed on stdout when
+   executing the probe.
+
+   #+begin_src c
+     static void my_probe(struct patch_exec_context *ctx, _Bool post_or_ret)
+     {
+             (void) post_or_ret;
+
+             printf("%%rax=%lu\n"
+                    ctx->general_purpose_registers[PATCH_X86_64_RAX]);
+     }
+   #+end_src
+
+** Reading the program counter
+
+   In this example, the program counter is printed on stdout when
+   executing the probe.
+
+   #+begin_src c
+     static void my_probe(struct patch_exec_context *ctx, _Bool post_or_ret)
+     {
+             (void) post_or_ret;
+
+             printf("PC=%lu\n" ctx->program_counter);
+     }
+   #+end_src
+
+** Reading a XMM register
+
+   In this example, the content of the XMM0 register is printed on stdout when
+   executing the probe.
+
+    #+begin_src c
+      static void my_probe(struct patch_exec_context *ctx, _Bool post_or_ret)
+      {
+              (void) post_or_ret;
+              struct patch_x86_64_legacy *sse_state;
+              patch_err err;
+
+              err = patch_x86_64_sse_state(ctx->extended_states,
+                                           &sse_state);
+
+              if (PATCH_OK != err) {
+                      fprintf(stderr, "SSE not supported\n");
+              } else {
+                      printf("%%xmm0=%lu-%lu\n"
+                             sse_state->xmm0[0],
+                             sse_state->xmm0[1]);
+              }
+      }
+   #+end_src
+
+   
+* SEE ALSO
+  {{{REFMAN(libpatch,3)}}}
+  

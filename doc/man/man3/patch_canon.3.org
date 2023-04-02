@@ -1,0 +1,49 @@
+#+TITLE: patch_canon
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_canon - canonical location of a patch
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  struct patch_canonical_location {
+          char    *module;
+          char    *function;
+          uint64_t instruction_offset;
+  };
+
+  patch_status patch_canon(patch_handle patch,
+                           struct patch_canonical_location *canon);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_canon()* function poll for the canonical location of _patch_.  The
+  canonical location correspond a human respresentation of the patch origin.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   _canon_ was filled with the patch canonical location.  It is the caller
+   responsability to free the strings _canon->module_ and _canon->function_ if
+   not *NULL*.
+   
+** PATCH_ERR_BAD_REF
+
+   _patch_ is not a valid handle as returned by {{{REFMAN(patch_make,3)}}}.
+
+** PATCH_NOP
+
+   _canon_ is *NULL*.
+    
+* SEE ALSO
+
+  {{{REFMAN(patch_make,3)}}},
+  {{{REFMAN(libpatch,3)}}}

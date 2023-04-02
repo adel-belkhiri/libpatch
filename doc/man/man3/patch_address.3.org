@@ -1,0 +1,41 @@
+#+TITLE: patch_address
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_address - address of a patch
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  patch_status patch_state(patch_handle patch,
+                           uintptr_t *address);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_address()* function poll for the address of _patch_.  The address
+  correspond to the patch origin.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   _address_ was filled with the patch address.
+
+** PATCH_ERR_BAD_REF
+
+   _patch_ is not a valid handle as returned by {{{REFMAN(patch_make,3)}}}.
+
+** PATCH_NOP
+
+   _address_ is *NULL*.
+    
+* SEE ALSO
+
+  {{{REFMAN(patch_make,3)}}},
+  {{{REFMAN(libpatch,3)}}}

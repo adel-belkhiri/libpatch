@@ -1,0 +1,89 @@
+#+TITLE: patch_gc
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_gc - garbage collect memory
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  /* What. */
+  #define PATCH_GC_PATCH
+  #define PATCH_GC_DFUNC
+  #define PATCH_GC_OLX
+  #define PATCH_GC_ALL
+
+  /* Policies. */
+  #define PATCH_GC_PATCH_SYNC
+
+  patch_status patch_gc(uint64_t what, uint64_t policies);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_gc()* function will reclaim memory according to _what_ following
+  _policies_.
+
+  _what_ selects what to reclaim.  It must be diffrent than 0, otherwise the
+  call becomes a NOP.
+
+  _policies_ specifies how the reclamations should be done.  It can be 0 if
+  nothing special is required.
+
+** PATCH_GC_PATCH
+
+   Reclaim memories associated with marked patches.  A patch is marked for
+   reclamation when its current state is *PATCH_DISABLED* and there is no
+   reference left to it.
+
+   This reclamation accepts the *PACH_GC_PATCH_SYNC* policy.  When enabled, it
+   is guaranteed that all memories associated with all marked patches have been
+   reclaimed.  Without it, then it is possible that up to *N* patches were not
+   reclaim where *N* is the number of threads at the moment of calling
+   *patch_gc()*.  See *NOTES* for when to use the synchronization policy.
+
+** PATCH_GC_DFUNC
+
+   Reclaim memories associated with disassembled functions.
+
+** PATCH_GC_OLX
+
+   Reclaim unused pages of memory allocated for OLX buffers.
+
+** PATCH_GC_ALL
+
+   Reclaim the maximum possible of memory.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   Garbage collection succeed.
+
+** PATCH_ERR_SYS
+
+   System call error.
+
+** PATCH_NOP
+
+   _what_ selects nothing.
+
+* NOTES
+
+  * The synchronization policy for patches reclamation is intended to be used in
+    cases where all the memories associated with patches must be guaranteed to
+    be reclaimed, such as when closing the library.  This synchronization incurs
+    a small overhead over a short period of time on individual threads of the
+    program.  If the overhead is deems to be too high for the program, or if
+    forward progressing must be guaranteed, then the synchronization can be
+    omitted.  In that case, it is possible that some reclamations are not
+    completed but still marked for the next garbage collection call.
+
+* SEE ALSO
+
+  {{{REFMAN(libpatch,3)}}}

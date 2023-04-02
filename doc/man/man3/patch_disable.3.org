@@ -1,0 +1,45 @@
+#+TITLE: patch_disable
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_disable - disable a patch
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  patch_status patch_disable(patch_handle patch);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_disable()* function asks to disable _patch_.  This operation is
+  deferred, in that its effect will only appear to the program after calling
+  {{{REFMAN(patch_commit,3)}}}.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   The current state of the patch is *PATCH_ENABLED* and its next state is set
+   to be *PATCH_DISABLED*.  On the next call to {{{REFMAN(patch_commit,3)}}},
+   the current state of the patch will be *PATCH_DISABLED*.
+
+** PATCH_ERR_BAD_REF
+
+   _patch_ is not a valid handle as returned by {{{REFMAN(patch_make,3)}}}.
+
+** PATCH_NOP
+
+   Either or both current state and next state of _patch_ are already set to
+   *PATCH_DISABLED*.
+
+* SEE ALSO
+
+  {{{REFMAN(patch_disable_all,3)}}}, {{{REFMAN(patch_enable,3)}}}, 
+  {{{REFMAN(patch_make,3)}}}, {{{REFMAN(patch_commit,3)}}},
+  {{{REFMAN(libpatch,3)}}}

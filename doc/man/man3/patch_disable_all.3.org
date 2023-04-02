@@ -1,0 +1,35 @@
+#+TITLE: patch_disable_all
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_disable_all - disable all patches
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  patch_status patch_disable_all(void);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_disable_all()* function disables all patches.  This has the same
+  effect as of calling {{{REFMAN(patch_disable,3)}}} on all patches
+  individually.  Thus, a call to {{{REFMAN(patch_commit,3)}}} must be made to
+  really disable all patches. 
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   This operation always succeed.
+
+* SEE ALSO
+
+  {{{REFMAN(patch_disable,3)}}}, 
+  {{{REFMAN(patch_commit,3)}}},
+  {{{REFMAN(libpatch,3)}}}

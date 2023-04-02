@@ -1,0 +1,39 @@
+#+TITLE: patch_switch_stack
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_switch_stack - set the current internal stack
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  #define PATCH_SYSTEM_STACK
+
+  patch_status patch_switch_stack(patch_stack_handle stack);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_switch_stack()* function sets the thread specific current internal
+  stack to _stack_.  The special value *PATCH_SYSTEM_STACK* can be used to set
+  the current stack to the system stack.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   _stack_ was set as the current stack.
+
+** PATCH_ERR_BAD_REF
+
+   _stack_ is not a valid handle as returned by {{{REFMAN(patch_make_stack,3)}}}.
+
+   
+* SEE ALSO
+  {{{REFMAN(patch_make_stack,3)}}}
+  {{{REFMAN(libpatch,3)}}}

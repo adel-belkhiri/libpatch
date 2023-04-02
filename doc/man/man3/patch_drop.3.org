@@ -1,0 +1,53 @@
+#+TITLE: patch_drop
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_drop - destroy a patch
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  patch_status patch_drop(patch_handle patch);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_drop()* function drop a reference to _patch_.  When a patch handle
+  internal reference counter hit zero, the handle becomes invalid.
+
+  If _patch_ was in the *PATCH_ENABLED* state at the moment of dropping its last
+  reference, then its next state is set to *PATCH_DISABLED*.  At the next call
+  to {{{REFMAN(patch_commit,3)}}}, _patch_ will be marked for reclamation by the
+  garbage collector.
+
+  If however _patch_ is in the state *PATCH_DISABLED* at the moment of dropping
+  its last reference, then _patch_ is marked for reclamation by the garbage
+  collector directly.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   This was the last reference to the patch.  The handle is now invalid.  It is
+   still possible for the patch to be enabled.  To ensure that no thread can
+   enter the patch, a {{{REFMAN(patch_commit,3)}}} must be made.
+
+** PATCH_EXISTS
+   
+   This was not the last reference to the patch.  This is not an error, but it
+   tells that other references exist.
+
+** PATCH_ERR_BAD_REF
+
+   _patch_ is not a valid handle as returned by {{{REFMAN(patch_make,3)}}}.
+    
+* SEE ALSO
+
+  {{{REFMAN(patch_make,3)}}}, {{{REFMAN(patch_drop_all,3)}}},
+  {{{REFMAN(patch_gc,3)}}},
+  {{{REFMAN(libpatch,3)}}}

@@ -1,0 +1,57 @@
+#+TITLE: patch_fini
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_fini - finalize Libpatch
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+  #+begin_src c
+    #include <libpatch/patch.h>
+
+    patch_status patch_fini(void);
+#+end_src
+
+* DESCRIPTION
+
+  *patch_fini()* finalize Libpatch.  It's the last function that a user should
+  call.  Calling *patch_fini()* without having successfully called *patch_init()*
+  before is a NOP.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   This function always succeeds.
+
+* NOTES
+
+   After this call, every patches are guaranteed to have been removed and all
+   memories associated with Libpatch have been freed.
+
+   All handles returned by the Library are now invalid.
+
+* EXAMPLES
+
+#+begin_src c
+  #include <stdlib.h>
+
+  #include <libpatch/patch.h>
+
+  int main(void)
+  {
+          patch_init();
+          /* Do patching in between. */
+          patch_fini();
+
+          return EXIT_SUCCESS;
+  }
+#+end_src
+
+* SEE ALSO
+
+  {{{REFMAN(patch_init,3)}}}, {{{REFMAN(patch_configure,3)}}},
+  {{{REFMAN(libpatch,3)}}}

@@ -1,0 +1,160 @@
+#+TITLE: patch_configure
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_configure - configure Libpatch
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+  #+begin_src c
+    #include <libpatch/patch.h>
+
+    enum patch_option {
+            PATCH_OPT_HASHMAP_POW2_SIZE,
+            PATCH_OPT_PANIC_HOOK,
+            PATCH_OPT_DEBUG_PATH_STR,
+            PATCH_OPT_WXE_BOOLEAN,
+    };
+
+    struct patch_option {
+            enum patch_option type;
+            union {
+                    _Bool       boolean;
+                    long int    number;
+                    size_t      size;
+                    uint8_t     u8;
+                    uint16_t    u16;
+                    uint32_t    u32;
+                    uint64_t    u64;
+                    float       f32;
+                    double      f64;
+                    void       *ptr;
+                    void       *hook;
+                    const char *str;
+            };
+    };
+
+    patch_status patch_configure(const patch_option *option);
+#+end_src
+
+* DESCRIPTION
+
+  *patch_configure()* configure Libpatch _option_ at runtime.  Some options are
+  only configurable at initialization with {{{REFMAN(patch_init,3)}}} while
+  others can be configure with *patch_configure()*.  An option's name ends with
+  its type suffix which denotes the type to select in the structure union.
+
+  The following table shows the available options.  See *NOTES* for longer
+  descriptions and their impacts on Libpatch.
+
+  #+ATTR_MAN: :title-line t
+  | Type                        | Description               | Default | patch_configure(3) |
+  |-----------------------------+---------------------------+---------+--------------------|
+  | PATCH_OPT_HASHMAP_POW2_SIZE | Internal hash tables size | 12      | No                 |
+  | PATCH_OPT_PANIC_HOOK        | User callback on panicked | NULL    | Yes                |
+  | PATCH_OPT_DEBUG_PATH_STR    | Add a path to debuginfo   | NULL    | Yes                |
+  | PATCH_OPT_WXE_BOOLEAN       | Enable W^X compatibility  | false   | No                 |
+
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   Successful.  The option was configured.
+
+** PATCH_ERR_NOT_SUP
+
+   _option_ is not supported by Libpatch or can only be configure at
+   initialization.
+
+** PATCH_ERR_INVAL
+
+   _option_ is *NULL* or the value in the union is invalid.
+
+* NOTES
+
+** PATCH_OPT_HASHMAP_POW2_SIZE
+
+   Libpatch has many internal hash tables.  They all have the same size (number of
+   buckets) which is always a power of two.
+
+   Setting a greater value reduce the number of collision and thus speed up
+   lookups at the expanse of using more memory.
+
+   The value set in the option is the logarithm based two of the desired size.
+
+** PATCH_OPT_PANIC_HOOK
+
+   Libpatch ensure strong conditions at critical points.  If such condition
+   failed, Libpatch panicked.  By default, Libpatch prints a back-trace of the
+   calling thread on stderr and {{{REFMAN(_exit,2)}}} the program.
+
+   This behavior can be changed by installing a hook.  In that case, the hook is
+   called instead.  The hook must either exit the program or jump out of
+   Libpatch, e.g. with {{{REFMAN(longjmp,3)}}}.
+
+   After a panic, Libpatch is considered to be in unrecoverable state.  Calling
+   any of its function is undefined behavior.
+
+   The program is however guaranteed to be in a valid state and can thus
+   continue.  However, it's probably better to exit gracefully.
+
+   The signature of the hook must be the following:
+
+   #+begin_src c
+     void panic_hook(const char *file, int linum, const char *func_name);
+   #+end_src
+
+** PATCH_OPT_DEBUG_PATH_STR
+
+   Debuginfo symbols can be installed in any paths on the system.  This option
+   can be configure many time to add paths to an internal list.
+
+** PATCH_OPT_WXE_BOOLEAN
+
+   By default, Libpatch do not mitigate for *W^X* system.  If however such
+   security policy must be handled, this option must be set to true at
+   initialization time.
+
+* EXAMPLES
+
+**  Panic hook
+   #+begin_src c
+     #include <stdio.h>
+     #include <stdlib.h>
+
+     #include <libpatch/patch.h>
+
+     void on_libpatch_panic(const char *file, int linum, const char *func_name)
+     {
+             fprintf(stderr, "panic at %s:%d (%s)\\n", file, linum, func_name);
+             fflush(stderr);
+             _exit(EXIT_FAILURE);
+     }
+
+     int main(void)
+     {
+             patch_option option = {
+                     .type = PATCH_OPT_PANIC_HOOK,
+                     .hook = (void*)&on_libpatch_panic
+             };
+
+             patch_init(NULL, 0);
+
+             patch_configure(&option);
+
+             patch_fini();
+
+             return EXIT_SUCCESS;
+     }
+#+end_src
+
+#+INCLUDE: "footer.org" :minlevel 1
+
+* SEE ALSO
+
+  {{{REFMAN(patch_init,3)}}}, {{{REFMAN(patch_fini,3)}}},
+  {{{REFMAN(libpatch,3)}}}

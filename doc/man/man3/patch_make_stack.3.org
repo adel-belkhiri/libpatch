@@ -1,0 +1,37 @@
+#+TITLE: patch_make_stack
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_make_stack - create a new internal stack
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  patch_status patch_make_stack(patch_stack_handle *stack);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_make_stack()* function create a new thread specific stack.  It can
+  be used with {{{REFMAN(patch_switch_stack,3)}}} to change the current thread
+  specific internal stack.
+
+  All stack handles owned by a thread become invalid when that thread exits.
+
+  All stack handles become invalid after a call to {{{REFMAN(patch_fini,3)}}}.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   This operation always succeed.
+   
+* SEE ALSO
+  {{{REFMAN(patch_switch_stack,3)}}}
+  {{{REFMAN(patch_fini,3)}}}
+  {{{REFMAN(libpatch,3)}}}

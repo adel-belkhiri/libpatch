@@ -1,0 +1,37 @@
+#+TITLE: patch_drop_stack
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_drop_stack - destroy internal stack
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  patch_status patch_drop_stack(patch_stack_handle stack);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_drop_stack()* function destroy a thread specific stack.  If
+  destroying the current thread specific internal stack, then the current stack
+  become the system stack.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   _stack_ was destroy and is not invalid.
+
+** PATCH_ERR_BAD_REF
+
+   _stack_ is not a valid handle as returned by {{{REFMAN(patch_make_stack,3)}}}.
+
+   
+* SEE ALSO
+  {{{REFMAN(patch_make_stack,3)}}}
+  {{{REFMAN(libpatch,3)}}}

@@ -13,39 +13,86 @@
     #include <libpatch/patch.h>
 
     patch_status patch_init(const patch_option *options, size_t options_count);
-
-    enum patch_option {
-            PATCH_OPT_HASHMAP_POW2_SIZE,
-            PATCH_OPT_PANIC_HOOK,
-            PATCH_OPT_DEBUG_PATH_STR,
-            PATCH_OPT_WXE_BOOLEAN,
-    };
-
-    struct patch_option {
-            enum patch_option type;
-            union {
-                    _Bool       boolean;
-                    long int    number;
-                    size_t      size;
-                    uint8_t     u8;
-                    uint16_t    u16;
-                    uint32_t    u32;
-                    uint64_t    u64;
-                    float       f32;
-                    double      f64;
-                    void       *ptr;
-                    void       *hook;
-                    const char *str;
-            };
-    };
 #+end_src
 
 * DESCRIPTION
 
-* EXAMPLE
-  
-#+INCLUDE: "footer.org" :minlevel 1  
-  
+  *patch_init()* initialize Libpatch.  It's the first function that a user
+  should call before using any other functions in Libpatch.
+
+  _options_ is an array of configurable options of size _options_count_.  If
+  _options_ is *NULL*, then _options_count_ must be zero.
+
+  For details about configurable options, see {{{REFMAN(patch_configure,3)}}}.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   Successful.  Libpatch can be used.
+
+** PATCH_ERR_SYS
+
+   System error.  Libpatch can not be used at the exception of
+   {{{REFMAN(patch_last_error,3)}}}.
+
+* NOTES
+
+  Unsupported options are silently ignored.
+
+  Calling a second time *patch_init()* after it has been successfully
+  initialized is a NOP.
+
+* EXAMPLES
+
+** Without configurable options
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  int main(void)
+  {
+          patch_status status;
+
+          status = patch_init(NULL, 0);
+
+          return status == PATCH_OK ? 0 : -1;
+  }
+#+end_src
+
+** With configurable options
+
+   #+begin_src c
+     #include <stdlib.h>
+
+     #include <libpatch/patch.h>
+
+     #define array_size(arr) ((sizeof(arr) / (sizeof(arr[0])))
+
+     int main(void)
+     {
+             struct patch_option options[] = {
+                     {
+                             .type = PATCH_OPT_HASHMAP_POW2_SIZE,
+                             .size = 10
+                     },
+                     {
+                             .type    = PATCH_OPT_WXE_BOOLEAN,
+                             .boolean = true
+                     },
+             };
+
+             patch_status status;
+
+             status = patch_init(options, array_size(options));
+
+             return status == PATCH_OK ? EXIT_SUCCESS : EXIT_FAILURE;
+     }
+#+end_src
+
+#+INCLUDE: "footer.org" :minlevel 1
+
 * SEE ALSO
 
-  {{{REFMAN(patch_init,3)}}}, {{{REFMAN(patch_configure,3)}}}
+  {{{REFMAN(patch_fini,3)}}}, {{{REFMAN(patch_configure,3)}}},
+  {{{REFMAN(libpatch,3)}}}

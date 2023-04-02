@@ -1,0 +1,43 @@
+#+TITLE: patch_unwind
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_unwind - unwind internal stack
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  patch_status patch_unwind(size_t index);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_unwind()* function is a thread specific action.  It unwinds the
+  thread specific current internal stack, used by Libpatch for execution model
+  of type *PATCH_EXEC_MODEL_PROBE_RETURN*, to _index_.
+
+  This function is intended to be call by the instrumenter to synchronize the
+  current Libpatch internal stack with the runtime stack.  For example, when a
+  {{{REFMAN(longjmp,3)}}} is done or when an exception is thrown.
+
+  _index_ is zero based, thus calling *patch_unwind(0)* resets the stack.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   The thread current internal stack was unwinded to _index_.
+
+** PATCH_ERR_INVAL
+
+   _index_ is too huge.  This is probably dues to a bad synchronization between
+   the instrumenter and Libpatch.
+   
+* SEE ALSO
+  {{{REFMAN(patch_make,3)}}}
+  {{{REFMAN(libpatch,3)}}}

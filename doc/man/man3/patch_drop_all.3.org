@@ -1,0 +1,37 @@
+#+TITLE: patch_drop_all
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_drop_all - destroy all patches
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  patch_status patch_drop_all(void);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_drop_all()* function drop all references to all patches.  After
+  calling it, every references returned before are not invalid.
+
+  Threads can still enter patches.  A {{{REFMAN(patch_commit,3)}}} followed by a
+  {{{REFMAN(patch_gc,3)}}} is in order to completely disable the patches and
+  reclaim their associated memory.
+  
+* RETURN VALUE
+
+** PATCH_OK
+
+   This function always succeed.
+    
+* SEE ALSO
+
+  {{{REFMAN(patch_make,3)}}}, {{{REFMAN(patch_drop,3)}}},
+  {{{REFMAN(patch_gc,3)}}},
+  {{{REFMAN(libpatch,3)}}}

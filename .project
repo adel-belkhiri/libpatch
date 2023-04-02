@@ -293,8 +293,28 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
        (list source))
       (output
        (string-replace-substring source ".org" ""))))
-   '("doc/man/man3/libpatch.3.org"
-     "doc/man/man3/patch_init.3.org")))
+   '("doc/man/man3/libpatch-x86-64.3.org"
+     "doc/man/man3/libpatch.3.org"
+     "doc/man/man3/patch_address.3.org"
+     "doc/man/man3/patch_canon.3.org"
+     "doc/man/man3/patch_commit.3.org"
+     "doc/man/man3/patch_configure.3.org"
+     "doc/man/man3/patch_disable.3.org"
+     "doc/man/man3/patch_disable_all.3.org"
+     "doc/man/man3/patch_drop.3.org"
+     "doc/man/man3/patch_drop_all.3.org"
+     "doc/man/man3/patch_drop_stack.3.org"
+     "doc/man/man3/patch_enable.3.org"
+     "doc/man/man3/patch_enable_all.3.org"
+     "doc/man/man3/patch_fini.3.org"
+     "doc/man/man3/patch_gc.3.org"
+     "doc/man/man3/patch_init.3.org"
+     "doc/man/man3/patch_last_error.3.org"
+     "doc/man/man3/patch_make.3.org"
+     "doc/man/man3/patch_make_stack.3.org"
+     "doc/man/man3/patch_state.3.org"
+     "doc/man/man3/patch_switch_stack.3.org"
+     "doc/man/man3/patch_unwind.3.org")))
 
 (define every-outputs
   (append

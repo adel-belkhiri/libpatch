@@ -1,0 +1,117 @@
+#+TITLE: patch_last_error
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_last_error - obtain last error of Libpatch
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+  #+begin_src c
+    #include <libpatch/patch.h>
+
+    typedef enum patch_status {
+            PATCH_BUG = -1,
+            PATCH_OK,
+            PATCH_EXISTS,
+            PATCH_NOP,
+            PATCH_ERR_ABI,
+            PATCH_ERR_BAD_REF,
+            PATCH_ERR_DISASM,
+            PATCH_ERR_FAIL,
+            PATCH_ERR_GC,
+            PATCH_ERR_INVAL,
+            PATCH_ERR_LOCATION,
+            PATCH_ERR_NOT_SUP,
+            PATCH_ERR_SYS,
+    } patch_status;
+
+    struct patch_error {
+            enum patch_status    code;
+            const char          *origin;
+            const char          *irritant;
+            const char          *message;
+    };
+
+    patch_status patch_last_error(struct patch_error *error);
+#+end_src
+
+* DESCRIPTION
+
+  Every functions in Libpatch return a *patch_status* type.  When a call to a
+  function failed, Libpatch keeps a *struct patch_error* type in a thread local
+  storage until the next call to a Libpatch function.
+
+  A thread can then call *patch_last_error()* to get a copy of that error.
+  Pointers in the structure are all read-only and are valid until the next call
+  to a Libpatch function.
+
+  Passing *NULL* as _error_ is a NOP.
+
+* RETURN VALUE
+
+  The last status.  Same as _error->code_.  The initial status is *PATCH_OK*.
+
+* NOTES
+
+  *patch_last_error()* is the only function that can be called on an
+  unsuccessful call to {{{REFMAN(patch_init,3)}}}.  It is however undefined to
+  call it after a panic.
+
+  Calling *patch_last_error()* does not change the last status nor invalidate
+  the content of the last error.  In other words, it is idempotence.
+
+  *PATCH_BUG* is a special value that user should never see.  It is the only
+  negative status and denote an internal bug in Libpatch.
+
+* EXAMPLES
+
+   #+begin_src c
+     #include <stdlib.h>
+     #include <stdio.h>
+
+     #include <libpatch/patch.h>
+
+     static void print_libpatch_last_error(void)
+     {
+             struct patch_error error;
+
+             patch_last_error(&error);
+
+             fprintf(stderr,
+                     "ERROR:\\n"
+                     "  code:     %d\\n"
+                     "  origin:   %s\\n"
+                     "  irritant: %s\\n"
+                     "  message:  %s\\n",
+                     error.code,
+                     error.origin,
+                     error.irritant,
+                     error.message);
+     }
+
+     #define ensure_libpatch(FN, ...)            \\
+             do {                                    \\
+                     if (PATCH_OK != FN(__VA_ARGS__)) {  \\
+                             print_libpatch_last_error();    \\
+                             exit(EXIT_FAILURE);             \\
+                     }                                   \\
+             } while(0)
+
+
+     int main(void)
+     {
+             ensure_libpatch(patch_init, NULL, 0);
+             ensure_libpatch(patch_fini);
+
+             return EXIT_SUCCESS;
+     }
+#+end_src
+
+#+INCLUDE: "footer.org" :minlevel 1
+
+* SEE ALSO
+
+  {{{REFMAN(libpatch,3)}}}

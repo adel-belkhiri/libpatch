@@ -293,7 +293,8 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
        (list source))
       (output
        (string-replace-substring source ".org" ""))))
-   '("doc/man/man3/libpatch.3.org")))
+   '("doc/man/man3/libpatch.3.org"
+     "doc/man/man3/patch_init.3.org")))
 
 (define every-outputs
   (append

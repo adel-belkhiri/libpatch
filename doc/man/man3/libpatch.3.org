@@ -1,11 +1,12 @@
 #+TITLE: libpatch
+#+INCLUDE: "top.org"
 #+MAN_CLASS_OPTIONS: :section-id "3"
 
 * NAME
 
   Libpatch - Dynamic patching of binaries in userspace.
 
-#+INCLUDE: "./header.org" :minlevel 1
+#+INCLUDE: "header.org" :minlevel 1
 
 * SYNOPSIS
 
@@ -563,7 +564,7 @@
   }
 #+end_src
 
-#+INCLUDE: "./footer.org" :minlevel 1
+#+INCLUDE: "footer.org" :minlevel 1
 
 * SEE ALSO
 

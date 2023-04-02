@@ -1,0 +1,51 @@
+#+TITLE: patch_init
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_init - initialize Libpatch
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+  #+begin_src c
+    #include <libpatch/patch.h>
+
+    patch_status patch_init(const patch_option *options, size_t options_count);
+
+    enum patch_option {
+            PATCH_OPT_HASHMAP_POW2_SIZE,
+            PATCH_OPT_PANIC_HOOK,
+            PATCH_OPT_DEBUG_PATH_STR,
+            PATCH_OPT_WXE_BOOLEAN,
+    };
+
+    struct patch_option {
+            enum patch_option type;
+            union {
+                    _Bool       boolean;
+                    long int    number;
+                    size_t      size;
+                    uint8_t     u8;
+                    uint16_t    u16;
+                    uint32_t    u32;
+                    uint64_t    u64;
+                    float       f32;
+                    double      f64;
+                    void       *ptr;
+                    void       *hook;
+                    const char *str;
+            };
+    };
+#+end_src
+
+* DESCRIPTION
+
+* EXAMPLE
+  
+#+INCLUDE: "footer.org" :minlevel 1  
+  
+* SEE ALSO
+
+  {{{REFMAN(patch_init,3)}}}, {{{REFMAN(patch_configure,3)}}}

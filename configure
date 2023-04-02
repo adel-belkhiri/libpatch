@@ -123,7 +123,10 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
                "-falign-functions"
                "-falign-jumps"
                "-falign-labels"
-               "-falign-loops"))))
+               "-falign-loops")))
+      (variable
+       (name "environ")
+       (value (delay (environ)))))
      %standard-directory-variables))
    (options
     (append

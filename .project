@@ -18,6 +18,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
  (tools common))
 
 ;;; Configurations.
+(environ conf:environ)
 (srcdir conf:srcdir)
 (builddir conf:builddir)
 (c-toolchain conf:CC)

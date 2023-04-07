@@ -49,6 +49,7 @@ static void usage(void)
 static size_t max_stack_depth;
 
 #pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpragmas"
 #pragma GCC diagnostic ignored "-Winfinite-recursion"
 static void *do_spin_increment(uint64_t *counter, size_t depth)
 {

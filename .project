@@ -124,7 +124,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
           conf:libunwind-ptrace
           conf:liburcu-bp
           (when conf:with-tracepoints conf:lttng-ust)))
-   (cppflags (list arch-include))
+   (cppflags (list arch-include "-DLIBPATCH_CORE"))
    (cflags (list "-fvisibility=hidden"))
    (libs (list "-pthread"))
    (library? #t)

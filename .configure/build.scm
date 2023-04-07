@@ -90,12 +90,11 @@
         (format (current-output-port) "\t~a\n" header)
         (display text (current-output-port))))))
 
-(define (invoke/parallel header program args stdout environment)
+(define (invoke/parallel header program args stdout)
   (match (list (pipe) (pipe))
     (((output-in . output-out)
       (error-in . error-out))
      (let ((status (popen program args
-                          #:environment environment
                           #:output (or stdout output-out)
                           #:error error-out)))
        (when stdout
@@ -109,10 +108,9 @@
        (close error-in)
        status))))
 
-(define (invoke/serial header program args stdout environment)
+(define (invoke/serial header program args stdout)
   (progress header "")
   (popen program args
-         #:environment environment
          #:output (or stdout (current-output-port))))
 
 (define* (invoke% header args stdout environment)
@@ -127,11 +125,10 @@
       header
       (car real-args)
       (cdr real-args)
-      stdout
-      environment))))
+      stdout))))
 
-(define* (invoke header args #:key stdout environment)
-  (match (invoke% header (flatten args) stdout environment)
+(define* (invoke header args #:key stdout)
+  (match (invoke% header (flatten args) stdout)
     ((or (_ . status) status)
      (unless (and=> (status:exit-val status)
                     (cut = EXIT_SUCCESS <>))
@@ -215,16 +212,6 @@
                      (guile-module-load-paths this))
                 "-o" output
                 input)
-          #:environment
-          (append
-           (environ)
-           `(,(string-append
-               "GUILE_EXTENSIONS_PATH="
-               (string-join
-                (guile-module-extensions-path this)
-                ":"
-                'infix))
-             "GUILE_AUTO_COMPILE=0"))
           #:stdout the-null-port))
 
 (define-method (build (this <guile-module>)

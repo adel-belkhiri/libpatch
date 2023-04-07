@@ -18,7 +18,15 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
  (tools common))
 
 ;;; Configurations.
-(environ conf:environ)
+(when (getenv "BUILD_SERIAL")
+  (parallel-build? #f))
+
+(environ
+ (cons*
+  "GUILE_AUTO_COMPILE=0"
+  (string-append "GUILE_EXTENSIONS_PATH=" conf:builddir "/lib")
+  conf:environ))
+
 (srcdir conf:srcdir)
 (builddir conf:builddir)
 (c-toolchain conf:CC)
@@ -43,9 +51,6 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
        "-Wall" "-Wextra" "-Werror"
        "-Wno-unused-parameter"
        "-Wno-unused-function")))
-
-(when (getenv "BUILD_SERIAL")
-  (parallel-build? #f))
 
 ;;; Helpers.
 (define-syntax-rule (with-working-directory new-dir body ...)
@@ -205,7 +210,6 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
      (guile-module
       (inputs (list source libpatch))
       (load-paths (list (builddir) (srcdir)))
-      (extensions-path (list "lib"))
       (install-location guile-go-dir)))
    guile-sources))
 
@@ -260,7 +264,8 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
    dyninst-wrappers
    examples
    native-tests
-   guile-modules))
+;   guile-modules
+   ))
 
 (define* (all #:optional (reset-after? #t))
   (require every-outputs)

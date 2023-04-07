@@ -40,25 +40,11 @@
 (define the-null-port
   (open-file "/dev/null" "w"))
 
-(define (parse-environment environment)
-  (map
-   (lambda (value)
-     (let ((k (string-index value #\=)))
-       (cons (string-take value k)
-             (string-drop value (1+ k)))))
-   environment))
-
-(define (swap-environment old-environment new-environment)
-  (for-each
-   (lambda (key+value)
-     (unsetenv (car key+value)))
-   old-environment)
-  (for-each
-   (lambda (key+value)
-     (setenv (car key+value) (cdr key+value)))
-   new-environment))
-
-(define (popen% program arguments input output error)
+(define* (popen program arguments
+                #:key
+                (input #f)
+                (output (current-output-port))
+                (error (current-error-port)))
   (parameterize ((current-output-port output)
                  (current-error-port error))
     (let ((pipe (apply open-pipe* OPEN_WRITE program arguments)))
@@ -69,22 +55,3 @@
               (put-bytevector pipe bytes)
               (loop)))))
       (close-pipe pipe))))
-
-(define* (popen program arguments
-                #:key
-                (environment #f)
-                (input #f)
-                (output (current-output-port))
-                (error (current-error-port)))
-
-  (define (invoke)
-    (popen% program arguments input output error))
-
-  (if environment
-      (let ((old-environment (parse-environment (environ)))
-            (new-environment (parse-environment environment)))
-        (dynamic-wind
-          (lambda () (swap-environment old-environment new-environment))
-          invoke
-          (lambda () (swap-environment new-environment old-environment))))
-      (invoke)))

@@ -308,8 +308,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
    examples
    manpages
    native-tests
-;   guile-modules
-   ))
+   guile-modules))
 
 (define* (all #:optional (reset-after? #t))
   (require every-outputs)

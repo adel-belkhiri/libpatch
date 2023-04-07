@@ -227,18 +227,20 @@ VAR=VALUE.  See below for descriptions of some of the useful variables.
       variables))))
 
 (define (expand-variables variables states)
-  (map
-   (lambda (name+var)
-     (let ((name (car name+var))
-           (value (variable-value (cdr name+var))))
-       (cons name
-             (cond
-              ((promise? value)
-               (force value))
-              ((procedure? value)
-               (apply value states))
-              (else value)))))
-   variables))
+  (with-nest-progress
+   "expanding variables"
+   (map
+    (lambda (name+var)
+      (let ((name (car name+var))
+            (value (variable-value (cdr name+var))))
+        (cons name
+              (cond
+               ((promise? value)
+                (force value))
+               ((procedure? value)
+                (apply value states))
+               (else value)))))
+    variables)))
 
 (define (must-exists! unique-file srcdir)
   (unless (false-if-exception

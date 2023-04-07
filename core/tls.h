@@ -43,6 +43,7 @@ struct tls_infos {
 	struct ret_handler_stack *pcurrent;
 	struct ret_handler_stack  default_ret_stack;
 	struct cds_list_head      coroutines;
+	struct cds_list_head      node;
 };
 
 extern patch_err init_tls(void);
@@ -65,18 +66,22 @@ static inline void push_onto_ret_stack(struct ret_handler_stack *stack,
 {
 	if (stack->cnt == stack->len) {
 
-		struct ret_handler_info *new_infos;
+		struct ret_handler_info *new_infos, *old_infos;
 
 		stack->len *= 2;
 
 		new_infos = make_ret_infos(stack->len);
+		old_infos = stack->infos;
 
-		memcpy(new_infos, stack->infos,
+		memcpy(new_infos, old_infos,
 		       stack->cnt * sizeof(struct ret_handler_info));
 
-		xfree(stack->infos);
+		stack->infos= new_infos;
 
-		stack->infos = new_infos;
+		/* Coupled with thread fence in core/tls.c  */
+		__atomic_thread_fence(__ATOMIC_RELEASE);
+
+		xfree(old_infos);
 	}
 
 	stack->infos[stack->cnt++] = *info;

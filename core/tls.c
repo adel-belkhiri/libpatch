@@ -8,25 +8,56 @@
 
 #include "core/internal.h"
 #include "mem/page-allocator.h"
-#include "utils/buf.h"
+#include "utils/list.h"
 
 static pthread_key_t tls_infos_key;
+static pthread_mutex_t tls_infos_list_mutex = PTHREAD_MUTEX_INITIALIZER;
+static CDS_LIST_HEAD(tls_infos_list);
 
-/*
- * FIXME: Should we also free coroutines?  Is it a bug from the runtime if not
- * all coroutines from a user thread are freed?
- */
-static void drop_tls_infos(void *infos_raw)
+static void drop_tls_infos(struct tls_infos *infos, bool protect_list)
 {
-	struct tls_infos *infos;
+	struct coroutine *co, *tmp;
 
-	infos = infos_raw;
+	/*
+	 * We're dropping the return stack of a thread.
+	 *
+	 * Since a thread may have coroutines, we also need to drop these.
+	 *
+	 * However, the current return stack is not synchronize with `pcurrent'
+	 * until a switch is made.  In order words, we need to compare the
+	 * return stack of the coroutines and the thread stack to determine if
+	 * its the current stack.  If so, we do not need to free it, since it's
+	 * possible that it has been already reallocated when pushing on the
+	 * current stack.
+	 *
+	 * This is necessary to avoid double free corruption.
+	 */
+	cds_list_for_each_entry_safe(co, tmp, &infos->coroutines, node) {
+		cds_list_del(&co->node);
+		if (infos->pcurrent != &co->ret_stack) {
+			xfree(co->ret_stack.infos);
+		}
+		xfree(co);
+	}
+	if (protect_list) {
+		pthread_mutex_lock(&tls_infos_list_mutex);
+		cds_list_del(&infos->node);
+		pthread_mutex_unlock(&tls_infos_list_mutex);
+	} else {
+		cds_list_del(&infos->node);
+	}
 
-	xfree(infos->default_ret_stack.infos);
-
+	if (infos->pcurrent != &(infos->default_ret_stack)) {
+		xfree(infos->default_ret_stack.infos);
+	}
+	xfree(infos->current_ret_stack.infos);
 	xfree(infos);
 }
 
+static void drop_tls_infos_when_thread_die(void *infos_raw)
+{
+	drop_tls_infos(infos_raw, true);
+}
 
 static struct tls_infos *make_tls_infos(void)
 {
@@ -47,8 +78,13 @@ static struct tls_infos *make_tls_infos(void)
 	infos->current_ret_stack = *(infos->pcurrent);
 
 	CDS_INIT_LIST_HEAD(&infos->coroutines);
+	CDS_INIT_LIST_HEAD(&infos->node);
 
 	pthread_setspecific(tls_infos_key, infos);
+
+	pthread_mutex_lock(&tls_infos_list_mutex);
+	cds_list_add(&infos->node, &tls_infos_list);
+	pthread_mutex_unlock(&tls_infos_list_mutex);
 
 	return infos;
 }
@@ -73,7 +109,10 @@ patch_err init_tls(void)
 	patch_err ret;
 	int err;
 
-	err = pthread_key_create(&tls_infos_key, drop_tls_infos);
+	err = pthread_key_create(&tls_infos_key,
+				 drop_tls_infos_when_thread_die);
+
+	assert(cds_list_empty(&tls_infos_list));
 
 	if (0 == err) {
 		ret = PATCH_OK;
@@ -87,5 +126,13 @@ patch_err init_tls(void)
 
 void fini_tls(void)
 {
+	struct tls_infos *infos, *tmp;
+
 	pthread_key_delete(tls_infos_key);
+
+	/* Coupled with thread fence in core/tls.h */
+	__atomic_thread_fence(__ATOMIC_ACQUIRE);
+	cds_list_for_each_entry_safe(infos, tmp, &tls_infos_list, node) {
+		drop_tls_infos(infos, false);
+	}
 }

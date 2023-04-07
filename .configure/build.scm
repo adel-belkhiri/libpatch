@@ -211,7 +211,7 @@
          (cut string-append (srcdir) "/" <>)
          (inputs-of this)))
   (set! (output-of this)
-        (string-append (builddir) p"/" (output-of this))))
+        (string-append (builddir) "/" (output-of this))))
 
 (define-method (build (this <manpage>)
                       (inputs <list>)

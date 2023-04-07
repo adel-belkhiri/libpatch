@@ -285,6 +285,7 @@ static void drop_module_symbols_table(struct mod_sym_table *table)
 
 	xfree(table->symbols);
 	free(table->name);
+	xfree(table);
 }
 
 static char *get_exe(void)

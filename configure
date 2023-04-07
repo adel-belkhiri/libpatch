@@ -119,10 +119,12 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
        (value #t))
       (variable
        (name "build-manpages")
-       (value (delay (and (find-binary "emacs") #t))))
+       (value
+        (delay (and (find-binary/progress "emacs") #t))))
       (variable
        (name "manpages-source-highlight")
-       (value (delay (and (find-binary "source-highlight") #t))))
+       (value
+        (delay (and (find-binary/progress "source-highlight") #t))))
       (variable
        (name "with-coverage")
        (value #f))

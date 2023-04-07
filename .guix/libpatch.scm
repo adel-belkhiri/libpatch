@@ -46,9 +46,14 @@
   (package/inherit libpatch/latest
     (name "libpatch-asan")
     (arguments
-     (substitute-keyword-arguments (package-arguments libpatch/latest)
-       ((#:configure-flags flags)
-        `(,@flags "CFLAGS=-O0 -ggdb3 -DDEBUG -fsanitize=address,alignment,bounds,bounds-strict,leak,null,signed-integer-overflow,undefined,vla-bound -ftrapv"))))
+     (append
+      `(#:phases
+       (modify-phases %standard-phases
+         (add-before 'configure 'configure-environment
+           (lambda _ (setenv "ASAN_OPTIONS" "verify_asan_link_order=0")))))
+      (substitute-keyword-arguments (package-arguments libpatch/latest)
+        ((#:configure-flags flags)
+         `(,@flags "CFLAGS=-O0 -ggdb3 -DDEBUG -fsanitize=address,alignment,bounds,bounds-strict,leak,null,signed-integer-overflow,undefined,vla-bound -ftrapv")))))
     (native-inputs
      (modify-inputs (package-native-inputs libpatch/latest)
        (prepend lcov tar guile-quickcheck)))))

@@ -135,3 +135,4 @@ generic_handler:
 	/* rdi + red zone */
 	retq $0x88
 	.cfi_endproc
+	.section .note.GNU-stack,"",@progbits

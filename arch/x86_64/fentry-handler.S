@@ -10,9 +10,9 @@
 	.type fentry_post_handler, %function
 fentry_post_handler:
 	endbr64
-        push %rdi
-        push %rdi
-        xor %rdi, %rdi
+	push %rdi
+	push %rdi
+	xor %rdi, %rdi
 fentry_handler:
 	.cfi_startproc
 	endbr64
@@ -84,8 +84,8 @@ fentry_handler:
 	movq 32(%rsp),	%rcx
 	movq 40(%rsp),	%rdx
 	movq 48(%rsp),	%rsi
-	movq 56(%rsp),  %rdi
-	movq 64(%rsp),  %rbp
+	movq 56(%rsp),	%rdi
+	movq 64(%rsp),	%rbp
 	movq 72(%rsp),	%r8
 	movq 80(%rsp),	%r9
 	movq 88(%rsp),	%r10
@@ -101,6 +101,7 @@ fentry_handler:
 	popf
 	.cfi_adjust_cfa_offset -0x8
 
-        /* rdi */
+	/* rdi */
 	retq $0x8
 	.cfi_endproc
+	.section .note.GNU-stack,"",@progbits

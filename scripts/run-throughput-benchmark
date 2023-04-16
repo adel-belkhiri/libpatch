@@ -14,11 +14,10 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (rnrs bytevectors)
  (srfi srfi-1)
  (srfi srfi-26)
- (srfi srfi-71)
  (system foreign)
- (system foreign-library))
-
-(include-from-path "tools/benchmark-utils.scm")
+ (system foreign-library)
+ (tools benchmark-utils)
+ (tools utils))
 
 (define PROT_READ #x01)
 (define PROT_WRITE #x02)
@@ -86,22 +85,24 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                                    #:arg-types (list '* size_t int int int size_t)
                                    #:return-errno? #t)))
     (lambda (shm)
-      (let* ((size (port-size shm))
-             (addr errno (mmap
-                          %null-pointer
-                          size
-                          (logior PROT_READ PROT_WRITE)
-                          MAP_SHARED
-                          (fileno shm)
-                          0)))
-        (if (= errno 0)
-            addr
-            (raise-exception
-             (make-exception
-              (make-external-error)
-              (make-exception-with-irritants (list shm errno))
-              (make-exception-with-message
-               "Could not mmap shared memory"))))))))
+      (call-with-values
+          (lambda ()
+            (mmap
+             %null-pointer
+             (port-size shm)
+             (logior PROT_READ PROT_WRITE)
+             MAP_SHARED
+             (fileno shm)
+             0))
+        (lambda (addr errno)
+          (if (= errno 0)
+              addr
+              (raise-exception
+               (make-exception
+                (make-external-error)
+                (make-exception-with-irritants (list shm errno))
+                (make-exception-with-message
+                 "Could not mmap shared memory")))))))))
 
 (define shm-unlink
   (let ((shm_unlink
@@ -110,16 +111,17 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                                    #:arg-types (list '*)
                                    #:return-errno? #t)))
     (lambda (name)
-      (let ((ret errno (shm_unlink
-                        (string->pointer name))))
-        (if (= 0 ret)
-            #t
-            (raise-exception
-             (make-exception
-              (make-external-error)
-              (make-exception-with-irritants (list name errno))
-              (make-exception-with-message
-               "Could not unlink share memory"))))))))
+      (call-with-values
+          (lambda () (shm_unlink (string->pointer name)))
+        (lambda (ret errno)
+          (if (= 0 ret)
+              #t
+              (raise-exception
+               (make-exception
+                (make-external-error)
+                (make-exception-with-irritants (list name errno))
+                (make-exception-with-message
+                 "Could not unlink share memory")))))))))
 
 (define shm-open
   (let ((shm_open
@@ -133,24 +135,27 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
               create?
               exclusive?
               truncate?)
-      (let ((fd errno (shm_open
-                       (string->pointer name)
-                       (logior
-                        O_RDWR
-                        (if create? O_CREAT 0)
-                        (if exclusive? O_EXCL 0)
-                        (if truncate? O_TRUNC 0))
-                       #o600)))
-        (if (>= fd 0)
-            (begin
-              (truncate-file fd (align-to-pow2 size (page-size)))
-              (fdopen fd "rw"))
-            (raise-exception
-             (make-exception
-              (make-external-error)
-              (make-exception-with-irritants (list name size errno))
-              (make-exception-with-message
-               "Could not create share memory"))))))))
+      (call-with-values
+          (lambda ()
+            (shm_open
+             (string->pointer name)
+             (logior
+              O_RDWR
+              (if create? O_CREAT 0)
+              (if exclusive? O_EXCL 0)
+              (if truncate? O_TRUNC 0))
+             #o600))
+        (lambda (fd errno)
+          (if (>= fd 0)
+              (begin
+                (truncate-file fd (align-to-pow2 size (page-size)))
+                (fdopen fd "rw"))
+              (raise-exception
+               (make-exception
+                (make-external-error)
+                (make-exception-with-irritants (list name size errno))
+                (make-exception-with-message
+                 "Could not create share memory")))))))))
 
 ;;; Dyninst is so slow that for the first 10 seconds nothing happen.  Thus,
 ;;; allow synchronization until counters are at least none zeroes.
@@ -213,7 +218,6 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 (define (run-benchmark patches threads spamming stack-depth duration frequency)
 
   (define n-threads (string->number threads))
-  (define freq (string->number frequency))
 
   (define* (run-benchmark% variant name . prog-args)
     (printf "Running benchmark ~a ..\n" name)
@@ -264,14 +268,15 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
            stack-depth)
 
    `(("base" .
-      ,(run-benchmark% "base" "base" "throughput-benchmark"))
+      ,(run-benchmark% "base" "base" "throughput"))
+
      ("dyninst" .
       ,(run-benchmark% "base" "dyninst"
                        "dyninst"
                        "dyninst-toggle"
-                       (find-binary "throughput-benchmark-nopatch")))
+                       (find-binary "throughput-no-patch")))
      ("libpatch" .
-      ,(run-benchmark% "libpatch" "libpatch" "throughput-benchmark")))))
+      ,(run-benchmark% "libpatch" "libpatch" "throughput")))))
 
 (define *terminal-formats*
   '(("png" . "pngcairo")

@@ -13,9 +13,9 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (ice-9 threads)
  (srfi srfi-1)
  (srfi srfi-26)
- (srfi srfi-37))
-
-(include-from-path "tools/benchmark-utils.scm")
+ (srfi srfi-37)
+ (tools benchmark-utils)
+ (tools utils))
 
 ;;; cgroup utilities.
 (define cgroup-prefix
@@ -141,7 +141,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
               (lambda ()
                 (printf "Running Libpatch benchmark ..\n")
                 (monitor-command-rss-usage
-                 "libpatch-memory-usage" min-dummy max-dummy))))
+                 "memory-usage" min-dummy max-dummy))))
             (dyninst
              (with-cgroup
               "dyninst"
@@ -149,7 +149,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                 (printf "Running Dyninst benchmark ..\n")
                 (monitor-command-rss-usage
                  "dyninst-memory-usage" min-dummy max-dummy
-                 (find-binary "nolibpatch-memory-usage")))))
+                 (find-binary "memory-usage-no-patch")))))
             (diff (map
                    (lambda (d l)
                      (let ((dx (car d))

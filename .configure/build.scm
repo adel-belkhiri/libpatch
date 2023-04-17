@@ -226,6 +226,7 @@
 (progn
   (require 'ox-man)
   (setq org-man-source-highlight ~a)
+  (setq make-backup-files nil)
   (org-export-to-file 'man \"~a\"))
 "
                         (if (manpage-highlight? this) 't 'nil)

@@ -4,6 +4,7 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
+#include <string.h>
 #include <limits.h>
 #include <regex.h>
 #include <unistd.h>
@@ -25,7 +26,7 @@ struct mod_sym_table {
 
 struct mod_sym {
 	struct cds_hlist_node node;
-	const char *sym;
+	char *sym;
 	GElf_Sym gsym;
 	ulong hash;
 };
@@ -162,12 +163,16 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **userdata,
 		struct mod_sym *msym;
 		const char *sym;
 		GElf_Sym gsym;
-		size_t index;
+		size_t sym_index;
 		struct region region;
 
 		sym = dwfl_module_getsym(mod, i, &gsym, NULL);
 
-		if (STT_FUNC != ELF64_ST_TYPE(gsym.st_info)) {
+		switch (ELF64_ST_TYPE(gsym.st_info)) {
+		case STT_FUNC:
+		case STT_GNU_IFUNC:
+			break;
+		default:
 			continue;
 		}
 
@@ -182,13 +187,22 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **userdata,
 
 		msym = xcalloc(1, sizeof(struct mod_sym));
 
-		msym->sym  = sym;
-		msym->hash = elf_hash(sym);
+		{
+			char *at = index(sym, '@');
+
+			if (at) {
+				msym->sym = strndup(sym, at - sym);
+			} else {
+				msym->sym = strdup(sym);
+			}
+		}
+
+		msym->hash = elf_hash(msym->sym);
 		memcpy(&msym->gsym, &gsym, sizeof(gsym));
 
-		index = msym->hash & (hash_table_bucket_count - 1);
+		sym_index = msym->hash & (hash_table_bucket_count - 1);
 
-		cds_hlist_add_head(&msym->node, &table->symbols[index]);
+		cds_hlist_add_head(&msym->node, &table->symbols[sym_index]);
 	}
 
 	qsort(regions, buf_cnt(regions), sizeof(struct region), cmp_region);
@@ -240,7 +254,7 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **userdata,
 				TEST_NOP(0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00); /* nopl 0x0(%rax, %rax, 1) */
 				TEST_NOP(0x66, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00); /* nopw 0x0(%rax, %rax, 1q) */
 				TEST_NOP(0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00); /* nopw %cs:0x0(%rax, %rax, 1) */
-
+				TEST_NOP(0x66, 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00); /* nopw %cs:(%rax, %rax) */
 #undef TEST_NOP
 #undef TEST_NOP_PRIMITIVE
 				break;
@@ -268,6 +282,7 @@ static void drop_module_symbols_table(struct mod_sym_table *table)
 		head = &table->symbols[i];
 
 		cds_hlist_for_each_entry_safe_2(it, tmp, head, node) {
+			free(it->sym);
 			xfree(it);
 		}
 	}

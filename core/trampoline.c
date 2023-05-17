@@ -452,28 +452,22 @@ static bool prune_hi_byte(struct pool *pool, void *base,
 
 	if (PATTERN_FIX == hi_byte->type) {
 
-		size_t cnt;
+		size_t wr;
 
-		cnt = hi_byte->bytes_cnt;
-
-		for (size_t i=0; i<cnt; ++i) {
+		wr = 0;
+		for (size_t rd=0; rd<hi_byte->bytes_cnt; ++rd) {
 
 			u8 byte;
 
-			byte = hi_byte->any_of[i];
+			byte = hi_byte->any_of[rd];
 
 			if (min_byte <= byte && byte <= max_byte) {
+				hi_byte->any_of[wr++] = rd;
 				continue;
 			}
-
-			if (i < cnt - 1) {
-				hi_byte->any_of[i] = hi_byte->any_of[i + 1];
-			}
-
-			--cnt;
 		}
 
-		hi_byte->bytes_cnt = cnt;
+		hi_byte->bytes_cnt = wr;
 	} else {
 
 		size_t cnt;

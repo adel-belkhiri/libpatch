@@ -2,37 +2,35 @@
   #:use-module (ice-9 ftw)
   #:use-module (ice-9 match)
   #:use-module (srfi srfi-26)
-  #:use-module (srfi srfi-64))
+  #:use-module (srfi srfi-64)
+  #:use-module (tests common))
 
-(define (success? status)
-  (= 0 (or (status:exit-val status)
-           (status:term-sig status))))
+(define (run-native-test name)
+  (let ((binary (string-append "tests/natives/" name))
+        (log (string-append "tests/natives/" name ".log")))
+    (call-with-output-file log
+      (lambda (port)
+        (let ((out (port->fdes port))
+              (cpid (primitive-fork)))
+          (cond
+           ((= 0 cpid)
+            (dup2 out 1)
+            (dup2 out 2)
+            (execlp binary binary))
+           (else
+            (close out)
+            (emit-success-result
+             (cdr (waitpid cpid))))))))))
 
-(define (run-native-test test)
-  (let ((status
-         (system
-          (format #f "./~a > ~a.log 2>&1" test test))))
-    (match (list (status:exit-val status)
-                 (status:term-sig status)
-                 (status:stop-sig status))
-      ((err #f #f)
-       (format #t "Exit value: ~a\n" err)
-       (= err EXIT_SUCCESS))
-      ((#f sig #f)
-       (format #t "Terminate signal: ~a\n" sig)
-       #f)
-      ((#f #f stop)
-       (format #t "Stop signal: ~a\n" stop)
-       #f))))
+(test-begin "natives" 3)
 
-(test-begin "Natives")
+(test-assert "tail-call"
+  (run-native-test "tail-call"))
 
-(chdir "tests/natives")
+(test-assert "stress"
+  (run-native-test "stress"))
 
-(for-each
- (lambda (native) (test-assert native (run-native-test native)))
- (scandir "." (lambda (filename)
-                (and (access? filename X_OK)
-                     (eq? 'regular (stat:type (stat filename)))))))
+(test-assert "stress-gc"
+  (run-native-test "stress-gc"))
 
-(test-end "Natives")
+(test-end "natives")

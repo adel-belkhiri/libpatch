@@ -1,4 +1,4 @@
-#+TITLE: patch_drop_all
+o#+TITLE: patch_drop_all
 #+INCLUDE: "top.org"
 
 * NAME
@@ -18,7 +18,7 @@
 * DESCRIPTION
 
   The *patch_drop_all()* function drop all references to all patches.  After
-  calling it, every references returned before are not invalid.
+  calling it, every references returned before are now invalid.
 
   Threads can still enter patches.  A {{{REFMAN(patch_commit,3)}}} followed by a
   {{{REFMAN(patch_gc,3)}}} is in order to completely disable the patches and

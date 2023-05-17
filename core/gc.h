@@ -7,7 +7,7 @@
 #ifndef LIBPATCH_CORE_GC_H
 #define LIBPATCH_CORE_GC_H
 
-#include "libpatch/patch.h"
+#include <libpatch/patch.h>
 
 typedef u32 gc_mod;
 
@@ -24,8 +24,8 @@ extern void drop_pflow(struct pflow *pflow);
 extern void chain_pflow(struct pflow *pflow, uptr begin, size_t size);
 extern void annotate_pflow(struct pflow *pflow, void *data, void (*reclaim)(void*));
 
-extern patch_err init_gc(void);
-extern patch_err fini_gc(void);
+extern patch_status init_gc(void);
+extern void fini_gc(void);
 
 extern gc_mod gc_register_module(const char *name, void (*reclaim)(struct mod_region *, size_t));
 extern void gc_add_pool(gc_mod mod, uptr begin, size_t size);

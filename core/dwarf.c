@@ -4,169 +4,292 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
-#include <string.h>
+#include <fnmatch.h>
 #include <limits.h>
-#include <regex.h>
+#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 #include <elfutils/libdwfl.h>
 
-#include "core/internal.h"
+#include "arch/dwarf.h"
+#include "core/dwarf.h"
+#include "core/global.h"
+#include "mem/alloc.h"
 #include "utils/buf.h"
 #include "utils/list.h"
 
-#define DWLF_ERR dwfl_errmsg(0)
+extern void init_dwarf_arch(void);
+extern void begin_add_module_arch(struct dw_module *mod);
+extern void end_add_module_arch(struct dw_module *mod);
+extern void make_module_arch(struct dw_module *mod);
+extern void drop_module_arch(struct dw_module *mod);
+extern void add_function_arch(struct dw_module *mod, struct dw_function *func);
+extern void dump_module_arch(const struct dw_module *mod, FILE *fp);
 
-struct mod_sym_table {
-	struct mod_sym_table  *next;
-	struct cds_hlist_head *symbols;
-	struct region         *holes;
-	char                  *name;
-};
+static CDS_LIST_HEAD(modules);
 
-struct mod_sym {
-	struct cds_hlist_node node;
-	char *sym;
-	GElf_Sym gsym;
-	ulong hash;
-};
+static char *the_default_module = NULL;
 
-static Dwfl *handle;
-static Dwfl_Callbacks callbacks = {
-	.find_elf       = dwfl_linux_proc_find_elf,
-	.find_debuginfo = dwfl_standard_find_debuginfo
-};
-
-static struct mod_sym_table *symbols_tables = NULL;
-static gc_mod dwarf_gc;
-
-static void drop_callbacks(void)
+static struct dw_function *make_function(struct dw_module *mod,
+					 uptr addr, size_t size, const char *sym)
 {
-	for (size_t i=0; i<buf_cnt(callbacks.debuginfo_path) - 1; ++i) {
-		free(callbacks.debuginfo_path[i]);
-	}
+	size_t reverse_k;
+	u64 hash;
+	struct dw_function *func = xmalloc(sizeof(struct dw_function));
 
-	buf_del(callbacks.debuginfo_path);
+	func->addr = addr;
+	func->size = size;
+	func->sym  = strdup(sym);
+
+	hash      = elf_hash(sym);
+	reverse_k = hash & (hash_table_bucket_count - 1);
+
+
+	cds_hlist_init(&func->reverse_hnode);
+	cds_hlist_add_head(&func->reverse_hnode,
+			   &mod->reverse_buckets[reverse_k]);
+
+	buf_push(mod->functions, &func);
+
+	return func;
 }
 
-static int cmp_region(const void *A, const void *B)
+static void drop_function(struct dw_function *func)
 {
-	const struct region *a, *b;
+	cds_hlist_del(&func->reverse_hnode);
+	free(func->sym);
+	xfree(func);
+}
 
-	a = A;
-	b = B;
+static struct dw_module *make_module(const char *name, uptr begin, uptr end)
+{
+	struct dw_module *mod = xmalloc(sizeof(struct dw_module) +
+					sizeof(struct cds_hlist_head) *
+					hash_table_bucket_count);
 
-	if (a->begin < b->begin) {
+	mod->name  = strdup(basename(name));
+	mod->begin = begin;
+	mod->end   = end;
+
+	CDS_INIT_LIST_HEAD(&mod->node);
+
+	for (size_t k=0; k<hash_table_bucket_count; ++k) {
+		CDS_INIT_HLIST_HEAD(&mod->reverse_buckets[k]);
+	}
+
+	buf_new(mod->functions);
+
+	cds_list_add(&mod->node, &modules);
+
+	make_module_arch(mod);
+
+	return mod;
+}
+
+static void drop_module(struct dw_module *mod)
+{
+	struct dw_function **it;
+
+	drop_module_arch(mod);
+
+	buf_for_each(it, mod->functions) {
+		drop_function(*it);
+	}
+	buf_del(mod->functions);
+
+	xfree(mod->name);
+
+	cds_list_del(&mod->node);
+
+	xfree(mod);
+}
+
+static bool address_in_function(uptr addr, const struct dw_function *func)
+{
+	return ((func->addr <= addr) &&
+		(addr < (func->addr + func->size)));
+}
+
+static bool address_in_module(uptr addr, const struct dw_module *mod)
+{
+	return (mod->begin <= addr) && (addr < mod->end);
+}
+
+static bool dwarf_resolve_symbol_in_module(struct dw_module *mod, const char *symbol,
+					   uptr *func_addr, size_t *func_size)
+{
+	struct cds_hlist_head *head;
+	struct dw_function *func;
+	size_t k;
+	u64 hash;
+
+	assert_pow2(hash_table_bucket_count);
+
+	hash  = elf_hash(symbol);
+	k     = hash & (hash_table_bucket_count - 1);
+	head  = &mod->reverse_buckets[k];
+
+	cds_hlist_for_each_entry_2(func, head, reverse_hnode) {
+		if (streq(symbol, func->sym)) {
+			*func_addr = func->addr;
+			*func_size = func->size;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static bool dwarf_resolve_in_module(struct dw_module *mod, uptr addr,
+				    uptr *func_addr, size_t *func_size,
+				    char **func_mod, char **func_sym)
+{
+	struct dw_function *func;
+	size_t lo, hi;
+
+	lo = 0;
+	hi = buf_cnt(mod->functions);
+
+	while (lo < hi) {
+
+		size_t i;
+
+		i    = (lo + hi) / 2;
+		func = mod->functions[i];
+
+		if (addr < func->addr) {
+			hi = i;
+		} else if (addr > func->addr) {
+			if (addr < func->addr + func->size) {
+				goto found;
+			}
+			lo = i + 1;
+		} else {
+			goto found;
+		}
+	}
+
+	return false;
+found:
+	*func_addr = func->addr;
+	*func_size = func->size;
+	*func_mod  = mod->name;
+	*func_sym  = func->sym;
+
+	return true;
+}
+
+static bool try_dwarf_resolve(uptr addr,
+			      uptr *func_addr, size_t *func_size,
+			      char **func_mod, char **func_sym)
+{
+	struct dw_module *mod;
+
+	cds_list_for_each_entry(mod, &modules, node) {
+		if (address_in_module(addr, mod)) {
+			return dwarf_resolve_in_module(mod, addr,
+						       func_addr, func_size,
+						       func_mod, func_sym);
+		}
+	}
+
+	return false;
+}
+
+static bool try_dwarf_resolve_symbol(const char *module, const char *symbol,
+				     uptr *func_addr, size_t *func_size)
+{
+	struct dw_module *mod;
+
+	cds_list_for_each_entry(mod, &modules, node) {
+		if (0 == fnmatch(module, mod->name, 0)) {
+			return dwarf_resolve_symbol_in_module(mod, symbol,
+							      func_addr, func_size);
+		}
+	}
+
+	return false;
+}
+
+static void add_function(struct dw_module *mod, const char *func_sym,
+			 uptr func_addr, size_t func_size)
+{
+	struct dw_function *func;
+
+	func = make_function(mod, func_addr, func_size, func_sym);
+
+	add_function_arch(mod, func);
+}
+
+bool dwarf_module_at(uptr at, struct dw_module **pmod)
+{
+	struct dw_module *mod;
+
+	cds_list_for_each_entry(mod, &modules, node) {
+		if (address_in_module(at, mod)) {
+			*pmod = mod;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static int cmp_function(const void *A, const void *B)
+{
+	const struct dw_function *a, *b;
+
+	a = *cast(struct dw_function **, A);
+	b = *cast(struct dw_function **, B);
+
+	if (a->addr < b->addr) {
 		return -1;
 	}
 
-	if (a->begin > b->begin) {
+	if (a->addr > b->addr) {
 		return 1;
 	}
 
 	return 0;
 }
 
-static struct region *uniq_regions(struct region *regions)
+static int add_module(Dwfl_Module *dwfl_mod, void **userdata,
+		      const char *modname, Dwarf_Addr start,
+		      void *count_raw)
 {
-	struct region *new_regions;
-
-	buf_new(new_regions);
-	buf_push(new_regions, &regions[0]);
-
-	for (size_t i=1; i<buf_cnt(regions); ++i) {
-		if (regions[i].begin == regions[i - 1].begin) {
-			if (regions[i - 1].size < regions[i].size) {
-				new_regions[i - 1].size = regions[i].size;
-			}
-			continue;
-		}
-		buf_push(new_regions, &regions[i]);
-	}
-
-	buf_del(regions);
-
-	return new_regions;
-}
-
-static struct region *trim_zeroes(struct region *regions)
-{
-	size_t rd, wr, len;
-
-	len = buf_cnt(regions);
-
-	wr = 0;
-	for (rd=0; rd<len; ++rd) {
-		if (regions[rd].size > 0) {
-			if (rd != wr) {
-				memcpy(&regions[wr], &regions[rd],
-				       sizeof(struct region));
-			}
-			++wr;
-		}
-	}
-
-	assert(wr <= rd);
-
-	buf_truncate(regions, wr);
-	buf_fit(regions);
-
-	return regions;
-}
-
-static int make_module_symbols_table(Dwfl_Module *mod, void **userdata,
-				     const char *modname, Dwarf_Addr start,
-				     void *preg_raw)
-{
-	(void)start;
-
-	int symbols_cnt;
-	struct mod_sym_table *table;
-	struct region *regions;
 	Dwarf_Addr end;
-	size_t size;
+	struct dw_module *mod;
+	size_t symbols_cnt;
+	int symtab_cnt;
+	size_t *count = count_raw;
 
-	if (REG_NOMATCH == regexec(preg_raw, modname, 0, NULL, 0)) {
+	dwfl_module_info(dwfl_mod, NULL, NULL, &end,
+			 NULL, NULL, NULL, NULL);
+
+	if (dwarf_module_at(start, &mod) || dwarf_module_at(end - 1, &mod)) {
 		goto out;
 	}
 
-	symbols_cnt = dwfl_module_getsymtab(mod);
+	mod = make_module(modname, start, end);
 
-	if (symbols_cnt <= 0) {
+	*count += 1;
+
+	symtab_cnt = dwfl_module_getsymtab(dwfl_mod);
+
+	if (symtab_cnt <= 0) {
 		goto out;
 	}
 
-	dwfl_module_info(mod, NULL, NULL, &end, NULL, NULL, NULL, NULL);
+	symbols_cnt = cast(size_t, symtab_cnt);
 
-	assert(end > start);
+	begin_add_module_arch(mod);
+	for (size_t k=0; k<symbols_cnt; ++k) {
 
-	size = end - start;
-
-	gc_add_pool(dwarf_gc, start, size);
-
-	table = xmalloc(sizeof(*table));
-
-	table->name    = strdup(modname);
-	table->holes   = NULL;
-	table->symbols = xcalloc(hash_table_bucket_count,
-				 sizeof(struct cds_hlist_head));
-
-	table->next    = symbols_tables;
-	symbols_tables = table;
-
-	*userdata = table;
-
-	buf_new(regions);
-
-	for (int i=0; i<symbols_cnt; ++i) {
-
-		struct mod_sym *msym;
 		const char *sym;
 		GElf_Sym gsym;
-		size_t sym_index;
-		struct region region;
 
-		sym = dwfl_module_getsym(mod, i, &gsym, NULL);
+		sym = dwfl_module_getsym(dwfl_mod, k, &gsym, NULL);
 
 		switch (ELF64_ST_TYPE(gsym.st_info)) {
 		case STT_FUNC:
@@ -180,170 +303,34 @@ static int make_module_symbols_table(Dwfl_Module *mod, void **userdata,
 			continue;
 		}
 
-		region.begin = gsym.st_value;
-		region.size  = gsym.st_size;
-
-		buf_push(regions, &region);
-
-		msym = xcalloc(1, sizeof(struct mod_sym));
-
-		{
-			char *at = index(sym, '@');
-
-			if (at) {
-				msym->sym = strndup(sym, at - sym);
-			} else {
-				msym->sym = strdup(sym);
-			}
-		}
-
-		msym->hash = elf_hash(msym->sym);
-		memcpy(&msym->gsym, &gsym, sizeof(gsym));
-
-		sym_index = msym->hash & (hash_table_bucket_count - 1);
-
-		cds_hlist_add_head(&msym->node, &table->symbols[sym_index]);
+		add_function(mod, sym, gsym.st_value, gsym.st_size);
 	}
+	end_add_module_arch(mod);
 
-	qsort(regions, buf_cnt(regions), sizeof(struct region), cmp_region);
-
-	regions = uniq_regions(regions);
-
-	if (buf_cnt(regions) < 2) {
-		buf_del(regions);
-		regions = NULL;
-	} else {
-
-		for (size_t i=0; i<buf_cnt(regions) - 1; ++i) {
-
-			size_t max_size;
-			const u8 *bytes;
-			size_t bi;
-
-			regions[i].begin += regions[i].size;
-			max_size = regions[i + 1].begin - regions[i].begin;
-
-			bytes = cast(const u8*, regions[i].begin);
-			for (bi=0; bi<max_size;) {
-
-#define TEST_NOP_PRIMITIVE(ID, PATTERN...)				\
-				({					\
-					u8 ID[] = { PATTERN };		\
-					size_t max_n;			\
-									\
-					max_n = sizeof(ID);		\
-									\
-					if (max_n <= max_size - bi) {	\
-									\
-						if (0 == memcmp(bytes + bi, ID, max_n)) { \
-							bi        += max_n; \
-							continue;	\
-						}			\
-					}				\
-				})
-
-#define TEST_NOP(PATTERN...) TEST_NOP_PRIMITIVE(MAKE_ID(nop_pattern), PATTERN)
-
-				TEST_NOP(0x90); /* nop */
-				TEST_NOP(0x66, 0x90); /* xchg %ax, %ax */
-				TEST_NOP(0x0f, 0x1f, 0x00); /* nopl(%rax) */
-				TEST_NOP(0x0f, 0x1f, 0x40, 0x00); /* nopl 0x0(%rax) */
-				TEST_NOP(0x0f, 0x1f, 0x44, 0x00, 0x00); /* nopl 0x0(%rax, %rax, 1) */
-				TEST_NOP(0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00); /* nopw (%rax, %rax, 1) */
-				TEST_NOP(0x0f, 0x1f, 0x80, 0x00, 0x00, 0x00, 0x00); /* nopl 0x0(%rax) */
-				TEST_NOP(0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00); /* nopl 0x0(%rax, %rax, 1) */
-				TEST_NOP(0x66, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00); /* nopw 0x0(%rax, %rax, 1q) */
-				TEST_NOP(0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00); /* nopw %cs:0x0(%rax, %rax, 1) */
-				TEST_NOP(0x66, 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00); /* nopw %cs:(%rax, %rax) */
-#undef TEST_NOP
-#undef TEST_NOP_PRIMITIVE
-				break;
-			}
-
-			regions[i].size = bi;
-		}
-	}
-
-	if (regions) {
-		table->holes = trim_zeroes(regions);
-	} else {
-		table->holes = NULL;
-	}
+	qsort(mod->functions,
+	      buf_cnt(mod->functions),
+	      sizeof(struct dw_function *),
+	      cmp_function);
 out:
 	return DWARF_CB_OK;
 }
 
-static void drop_module_symbols_table(struct mod_sym_table *table)
+size_t dwarf_refresh_modules_table(void)
 {
-	for (size_t i=0; i<hash_table_bucket_count; ++i) {
-		struct mod_sym *it, *tmp;
-		struct cds_hlist_head *head;
-
-		head = &table->symbols[i];
-
-		cds_hlist_for_each_entry_safe_2(it, tmp, head, node) {
-			free(it->sym);
-			xfree(it);
-		}
-	}
-
-	if (table->holes) {
-
-		struct region *hole;
-
-		buf_for_each(hole, table->holes) {
-			assert(hole->size > 0);
-		}
-
-		buf_del(table->holes);
-	}
-
-	xfree(table->symbols);
-	free(table->name);
-	xfree(table);
-}
-
-static char *get_exe(void)
-{
-	char *exe = xmalloc(PATH_MAX);
-	exe = realpath("/proc/self/exe", exe);
-
-	if (!exe) {
-		panic("get_exe() - %m");
-	}
-
-	return exe;
-}
-
-static void reclaim_holes(struct mod_region *regions, size_t regions_cnt)
-{
-	for (size_t i=0; i<regions_cnt; ++i) {
-		dwarf_release_hole(regions[i].begin, regions[i].size);
-	}
-}
-
-patch_err init_dwarf(char **dpaths, const char *filter_module)
-{
+	Dwfl_Callbacks callbacks = {
+		.find_elf       = dwfl_linux_proc_find_elf,
+		.find_debuginfo = dwfl_standard_find_debuginfo,
+		.debuginfo_path = debuginfo_paths,
+	};
+	Dwfl *handle;
 	pid_t pid;
-	regex_t preg;
-	patch_err err;
+	size_t count;
 
-	err = PATCH_BUG;
-
-	dwarf_gc = gc_register_module("core/dwarf", reclaim_holes);
-
-	callbacks.debuginfo_path = dpaths;
-
-	for (size_t i=0; i<buf_cnt(dpaths) - 1; ++i) {
-		dpaths[i] = strdup(dpaths[i]);
-	}
-
-	err    = PATCH_EDWARF;
+	count  = 0;
 	handle = dwfl_begin(&callbacks);
 
 	if (NULL == handle) {
-		tracef("dwfl_begin(): %s", DWLF_ERR);
-		goto fail_begin;
+		goto out;
 	}
 
 	dwfl_report_begin(handle);
@@ -351,273 +338,109 @@ patch_err init_dwarf(char **dpaths, const char *filter_module)
 	pid = getpid();
 
 	if (0 != dwfl_linux_proc_report(handle, pid)) {
-		tracef("dwfl_linux_proc_report(pid=%d): %s",
-			 pid, DWLF_ERR);
 		goto fail_report;
 	}
 
 	(void) dwfl_report_end(handle, NULL, NULL);
 
-	if (filter_module) {
-		regcomp(&preg, filter_module, REG_EXTENDED | REG_NOSUB);
-	} else {
-		char *exe;
-		char path[PATH_MAX];
+	count = 0;
 
-		exe = get_exe();
-
-		snprintf(path, sizeof(path), "^%s$", exe);
-
-		regcomp(&preg, path, REG_NOSUB);
-
-		xfree(exe);
-	}
-
-	dwfl_getmodules(handle, make_module_symbols_table, &preg, 0);
-
-	regfree(&preg);
-
-	err = PATCH_OK;
-
-	goto out;
+	dwfl_getmodules(handle, add_module, &count, 0);
 
 fail_report:
 	dwfl_end(handle);
-fail_begin:
-	drop_callbacks();
 out:
-	return err;
+	return count;
 }
 
-patch_err fini_dwarf(void)
+bool dwarf_resolve(uptr addr,
+		   uptr *func_addr, size_t *func_size,
+		   char **func_mod, char **func_sym)
 {
-	struct mod_sym_table *table, *next;
-
-	table = next = symbols_tables;
-
-	while (table) {
-		next = table->next;
-		drop_module_symbols_table(table);
-		table = next;
+	if (try_dwarf_resolve(addr, func_addr, func_size,
+			      func_mod, func_sym)) {
+		return true;
 	}
 
-	symbols_tables = NULL;
+	if (dwarf_refresh_modules_table() > 0) {
+		return try_dwarf_resolve(addr, func_addr, func_size,
+					 func_mod, func_sym);
+	}
 
-	dwfl_end(handle);
-	drop_callbacks();
+	return false;
+}
 
-	handle = NULL;
+bool dwarf_resolve_symbol(const char *module, const char *symbol,
+			  uptr *func_addr, size_t *func_size)
+{
+	if (NULL == module) {
+		module = the_default_module;
+	}
+
+	if (try_dwarf_resolve_symbol(module, symbol, func_addr, func_size)) {
+		return true;
+	}
+
+	if (dwarf_refresh_modules_table() > 0) {
+		return try_dwarf_resolve_symbol(module, symbol,
+						func_addr, func_size);
+	}
+
+	return false;
+}
+
+patch_status init_dwarf(void)
+{
+	init_dwarf_arch();
+
+	the_default_module = xmalloc(PATH_MAX);
+
+	if (NULL == realpath("/proc/self/exe", the_default_module)) {
+		panic("could not resolve /proc/self/exe - %m");
+	}
+
+	{
+		char *tmp          = the_default_module;
+		the_default_module = strdup(basename(tmp));
+		xfree(tmp);
+	}
+
+	dwarf_refresh_modules_table();
 
 	return PATCH_OK;
 }
 
-patch_err dwarf_addr_info(uptr addr, uptr *faddr, size_t *size,
-			  const char **fsym)
+void fini_dwarf(void)
 {
-	patch_err err;
-	Dwfl_Module *mod;
-	GElf_Off offset;
-	GElf_Sym sym;
-	const char *found;
+	struct dw_module *mod, *tmp;
 
-	tracef("dwarf_addr_info(addr=%zu)", addr);
-
-	err = PATCH_EDWARF;
-	mod = dwfl_addrmodule(handle, addr);
-
-	if (!mod) {
-		tracef("Could not found module with address: %s",
-			 DWLF_ERR);
-		goto out;
+	cds_list_for_each_entry_safe(mod, tmp, &modules, node) {
+		drop_module(mod);
 	}
 
-	found = dwfl_module_addrinfo(mod, addr, &offset, &sym,
-				     NULL, NULL, NULL);
-
-	if (!found) {
-		tracef("Could not find symbol with address in module: %s",
-			 DWLF_ERR);
-		goto out;
-	}
-
-	*faddr = addr - offset;
-	*size  = sym.st_size;
-	*fsym  = found;
-	err    = PATCH_OK;
-out:
-	return err;
+	free(the_default_module);
 }
 
-static patch_err dwarf_sym_info_module(struct mod_sym_table *mod,
-				       const char *sym, uptr *faddr,
-				       size_t *fsize)
+static void dump_module(const struct dw_module *mod, FILE *fp)
 {
-	ulong hash;
-	size_t index;
-	struct cds_hlist_head *head;
-	struct mod_sym *msym;
-
-	assert_pow2(hash_table_bucket_count);
-
-	hash  = elf_hash(sym);
-	index = hash & (hash_table_bucket_count - 1);
-	head  = &mod->symbols[index];
-
-	cds_hlist_for_each_entry_2(msym, head, node) {
-		if ((hash == msym->hash) && streq(sym, msym->sym)) {
-			*faddr = msym->gsym.st_value;
-			*fsize = msym->gsym.st_size;
-			return PATCH_OK;
-		}
-	}
-
-	return PATCH_EDWARF;
+	fprintf(fp,
+		"\t#:name             %s\n"
+		"\t#:range            %p-%p\n"
+		"\t#:functions        %zu\n",
+		mod->name,
+		cast(void*, mod->begin), cast(void*, mod->end),
+		mod->functions_stat);
+	dump_module_arch(mod, fp);
 }
 
-patch_err dwarf_sym_info(const char *sym, uptr *faddr, size_t *fsize)
+void dump_dwarf(FILE *fp)
 {
-	struct mod_sym_table *it;
-	patch_err err;
+	const struct dw_module *mod;
 
-	err = PATCH_EDWARF;
-	for (it=symbols_tables; it; it=it->next) {
-		err = dwarf_sym_info_module(it, sym, faddr, fsize);
-		if (PATCH_OK == err) {
-			goto out;
-		}
+	fputs("core/dwarf:\n", fp);
+
+	cds_list_for_each_entry(mod, &modules, node) {
+		dump_module(mod, fp);
+		fputc('\n', fp);
 	}
-
-	tracef("dwarf_sym_info(%s): Could not resolve symbol", sym);
-out:
-	return err;
-}
-
-static struct region *find_module_hole(struct mod_sym_table *mod, uptr target)
-{
-	size_t lo, hi;
-
-	lo = 0;
-	hi = buf_cnt(mod->holes);
-
-	while (lo < hi) {
-
-		size_t i;
-		struct region *hole;
-
-		i    = (lo + hi) / 2;
-		hole = &mod->holes[i];
-
-		if (target < hole->begin) {
-			hi = i;
-		} else if (target > hole->begin) {
-			if (target < hole->begin + hole->size) {
-				return hole;
-			}
-			lo = i + 1;
-		} else {
-			return hole;
-		}
-	}
-
-	return NULL;
-}
-
-static patch_err dwarf_acquire_module_hole(struct mod_sym_table *mod,
-					   uptr target, size_t require_size,
-					   uptr *begin, size_t *size)
-{
-	struct region *hole;
-	patch_err ret;
-
-	ret  = PATCH_ETRAMP;
-	hole = find_module_hole(mod, target);
-
-	if (hole) {
-
-		size_t real_size;
-
-		real_size = hole->size - (target - hole->begin);
-
-		assert(target >= hole->begin);
-
-		if (real_size >= require_size) {
-			*begin     = hole->begin;
-			*size      = hole->size;
-			hole->size = 0;
-			ret        = PATCH_OK;
-		}
-	}
-
-	return ret;
-}
-
-patch_err dwarf_acquire_hole(uptr target, size_t require_size,
-			     uptr *begin, size_t *size)
-{
-	Dwfl_Module *mod;
-	patch_err err;
-	void **userdata;
-
-	mod = dwfl_addrmodule(handle, target);
-	err = PATCH_EDWARF;
-
-	if (!mod) {
-		tracef("Can't find module that contains address %p",
-		       cast(void*, target));
-		goto out;
-	}
-
-	dwfl_module_info(mod, &userdata,
-			 NULL, NULL, NULL,
-			 NULL, NULL, NULL);
-
-	assert(mod == dwfl_addrmodule(handle, target + require_size));
-
-	err = dwarf_acquire_module_hole(*userdata, target, require_size, begin, size);
-out:
-	return err;
-}
-
-static patch_err dwarf_release_module_hole(struct mod_sym_table *mod,
-					   uptr begin, size_t size)
-{
-	struct region *hole;
-
-	hole = find_module_hole(mod, begin);
-
-	if (hole) {
-		hole->size = size;
-		return PATCH_OK;
-	}
-
-	tracef("Can't find matching hole [%p-%p] in module %s",
-		 cast(void*, begin),
-		 cast(void*, begin + size),
-		 mod->name);
-
-	return PATCH_EFAIL;
-}
-
-patch_err dwarf_release_hole(uptr begin, size_t size)
-{
-	Dwfl_Module *mod;
-	patch_err err;
-	void **userdata;
-
-	mod = dwfl_addrmodule(handle, begin);
-	err = PATCH_EDWARF;
-
-	if (!mod) {
-		tracef("Can't find module that contains address %p",
-		       cast(void*, begin));
-		goto out;
-	}
-
-	dwfl_module_info(mod, &userdata,
-			 NULL, NULL, NULL,
-			 NULL, NULL, NULL);
-
-	err = dwarf_release_module_hole(*userdata, begin, size);
-out:
-	return err;
 }

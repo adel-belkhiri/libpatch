@@ -1,45 +1,111 @@
 /*
  * SPDX-License-Identifier: LGPL-2.1-only
  *
- * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+ * Copyright (c) 2022-23 Olivier Dion <odion@efficios.com>
  */
 
 #include <dirent.h>
 #include <errno.h>
 #include <signal.h>
 #include <sys/ptrace.h>
-#include <sys/types.h>
 #include <sys/reg.h>
+#include <sys/types.h>
 
 #include <libunwind-ptrace.h>
 
-#include "core/internal.h"
+#include "arch/dwarf.h"
+#include "arch/dynamic.h"
+#include "arch/internal.h"
+#include "arch/olx.h"
+#include "core/const.h"
+#include "core/gc.h"
+#include "core/last-error.h"
+#include "core/olx.h"
+#include "core/patch.h"
+#include "core/thread.h"
+#include "core/trampoline.h"
+#include "core/wxe.h"
+#include "sys/membarrier.h"
 #include "utils/buf.h"
 
-static u8 trampoline_fentry_text[] = {
-	/* push %rdi */
-	0x57,
-	/* lea DISP(%rip), %rdi */
-	0x48, 0x8d, 0x3d, 0x00, 0x00, 0x00, 0x00,
-	/* call *DISP(%rip) */
-	0xff, 0x15, 0x00, 0x00, 0x00, 0x00,
-};
 
-static u8 trampoline_generic_text[] = {
-	/* lea -128(%rsp), %rsp */
+#define INT3     0xcc
+#define JMP8     0xeb
+#define JMP32    0xe9
+#define NOP      0x90
+
+/*
+ * Trampoline that assume no red-zone has to be preserved.
+ *
+ * 1) Save a minimal context.  We select %rdi here because of the calling
+ * convention of the System V ABI, where the first argument passed to a function
+ * is in this register.  This is independant of the ABI of the probe since what
+ * matter is the ABI used by Libpatch, which is always the system ABI.
+ *
+ * 2) Load the trampoline descriptor pointer in the preserved register in 1).
+ * The trampoline descriptor is right after the trampoline instructions and in
+ * the same cache line.  We could probably make it a pointer instead and replace
+ * the load effective address by a move.  That would allow to allocate more data
+ * in the trampoline descriptor at the expense of an extra pointer dereference.
+ * To be tested and benchmarked.
+ *
+ * 3) Call the desired handler.  Its address is at the end of the trampoline
+ * pool and can be encoded on a 32 bits displacement.  The call is actually
+ * super important for the garbae collector here and can not be replaced with a
+ * jump.
+ */
+static u8 retprobe_trampoline_text[] = {
+	/* 0) lea -128(%rsp), %rsp */
 	0x48, 0x8d, 0x64, 0x24, 0x80,
-	/* push %rdi */
+	/* 1) push %rdi */
 	0x57,
-	/* lea DISP(%rip), %rdi */
+	/* 2) lea DISP(%rip), %rdi */
 	0x48, 0x8d, 0x3d, 0x00, 0x00, 0x00, 0x00,
-	/* call *DISP(%rip) */
+	/* 3) call *DISP(%rip) */
 	0xff, 0x15, 0x00, 0x00, 0x00, 0x00,
 };
 
-static void sync_cores(void)
+/*
+ * Trampoline that preserves the red-zone.
+ *
+ * The steps are the same as in the `trampoline_fentry_text' trampoline at the
+ * exception of an extra step at the begining.
+ *
+ * 0) Preserve the red-zone as mandated by the System V ABI.  The usage of a
+ * load effective address instead of subtraction is because the latter would
+ * modifies the flags register.  This step is only necessary if the probe ABI
+ * mandate such preservation of the red-zone.
+ *
+ * See <https://refspecs.linuxbase.org/elf/x86_64-abi-0.99.pdf>.
+ *
+ * NOTE: According to this specification, the red-zone is not something that
+ * only leaf functions can use.  Any functions is free to use the red-zone.
+ *
+ * NOTE: The specification is unclear about the lifetime of the red-zone in
+ * between calls.  Therefore, it is assume that the red-zone is a region that
+ * must not be touched, no matter what is the instruction instrumented.  Can we
+ * then consider the `trampoline_fentry_text' as correct?  To be answered.
+ */
+static u8 probe_trampoline_text[] = {
+	/* 0) lea -128(%rsp), %rsp */
+	0x48, 0x8d, 0x64, 0x24, 0x80,
+	/* 1) push %rdi */
+	0x57,
+	/* 2) lea DISP(%rip), %rdi */
+	0x48, 0x8d, 0x3d, 0x00, 0x00, 0x00, 0x00,
+	/* 3) call *DISP(%rip) */
+	0xff, 0x15, 0x00, 0x00, 0x00, 0x00,
+};
+
+static u8 divert_trampoline_text[] = {
+	/* jmp *(%rip) */
+	0xff, 0x25, 0x00, 0x00, 0x00, 0x00,
+};
+
+static inline void sync_cores(void)
 {
 	if (unlikely(membarrier(MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE, 0, 0) < 0)) {
-		panic("membarrier() - %m");
+		panic("sync_cores() - %m");
 	}
 }
 
@@ -48,19 +114,30 @@ static inline void store_byte(uptr at, u8 byte)
 	memcpy(cast(void*, at), &byte, sizeof(u8));
 }
 
-static inline void store_patch_head(struct patch_struct *patch, u8 byte)
-{
-	store_byte(patch_head(patch), byte);
-}
-
 static void store_jmp(uptr at)
 {
+	/* 0xe9 is the opcode for a 5 bytes jump. */
 	store_byte(at, 0xe9);
 }
 
-static bool is_insn_patchable(cs_insn *insn)
+static inline bool is_patch_fentry(const struct patch_struct *patch)
 {
-#define CHECK_FOR(NAME, BYTES...)				\
+	return patch->exec_model.type == PATCH_EXEC_MODEL_PROBE_RETURN;
+}
+
+
+/*
+ * Check if INSN is patchable.
+ *
+ * The list of unpatchable instructions are hard coded, but it would be possible
+ * in the future to let user specify pattern of bytes to blacklist.
+ *
+ * To add an instruction that is not patchable, add a FORBID definition.
+ */
+static bool is_insn_patchable(const cs_insn *insn)
+{
+
+#define FORBID(NAME, BYTES...)					\
 	u8 NAME[] = { BYTES };					\
 								\
 	if (insn->size == sizeof(NAME) &&			\
@@ -68,49 +145,88 @@ static bool is_insn_patchable(cs_insn *insn)
 		return false;					\
 	}							\
 
-	CHECK_FOR(endbr64, 0xf3, 0x0f, 0x1e, 0xfa);
+	/*
+	 * endbr64 is part of the Intel Control-flow Enforcement Technology
+	 * (CET).  Patching this instruction would result in a fault if the
+	 * processor was in the Wait For Endbranch (WFE) state.
+	 *
+	 * See <https://doi.org/10.1145/3337167.3337175>.
+	 */
+	FORBID(endbr64, 0xf3, 0x0f, 0x1e, 0xfa);
 
-#undef CHECK_FOR
+#undef FORBID
+
 	return true;
 }
 
+/*
+ * Determine the bytes to copy when uninstalling the patch.  In other words, the
+ * original bytes prior to patching.
+ */
 static void compute_restored_region(struct patch_struct *patch)
 {
 	u8 *region;
 
-	region = patch->region;
-	for (size_t i=0; i<patch->region_insns_cnt; ++i) {
+	region = patch->arch.region;
 
-		cs_insn *insn = patch_insn(patch, i);
+	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
+
+		cs_insn *insn = patch_insn(patch, k);
 
 		memcpy(region, insn->bytes, insn->size);
 
 		region += insn->size;
 	}
 
-	assert(MAX_REGION_SIZE >= region - patch->region);
+	assert(ARCH_MAX_REGION_SIZE >= region - patch->arch.region);
 }
 
+/*
+ * Determine the byte to copy when installing the patch.
+ * ARC_ALGO_NOP_JMP: The first byte is the opcode for a relative short jump with
+ * a 8 bits displacement.  Thus the final region is [0xeb displacement].
+ *
+ * ARCH_ALGO_NOP_JMP_FIT: The first byte is the opcode for a relative long jump
+ * with a 32 bits displacement.  The displacement is actually encoded in the
+ * padding after the function and before the next function and does not need to
+ * be done in the patching protocol.  Thus the final region is [0xe9].
+ *
+ * ARCH_ALGO_ALIAS: The first byte is the opcode for a relative long jump with a
+ * 32 bits displacement.  The displacement is actually encoded in the next
+ * instructions.  Currently, the next instructions are overwritten even though
+ * they do not change.  This could be optimized, but the alias algorithm is not
+ * often used anyway.
+ *
+ * ARCH_ALGO_FIT and ARG_ALGO_PUNNING: The first byte is the opcode for a
+ * relative long jump with a 32 bits displacement.  The displacement is fully
+ * determined by Libpatch and is the distance between the patch trampoline and
+ * its origin.
+ *
+ * NOTE: Unused bytes after the region are set to int3.  Stricly speaking this
+ * is not necessary because these bytes are guaranteed to be never executed.
+ * The function original bytes are also cached as long as a patch exist in a
+ * function, so it is still possible to disassemble the function.  However, by
+ * doing so, it helps a lot when debugging.
+ */
 static void compute_patched_region(struct patch_struct *patch)
 {
-#define JMP8  0xeb
-#define JMP32 0xe9
-#define NOP   0x90
-
 	size_t k;
 	size_t rest;
 	s32 jmp_off;
 	u8 *region;
 
-	assert(patch_size(patch) < MAX_REGION_SIZE);
+	assert(patch_size(patch) < ARCH_MAX_REGION_SIZE);
 
-	region = patch->region;
+	region = patch->arch.region;
 
-	jmp_off = (cast(void*, patch->trampoline) -
+	jmp_off = (cast(void*, patch->trampoline.ex) -
 		   cast(void*, patch_origin(patch) +
 			patch->arch.nop_pad +
 			CALL_INSN_SIZE));
 
+	/*
+	 * Fill in any NOP padding if any.
+	 */
 	k = 0;
 	for (k=0; k<patch->arch.nop_pad; ++k) {
 		region[k] = NOP;
@@ -118,7 +234,7 @@ static void compute_patched_region(struct patch_struct *patch)
 
 	switch (patch->arch.algo) {
 	case ARCH_ALGO_NONE:
-		panic("Wrong logic");
+		panic("wrong logic");
 	case ARCH_ALGO_NOP_JMP:
 		region[k++] = JMP8;
 		region[k++] = patch->arch.nop_off;
@@ -151,66 +267,72 @@ static void compute_patched_region(struct patch_struct *patch)
 	rest = patch_size(patch) - k;
 
 	if (rest) {
-		memset(&region[k], trap_byte, rest);
+		memset(&region[k], INT3, rest);
 		k += rest;
 	}
 
 	assert(k == patch_size(patch));
-
-#undef JMP8
-#undef JMP32
 }
 
-static struct patch_struct **patches_list;
-
-static void lock_heads(struct patch_struct *patch, size_t start, size_t upto)
+/*
+ * Lock head of instructions in the region of PATCH starting at START and ending
+ * at UP_TO.
+ *
+ * An instruction is locked into place by setting a trap (int3) at its first
+ * byte.
+ *
+ * It is safe to do so in any order, see the AMD64 Architecture Programmer’s
+ * Manual Volume 2: System Programming section Asynchronous modification
+ * <https://www.amd.com/system/files/TechDocs/24593.pdf>.
+ */
+static void lock_heads(struct patch_struct *patch, size_t start, size_t up_to)
 {
 	void *origin;
 	u8 *head;
 
-	assert(start <= upto);
+	assert(start <= up_to);
 
 	origin = cast(void*, patch_origin(patch));
 	head   = cast(u8*, patch_head(patch));
 
-	for (size_t i=start; i<upto; ++i) {
+	for (size_t i=start; i<up_to; ++i) {
 
 		ptrdiff_t diff;
 
 		diff = cast(void*, patch_insn_addr(patch, i)) - origin;
 
 		assert(diff >= 0);
-		head[diff] = trap_byte;
+		head[cast(u64, diff)] = INT3;
 	}
 }
 
+/*
+ * Lock every instruction in the PATCH region at the exeption of the
+ * instrumented instruction.
+ */
 static void lock_other_heads(struct patch_struct *patch)
 {
 	lock_heads(patch, 1, patch->region_insns_cnt);
 }
 
+/*
+ * Lock only the instrumented instruction in the PATCH region.
+ */
 static void lock_first_head(struct patch_struct *patch)
 {
 	lock_heads(patch, 0, 1);
 }
 
-void patch_begin_arch(void)
-{
-	sync_cores();
-	buf_new(patches_list);
-}
-
 /*
- * We start by locking in place all instructions in the patch region.  The order
- * does not matter here.
+ * Move thread with TID out of any patch regions to the corresponding OLX buffer
+ * instruction.
+ *
+ * This step is only necessary because of the punning algorithm.  See the
+ * Libpatch paper about details.
+ *
+ * NOTE: If it weren't of signal, all of this is could be replaced by
+ * single-stepping once all the threads in the program.
  */
-void patch_arch(struct patch_struct *patch)
-{
-	buf_push(patches_list, &patch);
-	lock_first_head(patch);
-	lock_other_heads(patch);
-}
-
 static int move_out_of_regions(void *nil, pid_t tid)
 {
 	(void)nil;
@@ -221,26 +343,36 @@ static int move_out_of_regions(void *nil, pid_t tid)
 	void *handle;
 	uptr rip;
 
-	struct patch_struct_ref *ref;
 	struct patch_struct *patch;
 
 	as     = unw_create_addr_space(&_UPT_accessors, 0);
 	handle = _UPT_create(tid);
 
+	/*
+	 * FIXME: Why is the caching policy set to none here?  I can't remember
+	 * why.  It is probably safe to remove that.
+	 */
 	unw_set_caching_policy(as, UNW_CACHE_NONE);
+
 	unw_init_remote(&cur, as, handle);
 
 	/*
-	 * We are guaranteed to have been stopped by SIGSTOP.  But it's still
-	 * possible to be in a signal handler.  If it's the case, then we need
-	 * to wait and try again.
+	 * The target thread is guaranteed to have been stopped by SIGSTOP.  But
+	 * it can still be in a signal handler.  If that's the case, then the
+	 * return address on the stack must be check to ensure it does not
+	 * return to a region.
 	 *
-	 * It's also possible that we've call a function and that the return
-	 * address on the stack is in the critical region.  This is okay,
-	 * because the instruction is marked as a basic block entry.
+	 * It's also possible that the thread call a function and will return in
+	 * a region.  This is okay, because the instruction after a call is
+	 * marked as a basic block entry and will trigger a trap/illegal signal.
 	 *
-	 * So really, we need to check if we're in a signal handler or if the
-	 * current program counter is in a region.
+ 	 * So really, we need to check if the thread is signal handler and if it
+	 * will returns to a region or if the current program counter is in a
+	 * region.
+	 *
+	 * This check is somewhat not optimized here because it is made on all
+	 * patches.  However, this only formally need to be done on patches that
+	 * are been installed.
 	 */
 	cur_cp = cur;
 
@@ -250,11 +382,11 @@ static int move_out_of_regions(void *nil, pid_t tid)
 		unw_get_reg(&cur_cp, UNW_REG_IP, &ip);
 
 		/*
-		 * We can skip if we are in our trap handler!
+		 * We can skip if the thread is in Libpatch trap handler!
 		 *
-		 * The only danger is if the user signal handler read REG_RIP
-		 * and for some reason change its content base on the old value.
-		 * Like we do in on_trap().
+		 * The only danger is if the user signal handler reads REG_RIP
+		 * and for some reason changes its content base on the old
+		 * value.  Like Libpatch does in `on_trap()'.
 		 */
 		if (cast(unw_word_t, &on_trap) == ip) {
 			goto okay;
@@ -267,34 +399,44 @@ static int move_out_of_regions(void *nil, pid_t tid)
 	unw_get_reg(&cur, UNW_REG_IP, &rip);
 
 	/* Don't need RCU since the only writer is waiting on this process. */
-	ref = find_patch(rip, NULL);
+	patch = find_patch(rip);
 
-	if (!ref) {
+	/*
+	 * No patch!  Fine to go!
+	 */
+	if (!patch) {
 		goto okay;
 	}
 
-	patch = ref->patch;
-
+	/*
+	 * Either the thread is exactly at the patch origin or in the next
+	 * instructions.
+	 *
+	 * In the first case, the instrumentation must be done and so the
+	 * instruction pointer is set to the trampoline.
+	 *
+	 * In the second case, the instruction pointer is set to the
+	 * corresponding address in the OLX buffer.
+	 */
 	if (patch_origin(patch) == rip) {
-		rip = patch->trampoline;
+		rip = patch->trampoline.ex;
 	} else {
 		ssize_t olx_offset;
 
 		olx_offset = -1;
 		for (size_t i=1; i<patch->region_insns_cnt; ++i) {
 			if (patch_insn(patch, i)->address == rip) {
-				olx_offset = patch->olx_offsets[i];
+				olx_offset = patch->arch.olx_offsets[i];
 				break;
 			}
 		}
 
 		assert(olx_offset >= 0);
-		assert(patch->olx.begin);
-		rip = patch->olx.begin + olx_offset;
+		assert(patch->olx_addr);
+		rip = patch->olx_addr + olx_offset;
 	}
 
 	unw_set_reg(&cur, UNW_REG_IP, rip);
-
 okay:
 	_UPT_destroy(handle);
 	unw_destroy_addr_space(as);
@@ -302,36 +444,43 @@ okay:
 	return 0;
 }
 
-void patch_end_arch(void)
+/*
+ * See the Libpatch paper about details.
+ */
+void install_patches_arch(struct cds_list_head *patches)
 {
-	struct patch_struct **it, *patch;
+	struct patch_struct *patch;
 
-	if (0 == buf_cnt(patches_list)) {
-		goto out;
+	/* Pre-compute regions. */
+	cds_list_for_each_entry(patch, patches, pending_node) {
+		compute_patched_region(patch);
 	}
 
-	/* So we can see the lock on the regions. */
 	sync_cores();
 
 	/*
-	 * Some threads could be running the the middle of our patches.  This
-	 * sounds okay at first because we've put trap at every instructions
-	 * head.  However, consider what would happen if a thread get reschuled
-	 * in the middle of a patch when the jump is set.  It will execute the
-	 * jump offset!  Thus, it's imperative to move every threads out of the
-	 * regions!  The simplest solution is to ATTACH -> SINGLESTEP -> CONT on
-	 * every thread.
+	 * 1) Lock patches.
+	 */
+	cds_list_for_each_entry(patch, patches, pending_node) {
+		lock_first_head(patch);
+		lock_other_heads(patch);
+	}
+
+	sync_cores();
+
+	/*
+	 * 2) Threads eviction.
 	 */
 	apply_to_all_threads(move_out_of_regions, NULL,
 			     NULL, NULL, NULL);
 
-	/* Replacy bodies of instructions. */
-	buf_for_each(it, patches_list) {
+	/*
+	 * 3) Bodies patching.
+	 */
+	cds_list_for_each_entry(patch, patches, pending_node) {
 
 		void *origin;
 		u8   *head;
-
-		patch = *it;
 
 		origin = cast(void*, patch_origin(patch));
 		head   = cast(u8*, patch_head(patch));
@@ -345,20 +494,20 @@ void patch_end_arch(void)
 
 			assert(diff >= 0);
 			for (size_t bi=1; bi<patch_insn_size(patch, i); ++bi) {
-				head[diff + bi] = patch->region[diff + bi];
+				head[diff + bi] = patch->arch.region[diff + bi];
 			}
 		}
 	}
 
 	sync_cores();
 
-	/* Set head of each instructions except the first one. */
-	buf_for_each(it, patches_list) {
+	/*
+	 * Head unpatching.
+	 */
+	cds_list_for_each_entry(patch, patches, pending_node) {
 
 		void *origin;
 		u8   *head;
-
-		patch = *it;
 
 		origin = cast(void*, patch_origin(patch));
 		head   = cast(u8*, patch_head(patch));
@@ -371,69 +520,61 @@ void patch_end_arch(void)
 				origin);
 
 			assert(diff >= 0);
-			head[diff] = patch->region[diff];
+			head[diff] = patch->arch.region[diff];
 		}
 	}
 
 	sync_cores();
 
 	/*
-	 * Set jump at the head of the first instruction.
-	 *
-	 * We also don't need the disassembled instruction anymore, but we do
-	 * need the original bytes.
+	 * Unlock patches
 	 */
-	buf_for_each(it, patches_list) {
-		patch = *it;
-		cast(u8*, patch_head(patch))[0] = patch->region[0];
+	cds_list_for_each_entry(patch, patches, pending_node) {
+		cast(u8*, patch_head(patch))[0] = patch->arch.region[0];
+	}
+
+	sync_cores();
+}
+
+/*
+ * See the Libpatch paper about details.
+ */
+void uninstall_patches_arch(struct cds_list_head *patches)
+{
+	struct patch_struct *patch;
+
+	/* Pre-compute regions. */
+	cds_list_for_each_entry(patch, patches, pending_node) {
 		compute_restored_region(patch);
-		patch->tp.dfunc = NULL;
 	}
 
-	sync_cores();
-out:
-	buf_del(patches_list);
-}
-
-void unpatch_begin_arch(void)
-{
-	sync_cores();
-	buf_new(patches_list);
-}
-
-void unpatch_arch(struct patch_struct *patch)
-{
-	buf_push(patches_list, &patch);
-	lock_first_head(patch);
-}
-
-void unpatch_end_arch(void)
-{
-	struct patch_struct **it, *patch;
-
-	if (0 == buf_cnt(patches_list)) {
-		goto out;
-	}
-
-	/* There's no jump possible at this point. */
 	sync_cores();
 
 	/*
-	 * Since there's a dependency between the first instruction and the
-	 * rest, we have to lock in two steps for unpatching.
+	 * 1.1) Lock patches.
 	 */
-	buf_for_each(it, patches_list){
-		lock_other_heads(*it);
+	cds_list_for_each_entry(patch, patches, pending_node) {
+		lock_first_head(patch);
 	}
+
 	sync_cores();
 
-	/* Then we can safely restore the bodies. */
-	buf_for_each(it, patches_list) {
+	/*
+	 * 1.2)
+	 */
+	cds_list_for_each_entry(patch, patches, pending_node) {
+		lock_other_heads(patch);
+	}
+
+	sync_cores();
+
+	/*
+	 * 2) Bodies unpatching.
+	 */
+	cds_list_for_each_entry(patch, patches, pending_node) {
 
 		void *origin;
 		u8   *head;
-
-		patch = *it;
 
 		origin = cast(void*, patch_origin(patch));
 		head   = cast(u8*, patch_head(patch));
@@ -447,25 +588,25 @@ void unpatch_end_arch(void)
 
 			assert(diff >= 0);
 			for (size_t bi=1; bi<patch_insn_size(patch, i); ++bi) {
-				head[diff + bi] = patch->region[diff + bi];
+				head[diff + bi] = patch->arch.region[diff + bi];
 			}
 		}
 	}
 
 	sync_cores();
 
-	/* And then we can restore the secondary instruction's head. */
-	buf_for_each(it, patches_list) {
+	/*
+	 * 3) Unlock patches.
+	 */
+	cds_list_for_each_entry(patch, patches, pending_node) {
 
 		void *origin;
 		u8   *head;
 
-		patch = *it;
-
 		origin = cast(void*, patch_origin(patch));
 		head   = cast(u8*, patch_head(patch));
 
-		for (size_t i=1; i<patch->region_insns_cnt; ++i) {
+		for (size_t i=0; i<patch->region_insns_cnt; ++i) {
 
 			ptrdiff_t diff;
 
@@ -473,77 +614,94 @@ void unpatch_end_arch(void)
 				origin);
 
 			assert(diff >= 0);
-			head[diff] = patch->region[diff];
+			head[diff] = patch->arch.region[diff];
 		}
 	}
 
 	sync_cores();
-
-	/* Finally the first byte is restored. */
-	buf_for_each(it, patches_list) {
-		patch = *it;
-		cast(u8*, patch_head(patch))[0] = patch->region[0];
-	}
-
-	sync_cores();
-out:
-	buf_del(patches_list);
 }
 
 static size_t patch_trampoline_alignment(const struct patch_struct *patch)
 {
-	return (is_patch_fentry(patch) ?
-		cache_l1_size - (sizeof(struct trampoline_info) + sizeof(trampoline_fentry_text)) :
-		cache_l1_size - (sizeof(struct trampoline_info) + sizeof(trampoline_generic_text)));
+	size_t total_size;
+
+	switch (patch->exec_model.type) {
+	case PATCH_EXEC_MODEL_PROBE:
+	case PATCH_EXEC_MODEL_PROBE_AROUND: /* fall through */
+	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP: /* fall throught */
+		total_size = sizeof(struct trampoline_info) + sizeof(probe_trampoline_text);
+		break;
+	case PATCH_EXEC_MODEL_PROBE_RETURN:
+		total_size = sizeof(struct trampoline_info) + sizeof(retprobe_trampoline_text);
+		break;
+	case PATCH_EXEC_MODEL_DIVERT:
+		total_size = sizeof(uptr) + sizeof(divert_trampoline_text);
+		break;
+	default:
+		panic("unknown execution model: %d", patch->exec_model.type);
+	}
+
+	return instruction_cache_line_size - total_size;
 }
 
 static u8 *patch_trampoline_text(const struct patch_struct *patch)
 {
-	return (is_patch_fentry(patch) ?
-		trampoline_fentry_text :
-		trampoline_generic_text);
+	switch (patch->exec_model.type) {
+	case PATCH_EXEC_MODEL_PROBE:
+	case PATCH_EXEC_MODEL_PROBE_AROUND: /* fall through */
+	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP: /* fall throught */
+		return probe_trampoline_text;
+	case PATCH_EXEC_MODEL_PROBE_RETURN:
+		return retprobe_trampoline_text;
+	case PATCH_EXEC_MODEL_DIVERT:
+		return divert_trampoline_text;
+	}
 
+	panic("unknown execution model: %d", patch->exec_model.type);
 }
 
 static size_t patch_trampoline_text_size(const struct patch_struct *patch)
 {
-	return (is_patch_fentry(patch) ?
-		sizeof(trampoline_fentry_text) :
-		sizeof(trampoline_generic_text));
+	switch (patch->exec_model.type) {
+	case PATCH_EXEC_MODEL_PROBE:
+	case PATCH_EXEC_MODEL_PROBE_AROUND: /* fall through */
+	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP: /* fall throught */
+		return sizeof(probe_trampoline_text);
+	case PATCH_EXEC_MODEL_PROBE_RETURN:
+		return sizeof(retprobe_trampoline_text);
+	case PATCH_EXEC_MODEL_DIVERT:
+		return sizeof(divert_trampoline_text);
+	}
+
+	panic("unknown execution model: %d", patch->exec_model.type);
 }
 
-static patch_err try_acquire_trampoline(struct patch_struct *patch,
-					struct jmp_pattern *pattern,
-					size_t origin_offset)
+static bool try_acquire_trampoline(struct patch_struct *patch,
+				   struct jmp_pattern *pattern,
+				   size_t origin_offset)
 {
-	patch_err ret;
 	void *base;
 
 	base = cast(void*, (patch_origin(patch) +
 			    origin_offset +
 			    CALL_INSN_SIZE));
 
-	ret = acquire_trampoline(patch_trampoline_alignment(patch),
-				 base,
-				 pattern,
-				 &patch->wr_trampoline,
-				 &patch->trampoline);
+	patch->trampoline.ex = 0;
+	patch->trampoline.wr = 0;
 
-	if (ret != PATCH_OK) {
-		patch->trampoline    = 0;
-		patch->wr_trampoline = 0;
-		tracef("Can't acquire trampoline");
-	}
-
-	return ret;
+	return acquire_trampoline(patch_trampoline_alignment(patch),
+				  base,
+				  pattern,
+				  &patch->trampoline.wr,
+				  &patch->trampoline.ex);
 }
 
-static void fill_trampoline(struct patch_struct *patch)
+static void fill_trampoline_probe(struct patch_struct *patch, uint handler_tag)
 {
+
 	ptrdiff_t off;
 	s32 jmp_offset;
 	s32 lea_offset;
-	uint handler_tag;
 	u8 *text;
 	size_t text_size;
 	size_t padding_size;
@@ -553,34 +711,29 @@ static void fill_trampoline(struct patch_struct *patch)
 	text         = patch_trampoline_text(patch);
 	text_size    = patch_trampoline_text_size(patch);
 	padding_size = (patch_trampoline_alignment(patch) -
-			(patch->trampoline % cache_l1_size));
+			(patch->trampoline.ex % instruction_cache_line_size));
 
-	assert((patch->trampoline % cache_l1_size) +
+	assert((patch->trampoline.ex % instruction_cache_line_size) +
 	       text_size + padding_size + sizeof(struct trampoline_info) ==
-	       cache_l1_size);
+	       instruction_cache_line_size);
 
-	if (is_patch_fentry(patch)) {
-		handler_tag = HANDLER_FENTRY;
-	} else {
-		handler_tag = HANDLER_GENERIC;
-	}
-
-	offset_to_trampoline_handler(cast(void*, patch->trampoline + text_size),
+	offset_to_trampoline_handler(cast(void*, patch->trampoline.ex + text_size),
 				     handler_tag, &off);
 
-	if (unlikely(off < MAX_NEG_JMP_REL || off > MAX_POS_JMP_REL)) {
+	if (unlikely(off < ARCH_MAX_NEG_JMP_REL ||
+		     off > ARCH_MAX_POS_JMP_REL)) {
 		panic("Handler is too far away from trampoline");
 	}
 
 	jmp_offset = off;
 
 	/* Text */
-	memcpy(cast(void*, patch->wr_trampoline), text, text_size);
+	memcpy(cast(void*, patch->trampoline.wr), text, text_size);
 
 	/* Descriptor offset */
 	lea_offset = ABS_CALL_SIZE + padding_size;
 	memcpy(cast(void*,
-		    patch->wr_trampoline +
+		    patch->trampoline.wr +
 		    text_size -
 		    ABS_CALL_SIZE -
 		    sizeof(lea_offset)),
@@ -588,23 +741,59 @@ static void fill_trampoline(struct patch_struct *patch)
 	       sizeof(lea_offset));
 
 	/* call displacement */
-	memcpy(cast(void*, patch->wr_trampoline + text_size - sizeof(jmp_offset)),
+	memcpy(cast(void*, patch->trampoline.wr + text_size - sizeof(jmp_offset)),
 	       &jmp_offset, sizeof(jmp_offset));
 
 	/* Padding */
-	memset(cast(void*, patch->wr_trampoline + text_size), 0xcc, padding_size);
+	memset(cast(void*, patch->trampoline.wr + text_size), 0xcc, padding_size);
 
 	/* Descriptor */
-	info = cast(void*, patch->wr_trampoline + text_size + padding_size);
+	info = cast(void*, patch->trampoline.wr + text_size + padding_size);
 
-	info->probe     = patch->tp.probe;
-	info->user_data = patch->tp.user_data;
-	info->olx_addr  = patch->olx.begin;
+	info->probe     = patch->exec_model.probe.procedure;
+	info->user_data = patch->exec_model.probe.user_data;
+	info->olx_addr  = patch->olx_addr;
 	info->real_pc   = patch_origin(patch);
 	info->k         = patch_end(patch) - patch_origin(patch);
 
-	if (patch->tp.flags & PATCH_POST_PROBE) {
+	switch (patch->exec_model.type) {
+	case PATCH_EXEC_MODEL_PROBE_AROUND:
+	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP: /* fall through */
 		info->has_post_probe = 1;
+		break;
+	default:
+		break;
+
+	}
+}
+
+static void fill_trampoline_divert(struct patch_struct *patch)
+{
+	/* Jump instruction. */
+	memcpy(cast(void*, patch->trampoline.wr),
+	       &divert_trampoline_text,
+	       sizeof(divert_trampoline_text));
+
+	/* Address. */
+	memcpy(cast(void*, patch->trampoline.wr + sizeof(divert_trampoline_text)),
+	       &patch->exec_model.divertion,
+	       sizeof(uptr));
+}
+
+static void fill_trampoline(struct patch_struct *patch)
+{
+	switch (patch->exec_model.type) {
+	case PATCH_EXEC_MODEL_PROBE:
+	case PATCH_EXEC_MODEL_PROBE_AROUND: /* fall through */
+	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP: /* fall throught */
+		fill_trampoline_probe(patch, HANDLER_GENERIC);
+		break;
+	case PATCH_EXEC_MODEL_PROBE_RETURN:
+		fill_trampoline_probe(patch, HANDLER_RET);
+		break;
+	case PATCH_EXEC_MODEL_DIVERT:
+		fill_trampoline_divert(patch);
+		break;
 	}
 }
 
@@ -612,21 +801,35 @@ static void make_patch_olx(struct patch_struct *patch)
 {
 	uptr olx_k;
 
-	if (patch->tp.flags & PATCH_POST_PROBE) {
-		if (is_patch_fentry(patch)) {
-			olx_k = patch_end(patch);
-		} else {
-			olx_k = cast(uptr, &generic_post_handler);
-		}
-	} else {
+	switch (patch->exec_model.type) {
+	case PATCH_EXEC_MODEL_PROBE_AROUND:
+	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP: /* fall through */
+		olx_k = cast(uptr, &generic_post_handler);
+		break;
+	case PATCH_EXEC_MODEL_PROBE:
+	case PATCH_EXEC_MODEL_PROBE_RETURN: /* fall through */
 		olx_k = patch_end(patch);
+		break;
+	case PATCH_EXEC_MODEL_DIVERT:
+		patch->olx_addr = 0;
+		patch->olx_size = 0;
+		return;		/* No OLX for divertion. */
+	default:
+		panic("unknown execution model: %d", patch->exec_model.type);
 	}
 
+	/*
+	 * FIXME: Probe around step.
+	 *
+	 * This does not support the probe around step execution model
+	 * correctly.
+	 */
 	make_olx(patch_insns(patch),
 		 patch->region_insns_cnt,
 		 olx_k,
-		 patch->olx_offsets,
-		 &patch->olx);
+		 patch->arch.olx_offsets,
+		 &patch->olx_addr,
+		 &patch->olx_size);
 }
 
 static bool is_insn_bb_entry(const struct patch_struct *patch, size_t i)
@@ -636,9 +839,7 @@ static bool is_insn_bb_entry(const struct patch_struct *patch, size_t i)
 
 	addr = patch_insn_addr(patch, i);
 
-	assert(patch->tp.dfunc);
-
-	buf_for_each(bb_entry, patch->tp.dfunc->arch.bb_entries) {
+	buf_for_each(bb_entry, patch->dfunc->arch.bb_entries) {
 		if (*bb_entry == addr) {
 			return true;
 		}
@@ -651,10 +852,10 @@ static void compute_patch_window(struct patch_struct *patch, size_t nop_pad)
 {
 	size_t i, max_i, total_size;
 
-	max_i = patch->tp.dfunc->insns_cnt - patch->tp.func_off;
+	max_i = patch->dfunc->insns_cnt - patch->dfunc_insn_offset;
 
-	if (max_i > MAX_REGION_INSN) {
-		max_i = MAX_REGION_INSN;
+	if (max_i > ARCH_MAX_REGION_INSN) {
+		max_i = ARCH_MAX_REGION_INSN;
 	}
 
 	patch->region_insns_cnt = 1;
@@ -674,14 +875,15 @@ static void compute_patch_window(struct patch_struct *patch, size_t nop_pad)
 	assert(patch_size(patch) == total_size + nop_pad);
 }
 
-static patch_err try_fit(struct patch_struct *patch)
+static bool try_fit(struct patch_struct *patch)
 {
 	struct jmp_pattern pattern;
-	patch_err err;
+	bool ret;
+
+	ret = false;
 
 	if ((1 != patch->region_insns_cnt) ||
 	    (patch_size(patch) < CALL_INSN_SIZE)) {
-		err = PATCH_EFAIL;
 		goto out;
 	}
 
@@ -689,13 +891,13 @@ static patch_err try_fit(struct patch_struct *patch)
 		pattern.bytes[i].type = PATTERN_ANY;
 	}
 
-	err = try_acquire_trampoline(patch, &pattern, 0);
+	ret = try_acquire_trampoline(patch, &pattern, 0);
 
-	if (PATCH_OK == err) {
+	if (ret) {
 		patch->arch.algo = ARCH_ALGO_FIT;
 	}
 out:
-	return err;
+	return ret;
 }
 
 static u8 fix_bytes[] = {
@@ -724,24 +926,23 @@ static u8 fix_bytes[] = {
 	0xea,
 };
 
-static patch_err do_try_nop_jmp_fit(struct patch_struct *patch)
+static bool do_try_nop_jmp_fit(struct patch_struct *patch)
 {
 	struct jmp_pattern pattern;
 	uptr nop_begin;
 	size_t nop_size;
-	patch_err err;
 	struct wxe_addr wxe_hole;
 	s32 jmp_off;
 	size_t hole_size;
+	bool ret;
 
 	hole_size = CALL_INSN_SIZE - patch_size(patch);
 
-	err = dwarf_acquire_hole(patch_origin(patch) + 1,
+	ret = dwarf_acquire_hole(patch_origin(patch) + 1,
 				 hole_size,
 				 &nop_begin, &nop_size);
 
-	if (PATCH_OK != err) {
-		err = PATCH_EFAIL;
+	if (!ret) {
 		goto out;
 	}
 
@@ -749,9 +950,9 @@ static patch_err do_try_nop_jmp_fit(struct patch_struct *patch)
 		pattern.bytes[i].type = PATTERN_ANY;
 	}
 
-	err = try_acquire_trampoline(patch, &pattern, 0);
+	ret = try_acquire_trampoline(patch, &pattern, 0);
 
-	if (PATCH_OK != err) {
+	if (!ret) {
 		dwarf_release_hole(nop_begin, nop_size);
 		goto out;
 	}
@@ -762,41 +963,40 @@ static patch_err do_try_nop_jmp_fit(struct patch_struct *patch)
 	patch->arch.nop_begin = nop_begin;
 	patch->arch.nop_size  = nop_size;
 
-	wxe_hole.ex = cast(void*, nop_begin);
-
 	/* FIXME: Remove panic */
-	if (!wxe_fill_writable(&wxe_hole)) {
+	if (!wxe_addresses_pair(&wxe_hole, nop_begin)) {
 		panic("W^X error");
 	}
 
-	jmp_off = patch->trampoline - patch_origin(patch) - CALL_INSN_SIZE;
+	jmp_off = (patch->trampoline.ex -
+		   patch_origin(patch) -
+		   CALL_INSN_SIZE);
 
 	/* Skip bytes from instruction */
 	jmp_off >>= (CALL_INSN_SIZE - 1) - hole_size;
 
 	memcpy(cast(void*, wxe_hole.wr), cast(void*, &jmp_off), hole_size);
-
 out:
-	return err;
+	return ret;
 }
 
-static patch_err try_nop_jmp_fit(struct patch_struct *patch)
+static bool try_nop_jmp_fit(struct patch_struct *patch)
 {
-	patch_err err;
-
-	err = PATCH_EFAIL;
-
-	if ((1 == patch->region_insns_cnt) &&
-	    (patch->tp.func_off == patch->tp.dfunc->insns_cnt -1 )) {
-		err = do_try_nop_jmp_fit(patch);
+	/*
+	 * Only do this algorithm if the patch origin is at the last
+	 * instruction.
+	 */
+	if (1 != patch->region_insns_cnt ||
+	    patch->dfunc_insn_offset != patch->dfunc->insns_cnt - 1) {
+		return false;
 	}
 
-	return err;
+	return do_try_nop_jmp_fit(patch);
 }
 
-static patch_err try_nop_jmp(struct patch_struct *patch)
+static bool try_nop_jmp(struct patch_struct *patch)
 {
-	patch_err err;
+	bool success;
 	size_t nop_size;
 	uptr nop_begin;
 	uptr base;
@@ -808,7 +1008,7 @@ static patch_err try_nop_jmp(struct patch_struct *patch)
 	struct wxe_addr tgt_addr;
 	size_t left;
 
-	err = PATCH_EFAIL;
+	success = false;
 	region_insns_cnt = 1;
 	base = patch_origin(patch) + 2;
 
@@ -817,7 +1017,9 @@ static patch_err try_nop_jmp(struct patch_struct *patch)
 		goto fit;
 	}
 
-	left = (patch->tp.dfunc->insns_cnt - patch->tp.func_off) - 1;
+	left = (patch->dfunc->insns_cnt -
+		patch->dfunc_insn_offset -
+		1);
 
 	if (left < 1) {
 		goto out;
@@ -825,46 +1027,47 @@ static patch_err try_nop_jmp(struct patch_struct *patch)
 
 	region_insns_cnt = 2;
 
-	if (patch->tp.dfunc->arch.has_indirect_jump ||
+	if (patch->dfunc->arch.has_indirect_jump ||
 	    is_insn_bb_entry(patch, 1)) {
 
 		/* Alias */
-		off    = cast(s8, patch_insn(patch, 1)->bytes[0]);
-		target = base + off;
-		err    = dwarf_acquire_hole(target, CALL_INSN_SIZE, &nop_begin, &nop_size);
+		off     = cast(s8, patch_insn(patch, 1)->bytes[0]);
+		target  = base + off;
+		success = dwarf_acquire_hole(target, CALL_INSN_SIZE, &nop_begin, &nop_size);
 
-		if (PATCH_OK == err){
+		if (success){
 			goto found_hole;
 		}
 
 		/* Punning */
 		for (size_t i=0; i<array_size(fix_bytes); ++i) {
-			off    = cast(s8, fix_bytes[i]);
-			target = base + off;
-			err    = dwarf_acquire_hole(target, CALL_INSN_SIZE,
-						    &nop_begin, &nop_size);
-			if (PATCH_OK == err) {
+			off     = cast(s8, fix_bytes[i]);
+			target  = base + off;
+			success = dwarf_acquire_hole(target, CALL_INSN_SIZE,
+						     &nop_begin, &nop_size);
+			if (success) {
 				goto found_hole;
 			}
 		}
+
 	}  else {
 		goto fit;
 	}
 
-	err = PATCH_EFAIL;
+	success = false;
 
 	goto out;
 fit:
 	for (off=-128; off<128; ++off) {
-		target = base + off;
-		err    = dwarf_acquire_hole(target, CALL_INSN_SIZE,
-					    &nop_begin, &nop_size);
-		if (PATCH_OK == err) {
+		target  = base + off;
+		success = dwarf_acquire_hole(target, CALL_INSN_SIZE,
+					     &nop_begin, &nop_size);
+		if (success) {
 			goto found_hole;
 		}
 	}
 
-	err = PATCH_EFAIL;
+	success = false;
 
 	goto out;
 
@@ -874,28 +1077,26 @@ found_hole:
 		pattern.bytes[i].type = PATTERN_ANY;
 	}
 
-	err = acquire_trampoline(patch_trampoline_alignment(patch),
-				 cast(void*, target + CALL_INSN_SIZE),
-				 &pattern,
-				 &patch->wr_trampoline,
-				 &patch->trampoline);
+	success = acquire_trampoline(patch_trampoline_alignment(patch),
+				     cast(void*, target + CALL_INSN_SIZE),
+				     &pattern,
+				     &patch->trampoline.wr,
+				     &patch->trampoline.ex);
 
-	if (PATCH_OK != err) {
+	if (!success) {
 		dwarf_release_hole(nop_begin, nop_size);
 		goto out;
 	}
 
-	big_off = patch->trampoline - target - CALL_INSN_SIZE;
-
-	tgt_addr.ex = cast(void*, target);
+	big_off = patch->trampoline.ex - target - CALL_INSN_SIZE;
 
 	/* FIXME */
-	if (!wxe_fill_writable(&tgt_addr)) {
+	if (!wxe_addresses_pair(&tgt_addr, target)) {
 		panic("W^X error");
 	}
 
 	memset(cast(void*, tgt_addr.wr - (target - nop_begin)),
-	       trap_byte, target - nop_begin);
+	       INT3, target - nop_begin);
 
 	store_jmp(cast(uptr, tgt_addr.wr));
 	memcpy(cast(void*, tgt_addr.wr + 1), &big_off, sizeof(big_off));
@@ -907,17 +1108,17 @@ found_hole:
 	patch->arch.nop_size  = nop_size;
 	patch->region_insns_cnt = region_insns_cnt;
 out:
-	return err;
+	return success;
 }
 
-static patch_err do_try_alias(struct patch_struct *patch, size_t padding)
+static bool do_try_alias(struct patch_struct *patch, size_t padding)
 {
-	patch_err err;
+	bool success;
 	struct jmp_pattern pattern;
 	size_t k;
 
-	err = PATCH_EFAIL;
-	k   = 0;
+	success = false;
+	k       = 0;
 
 	/* Any bytes for first instruction. */
 	assert(patch_insn_size(patch, 0) >= padding + 1U);
@@ -948,24 +1149,24 @@ static patch_err do_try_alias(struct patch_struct *patch, size_t padding)
 	goto bad_pattern;
 
 good_pattern:
-	err = try_acquire_trampoline(patch, &pattern, padding);
+	success = try_acquire_trampoline(patch, &pattern, padding);
 
-	if (PATCH_OK == err) {
+	if (success) {
 		patch->arch.algo    = ARCH_ALGO_ALIAS;
 		patch->arch.nop_pad = padding;
 	}
 
 bad_pattern:
-	return err;
+	return success;
 }
 
-static patch_err do_try_punning(struct patch_struct *patch, size_t padding)
+static bool do_try_punning(struct patch_struct *patch, size_t padding)
 {
 	struct jmp_pattern pattern;
-	patch_err err;
+	bool success;
 	size_t k;
 
-	err = PATCH_EFAIL;
+	success = false;
 
 	compute_patch_window(patch, padding);
 
@@ -990,7 +1191,7 @@ static patch_err do_try_punning(struct patch_struct *patch, size_t padding)
 
 		insn = patch_insn(patch, i);
 
-		if (!patch->tp.dfunc->arch.has_indirect_jump &&
+		if (!patch->dfunc->arch.has_indirect_jump &&
 		    !is_insn_bb_entry(patch, i)) {
 			consume = insn->size;
 			goto consume;
@@ -1022,208 +1223,118 @@ static patch_err do_try_punning(struct patch_struct *patch, size_t padding)
 		}
 	}
 
-	err = try_acquire_trampoline(patch, &pattern, padding);
+	success = try_acquire_trampoline(patch, &pattern, padding);
 
-	if (PATCH_OK == err) {
+	if (success) {
 		patch->arch.algo    = ARCH_ALGO_PUNNING;
 		patch->arch.nop_pad = padding;
 	}
 out:
-	return err;
+	return success;
 }
 
-static patch_err try_alias(struct patch_struct *patch)
+static bool try_alias(struct patch_struct *patch)
 {
-	patch_err ret;
-
-	ret = PATCH_EFAIL;
-
 	if (patch_size(patch) < CALL_INSN_SIZE) {
-		goto out;
+		return false;
 	}
 
 	for (size_t padding=0; padding<patch_insn_size(patch, 0); ++padding) {
-		ret = do_try_alias(patch, padding);
-		if (PATCH_OK == ret) {
-			break;
+		if (do_try_alias(patch, padding)) {
+			return true;
 		}
 	}
-out:
-	return ret;
+
+	return false;
 }
-static patch_err try_punning(struct patch_struct *patch)
+static bool try_punning(struct patch_struct *patch)
 {
-	patch_err ret;
-
-	ret = PATCH_EFAIL;
-
 	for (size_t padding=0; padding<patch_insn_size(patch, 0); ++padding) {
-		ret = do_try_punning(patch, padding);
-		if (PATCH_OK == ret) {
-			break;
+		if (do_try_punning(patch, padding)) {
+			return true;
 		}
 	}
 
-	return ret;
+	return false;
 }
 
-static patch_err do_make_patch_arch(struct patch_struct *patch)
+static bool do_make_patch_arch(struct patch_struct *patch)
 {
-	patch_err ret;
-
-	ret = PATCH_EFAIL;
-
-	switch ((ret = try_fit(patch))) {
-	case PATCH_OK:
-		goto out;
-	case PATCH_ETRAMP:
-		goto fail;
-	default: { }
-	}
-
-	switch ((ret = try_nop_jmp_fit(patch))) {
-	case PATCH_OK:
-		goto out;
-	case PATCH_ETRAMP:
-		goto fail;
-	default: { }
-	}
-
-	switch ((ret = try_nop_jmp(patch))) {
-	case PATCH_OK:
-		goto out;
-	default: { }
-	}
-
-	switch (((ret = try_alias(patch)))) {
-	case PATCH_OK:
-		goto out;
-	default: { }
-	}
-
-	/*
-	 * NOTE!  This is reseting the patch window.  Do not move this around!
-	 */
-	switch ((ret = try_punning(patch))) {
-	case PATCH_OK:
-		goto out;
-	default: { }
-	}
-
-fail:
-	tracef("do_make_patch_arch [%s %s]",
-	       patch_insn(patch, 0)->mnemonic,
-	       patch_insn(patch, 0)->op_str);
-out:
-	return ret;
+	return (try_fit(patch) ||
+		try_nop_jmp_fit(patch) ||
+		try_nop_jmp(patch) ||
+		try_alias(patch) ||
+		try_punning(patch));
 }
 
-static patch_err check_head(const struct patch_struct *patch)
+static bool check_head(const struct patch_struct *patch)
 {
-	return (is_insn_patchable(patch_insn(patch, 0)) ?
-		PATCH_OK :
-		PATCH_EFAIL);
+	return is_insn_patchable(patch_insn(patch, 0));
 }
 
-static size_t list_instruction_sizes_around(const struct patch_struct *patch,
-					    u8 sizes[MAX_REGION_INSN])
+patch_status make_patch_arch(struct patch_struct *patch)
 {
-	size_t sizes_cnt;
-	size_t total_size;
-	const cs_insn *insns;
-	size_t insns_cnt;
-	u8 endbr64[] = {
-		0xf3, 0x0f, 0x1e, 0xfa,
-	};
-
-	insns     = patch->tp.dfunc->insns;
-	insns_cnt = patch->tp.dfunc->insns_cnt;
-
-	sizes_cnt  = 0;
-	total_size = 0;
-
-	for (size_t k=patch->tp.func_off; k<insns_cnt; ++k) {
-
-		size_t size;
-
-		size = insns[k].size;
-
-		if (size == sizeof(endbr64) &&
-		    0 == memcmp(endbr64, (void*)insns[k].address, size)) {
-			break;
-		}
-
-		sizes[sizes_cnt++] = size;
-
-		total_size += size;
-
-		if (total_size >= JMP_INSN_SIZE) {
-			break;
-		}
-	}
-
-	return sizes_cnt;
-}
-
-static const char *fmt_algo(enum patch_arch_algo algo)
-{
-       switch (algo) {
-       case ARCH_ALGO_NONE:        return "none";
-       case ARCH_ALGO_FIT:         return "fit";
-       case ARCH_ALGO_PUNNING:     return "punning";
-       case ARCH_ALGO_ALIAS:       return "alias";
-       case ARCH_ALGO_NOP_JMP_FIT: return "nop-fit";
-       case ARCH_ALGO_NOP_JMP:     return "nop";
-       }
-
-       panic("Invalid algorithm: %d", algo);
-}
-
-patch_err make_patch_arch(struct patch_struct *patch)
-{
-	patch_err ret;
-
-	ret = PATCH_EFAIL;
+	patch_status ret = PATCH_BUG;
+	bool success;
 
 	patch->arch.algo = ARCH_ALGO_NONE;
 
-	if (PATCH_OK != check_head(patch)) {
-		tracef("Illegal instruction in patch: [%s %s]",
-		       patch_insn(patch, 0)->mnemonic,
-		       patch_insn(patch, 0)->op_str);
+	if (!check_head(patch)) {
+		ret = PATCH_ERR_FAIL;
 		goto out;
 	}
 
 	compute_patch_window(patch, 0);
 
-	ret = do_make_patch_arch(patch);
+	success = do_make_patch_arch(patch);
 
-	if (PATCH_OK == ret) {
-		compute_patched_region(patch);
+	if (success) {
 		make_patch_olx(patch);
 		fill_trampoline(patch);
-	}
-
-	if (tracepoint_enabled(libpatch, x86_64_patch)) {
-
-		u8 sizes[MAX_REGION_INSN] __unused;
-		size_t sizes_cnt __unused;
-
-		sizes_cnt = list_instruction_sizes_around(patch,
-							  sizes);
-		tracepoint(libpatch, x86_64_patch,
-			   patch_origin(patch),
-			   sizes,
-			   sizes_cnt,
-			   fmt_algo(patch->arch.algo));
+		ret = PATCH_OK;
+	} else {
+		ret = PATCH_ERR_FAIL;
 	}
 out:
+
 	return ret;
+}
+
+static void drop_patch_arch_immediate(struct patch_struct *patch)
+{
+	switch (patch->arch.algo) {
+	case ARCH_ALGO_NOP_JMP:
+	case ARCH_ALGO_NOP_JMP_FIT:
+		dwarf_release_hole(patch->arch.nop_begin,
+				   patch->arch.nop_size);
+		break;
+	default:
+		break;
+	}
+
+	if (patch->trampoline.ex) {
+		release_trampoline(cast(void*, patch->trampoline.ex));
+	}
+
+	if (patch->olx_size > 0) {
+		drop_olx_buffer(cast(void*, patch->olx_addr),
+				patch->olx_size);
+	}
 }
 
 struct pflow *drop_patch_arch(struct patch_struct *patch)
 {
 	struct pflow *pflow;
+
+	if (ARCH_ALGO_NONE == patch->arch.algo) {
+		assert(patch->olx_size == 0);
+		return NULL;
+	}
+
+	if (PATCH_DISABLED == patch->last_state) {
+		drop_patch_arch_immediate(patch);
+		return NULL;
+	}
 
 	pflow = make_pflow();
 
@@ -1233,18 +1344,50 @@ struct pflow *drop_patch_arch(struct patch_struct *patch)
 		chain_pflow(pflow,
 			    patch->arch.nop_begin,
 			    patch->arch.nop_size);
-	default: { }
+		break;
+	default:
+		break;
 	}
 
-	if (patch->trampoline) {
-		chain_pflow(pflow, patch->trampoline, cache_l1_size);
-	}
-
-	if (patch->olx.size > 0) {
+	if (patch->trampoline.ex) {
 		chain_pflow(pflow,
-			    patch->olx.begin,
-			    patch->olx.size);
+			    patch->trampoline.ex,
+			    instruction_cache_line_size);
+	}
+
+	if (patch->olx_size > 0) {
+		chain_pflow(pflow,
+			    patch->olx_addr,
+			    patch->olx_size);
 	}
 
 	return pflow;
+}
+
+static const char *algorithm_to_string(enum patch_arch_algo algo)
+{
+	switch (algo) {
+	case ARCH_ALGO_NONE:
+		panic("trying to dump invalid patch");
+		break;
+	case ARCH_ALGO_FIT:
+		return "fit";
+	case ARCH_ALGO_PUNNING:
+		return "punning";
+	case ARCH_ALGO_ALIAS:
+		return "alias";
+	case ARCH_ALGO_NOP_JMP:
+		return "nop-jump";
+	case ARCH_ALGO_NOP_JMP_FIT:
+		return "nop-jump-fit";
+	}
+
+	panic("invalid value for algorithm: %d", algo);
+}
+
+void dump_patch_struct_arch(const struct patch_struct *patch, FILE *fp)
+{
+	fprintf(fp,
+		"\t#:algorithm          %s\n",
+		algorithm_to_string(patch->arch.algo));
 }

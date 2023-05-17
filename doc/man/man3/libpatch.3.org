@@ -59,8 +59,8 @@
   int main(void)
   {
           struct patch_location location = {
-                  .type             = PATCH_LOCATION_ABSOLUTE,
-                  .absolute_address = (uintptr_t)&func,
+                  .type             = PATCH_LOCATION_ADDRESS,
+                  .address = (uintptr_t)&func,
           };
 
           struct patch_exec_model exec_model = {
@@ -71,7 +71,7 @@
                   }
           };
 
-          patch_handle my_patch;
+          patch_t my_patch;
 
           patch_init(NULL, 0);
 

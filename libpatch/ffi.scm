@@ -1,150 +1,126 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;
-;; Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+;; Copyright (c) 2023 Olivier Dion <odion@efficios.com>
 
 (define-module (libpatch ffi)
-  #:use-module (ice-9 match)
-  #:use-module (libpatch interface)
-  #:use-module (libpatch module)
-  #:use-module (srfi srfi-9)
   #:use-module (system foreign)
-  #:export (make-probe-context
-            probe-context?
-            probe-user-data
-            probe-program-counter
-            probe-stack-pointer
-            probe-status
-            probe-general-registers))
+  #:use-module (system foreign-library))
 
-(define arch
-  (string->symbol (utsname:machine (uname))))
+(define libpatch
+  (load-foreign-library "libpatch"))
 
-;;; Public API.
-(eval-when (expand load eval)
+(define-syntax-rule (define-foreign name binding types ...)
+  (define-public name
+    (foreign-library-function libpatch binding
+                              #:return-type int
+                              #:arg-types (list types ...)
+                              #:return-errno? #f)))
 
-  (define-interface <patch-public-api>
-    (init                    (int "patch_init" '* size_t))
-    (fini                    (int "patch_fini"))
-    (configure               (int "patch_configure" '*))
-    (queue                   (int "patch_queue" uint64 '*))
-    (cancel                  (int "patch_cancel" uint64))
-    (commit                  (int "patch_commit" '* '*))
-    (drop-results            (int "patch_drop_results" '* size_t))
-    (gc                      (int "patch_gc" uint64 uint64))
-    (unwind                  (int "patch_unwind" size_t)))
+(define-public PATCH_BUG -1)
+(define-public PATCH_OK 0)
+(define-public PATCH_ERR_ABI 1)
+(define-public PATCH_ERR_BAD_REF 2)
+(define-public PATCH_ERR_DISASM 3)
+(define-public PATCH_ERR_EXEC_MODEL_VIOLATION 4)
+(define-public PATCH_ERR_FAIL 5)
+(define-public PATCH_ERR_GC 6)
+(define-public PATCH_ERR_INVAL 7)
+(define-public PATCH_ERR_LOCATION 8)
+(define-public PATCH_ERR_NOT_SUP 9)
+(define-public PATCH_ERR_SYS 10)
+(define-public PATCH_NOP 11)
+(define-public PATCH_ERR_INIT 12)
 
-  (load-and-link-interface <patch-public-api>
-                           "libpatch"
-                           (current-module)
-                           #:export? #t))
+(define-public PATCH_GC_PATCH (ash 1 0))
+(define-public PATCH_GC_DFUNC (ash 1 1))
+(define-public PATCH_GC_OLX (ash 1 2))
+(define-public PATCH_GC_ALL #xFFFFFFFFFFFFFFFF)
 
-;;; Enums.
-(define-c-enum
-  PATCH_OP_INSTALL
-  PATCH_OP_UNINSTALL)
+(define-public PATCH_GC_PATCH_SYNC (ash 1 0))
 
-(define-c-enum
-  PATCH_OK
-  PATCH_EINVAL
-  PATCH_ENOTSUP
-  PATCH_EFINI
-  PATCH_EFAIL
-  PATCH_ESYS
-  PATCH_ECONF
-  PATCH_ENEXIST
-  PATCH_EEXIST
-  PATCH_EDISASM
-  PATCH_EDWARF
-  PATCH_EINIT
-  PATCH_ETRAMP
-  PATCH_EGC)
+(define-public PATCH_REGS_ALL #xFFFFFFFFFFFFFFFF)
 
-(define-c-enum
-  PATCH_OPT_HASHMAP_POW2_SIZE
-  PATCH_OPT_PANIC_HOOK
-  PATCH_OPT_SIGILL_BOOLEAN
-  PATCH_OPT_DEBUG_PATH_STR
-  PATCH_OPT_WXE_BOOLEAN
-  PATCH_OPT_FILTER_MODULE_STR)
+(define-public PATCH_SYSTEM_STACK %null-pointer)
 
-;;; Constants
-(define PATCH_ARG_GREGS_COUNT
-  (case arch
-    ((x86_64) 15)))
+(define-public PATCH_DUMP_CONST (ash 1 0))
+(define-public PATCH_DUMP_DISASM (ash 1 1))
+(define-public PATCH_DUMP_DWARF (ash 1 2))
+(define-public PATCH_DUMP_GLOBAL (ash 1 3))
+(define-public PATCH_DUMP_OLX (ash 1 4))
+(define-public PATCH_DUMP_WXE (ash 1 5))
+(define-public PATCH_DUMP_PATCH (ash 1 6))
+(define-public PATCH_DUMP_TRAMPOLINE (ash 1 7))
+(define-public PATCH_DUMP_EVERYTHING #xFFFFFFFFFFFFFFFF)
 
-(define-public PATCH_FENTRY (ash 1 0))
-(define-public PATCH_POST_PROBE (ash 1 1))
+(define-public PATCH_LOCATION_ADDRESS 0)
+(define-public PATCH_LOCATION_RANGE 1)
+(define-public PATCH_LOCATION_NEIGHBOURHOOD 2)
+(define-public PATCH_LOCATION_SEQUENCE 3)
 
-(define-public PATCH_GC_PFLOW (ash 1 0))
-(define-public PATCH_GC_DFUNC (ash 1 0))
-(define-public PATCH_GC_ALL (logior PATCH_GC_PFLOW PATCH_GC_DFUNC))
+(define-public PATCH_LOCATION_FORWARD 0)
+(define-public PATCH_LOCATION_BACKWARD 1)
 
-(define-public PATCH_GC_PFLOW_SYNC (ash 1 0))
+(define-public PATCH_LOCATION_FIRST 0)
 
-;;; Typedefs.
-(define <patch-type/probe> '*)
+(define-public PATCH_EXEC_MODEL_PROBE 0)
+(define-public PATCH_EXEC_MODEL_PROBE_AROUND 1)
+(define-public PATCH_EXEC_MODEL_PROBE_AROUND_STEP 2)
+(define-public PATCH_EXEC_MODEL_PROBE_RETURN 3)
+(define-public PATCH_EXEC_MODEL_DIVERT 4)
 
-(define <patch-type/reg>
-  (case arch
-    ([x86_64] uint64)))
+(define-public PATCH_ABI_SYSV 0)
+(define-public PATCH_ABI_OS PATCH_ABI_SYSV)
 
-;;; Structs.
-(define <patch-struct/probe-context>
-  (list '* <patch-type/reg> <patch-type/reg> <patch-type/reg>
-        (make-list PATCH_ARG_GREGS_COUNT <patch-type/reg>)))
+(define-public PATCH_DISABLED 0)
+(define-public PATCH_ENABLED 1)
 
-(define <patch-struct/addr>
-  (list uintptr_t uintptr_t))
+(define-public PATCH_OPT_HASHMAP_POW2_SIZE 0)
+(define-public PATCH_OPT_PANIC_HOOK 1)
+(define-public PATCH_OPT_DEBUG_PATH_STRING 2)
+(define-public PATCH_OPT_ENABLE_WXE_BOOLEAN 3)
 
-(define-public <patch-struct/operation>
-  (list unsigned-int <patch-struct/addr> <patch-type/probe> '* '* uint64 '*))
+(define-foreign patch-last-error "patch_last_error" '*)
 
-(define-public <patch-struct/result> (list '* uint64 int))
+(define-foreign patch-init "patch_init" '* size_t)
 
-(define-public <patch-struct/opt>
-  (list unsigned-int uint64))
+(define-foreign patch-fini "patch_fini")
 
-;;; Helpers.
-(define-record-type <probe-context>
-  (make-probe-context% user-data pc sp status gregs)
-  probe-context?
-  (user-data probe-user-data)
-  (pc probe-program-counter)
-  (sp probe-stack-pointer)
-  (status probe-status)
-  (gregs probe-general-registers))
+(define-foreign patch-configure "patch_configure" '*)
 
-(define (make-probe-context blob)
-  (apply make-probe-context%
-         (parse-c-struct blob <patch-struct/probe-context>)))
+(define-foreign patch-make "patch_make" '* '* int '* '*)
 
-(define (string-pointer x)
-  (pointer-address (string->pointer x)))
+(define-foreign patch-drop "patch_drop" uint64)
 
-(define-public (make-patch-addr addr)
-  (match addr
-    (((? string? sym) (? number? insn-offset))
-     (list (pointer-address (string->pointer sym)) insn-offset))
-    ((? number? addr)
-     (list 0 addr))))
+(define-foreign patch-drop-all "patch_drop_all")
 
-(define (->number value)
-  (match value
-    ((? boolean? value) (if value 1 0))
-    ((? number? value) value)
-    ((? pointer? ptr) (->number (pointer-address ptr)))
-    ((? string? str) (->number (string->pointer str)))
-    ((ret (? procedure? proc) (args ...))
-     (->number (procedure->pointer ret proc args)))))
+(define-foreign patch-drop-location-results "patch_drop_location_results" '*)
 
-(define-public (make-opt what value)
-  (list
-   (case what
-          ((hashmap-size) PATCH_OPT_HASHMAP_POW2_SIZE)
-          ((panic-hook) PATCH_OPT_PANIC_HOOK)
-          ((sigill) PATCH_OPT_SIGILL_BOOLEAN)
-          ((debuginfo) PATCH_OPT_DEBUG_PATH_STR)
-          ((w^x) PATCH_OPT_WXE_BOOLEAN)
-          ((filter-module) PATCH_OPT_FILTER_MODULE_STR)
-          (else what))
-   (->number value)))
+(define-foreign patch-enable "patch_enable" uint64)
+
+(define-foreign patch-enable-all "patch_enable_all")
+
+(define-foreign patch-disable "patch_disable" uint64)
+
+(define-foreign patch-disable-all "patch_disable_all")
+
+(define-foreign patch-states "patch_states" uint64 '* '* '*)
+
+(define-foreign patch-address "patch_address" uint64 '*)
+
+(define-foreign patch-canon "patch_canon" uint64 '*)
+
+(define-foreign patch-commit "patch_commit")
+
+(define-foreign patch-gc "patch_gc" uint64 uint64)
+
+(define-foreign patch-unwind "patch_unwind" size_t)
+
+(define-foreign patch-make-stack "patch_make_stack" '*)
+
+(define-foreign patch-drop-stack "patch_drop_stack" uint64)
+
+(define-foreign patch-switch-stack "patch_switch_stack" uint64)
+
+(define-foreign patch-dump "patch_dump" uint64 int)
+
+(define-foreign patch-resolve "patch_resolve" '* '* '* '*)

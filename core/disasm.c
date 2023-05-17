@@ -6,16 +6,29 @@
 
 #include <capstone.h>
 
-#include "core/internal.h"
+#include "arch/const.h"
+#include "core/disasm.h"
+#include "core/global.h"
+#include "core/last-error.h"
+#include "mem/alloc.h"
 #include "utils/list.h"
 
 static csh disassembler;
 
-#define CS_ERR cs_strerror(cs_errno(disassembler))
-
 static struct cds_hlist_head *dfunc_cache = NULL;
+static size_t cache_stat = 0;
+static size_t lookup_total_stat = 0;
+static size_t lookup_fail_stat = 0;
+static u64 memory_allocated_stat = 0;
+static u64 memory_live_stat = 0;
 
-static struct dfunc *make_dfunc(const char *sym, size_t fsize,
+static inline const char *CS_ERR(void)
+{
+	return cs_strerror(cs_errno(disassembler));
+}
+
+static struct dfunc *make_dfunc(const char *mod_sym, const char *func_sym,
+				uptr func_addr, size_t func_size,
 				cs_insn *insns, size_t insns_cnt)
 {
 	struct dfunc *dfunc;
@@ -23,20 +36,30 @@ static struct dfunc *make_dfunc(const char *sym, size_t fsize,
 
 	dfunc = xmalloc(sizeof(*dfunc));
 
-	dfunc->sym       = strdup(sym);
+	dfunc->module    = mod_sym;
+	dfunc->sym       = func_sym;
 	dfunc->insns     = insns;
 	dfunc->insns_cnt = insns_cnt;
-	dfunc->size      = fsize;
+	dfunc->addr      = func_addr;
+	dfunc->size      = func_size;
+	dfunc->ref_cnt   = 0;
 
 	make_dfunc_arch(dfunc, &dfunc->arch);
 
-	dfunc->hnode.next = NULL;
-	dfunc->hnode.prev = NULL;
+	cds_hlist_init(&dfunc->hnode);
 
 	assert_pow2(hash_table_bucket_count);
-	index = dfunc_origin(dfunc) & (hash_table_bucket_count - 1);
+
+	index = dfunc->addr & (hash_table_bucket_count - 1);
 
 	cds_hlist_add_head(&dfunc->hnode, &dfunc_cache[index]);
+
+	/* Stat block. */
+	{
+		cache_stat++;
+		memory_allocated_stat += sizeof(*dfunc);
+		memory_live_stat      += sizeof(*dfunc);
+	}
 
 	return dfunc;
 }
@@ -49,8 +72,14 @@ static void drop_dfunc(struct dfunc *dfunc)
 
 	cs_free(dfunc->insns, dfunc->insns_cnt);
 
-	free(dfunc->sym);
 	xfree(dfunc);
+
+	/* Stat lock. */
+	{
+		--cache_stat;
+		memory_live_stat -= sizeof(*dfunc);
+	}
+
 }
 
 static struct dfunc *lookup_dfunc(uptr addr)
@@ -60,15 +89,20 @@ static struct dfunc *lookup_dfunc(uptr addr)
 	struct cds_hlist_head *head;
 
 	assert_pow2(hash_table_bucket_count);
+
 	index = addr & (hash_table_bucket_count - 1);
 
 	head = &dfunc_cache[index];
 
+	++lookup_total_stat;
+
 	cds_hlist_for_each_entry_2(dfunc, head, hnode) {
-		if (dfunc_origin(dfunc) == addr) {
+		if (dfunc->addr == addr) {
 			return dfunc;
 		}
 	}
+
+	++lookup_fail_stat;
 
 	return NULL;
 }
@@ -89,7 +123,7 @@ void flush_disasm_cache(void)
 	}
 }
 
-patch_err init_disasm(void)
+patch_status init_disasm(void)
 {
 	struct opt {
 		cs_opt_type type;
@@ -98,35 +132,39 @@ patch_err init_disasm(void)
 
 	cs_err err;
 
-	patch_err ret = PATCH_BUG;
+	patch_status ret = PATCH_BUG;
 
 	struct opt opts[] = {
 		{ CS_OPT_DETAIL, CS_OPT_ON },
 		{ CS_OPT_SYNTAX, CS_OPT_SYNTAX_ATT }
 	};
 
-	err = cs_open(DISASSEMBLER_ARCH, DISASSEMBLER_MODE, &disassembler);
+	err = cs_open(ARCH_DISASSEMBLER_ARCH,
+		      ARCH_DISASSEMBLER_MODE,
+		      &disassembler);
 
 	if (err) {
-		tracef("cs_open(): %s", cs_strerror(err));
-		ret = PATCH_EDISASM;
+		ret = push_error(PATCH_ERR_DISASM,
+				 "error while opening capstone",
+				 "#:error %s",
+				 cs_strerror(err));
 		goto open_err;
 	}
 
 	for (size_t i=0; i<array_size(opts); ++i) {
 		err = cs_option(disassembler, opts[i].type, opts[i].value);
 		if (err) {
-			tracef("cs_option(%d, %zu): %s",
-			       opts[i].type, opts[i].value,
-			       cs_strerror(err));
-			ret = PATCH_EDISASM;
+			ret = push_error(PATCH_ERR_DISASM,
+					 "error while configuring capstone",
+					 "#:option (%d, %zu) #:error %s",
+					 opts[i].type, opts[i].value,
+					 cs_strerror(err));
 			goto option_err;
 		}
 	}
 
 	dfunc_cache = xcalloc(hash_table_bucket_count,
 			      sizeof(struct cds_hlist_head));
-
 	ret = PATCH_OK;
 
 	goto okay;
@@ -138,34 +176,30 @@ okay:
 	return ret;
 }
 
-patch_err fini_disasm(void)
+void fini_disasm(void)
 {
-	patch_err ret;
-	cs_err err;
-
 	flush_disasm_cache();
 
-	err = cs_close(&disassembler);
-
-	if (CS_ERR_OK != err) {
-		tracef("fini_disasm(): %s", cs_strerror(err));
-		ret = PATCH_EFINI;
-	} else {
-		ret = PATCH_OK;
+	for (size_t k=0; k<hash_table_bucket_count; ++k) {
+		assert(cds_hlist_head_empty(&dfunc_cache[k]));
 	}
 
-	return ret;
+	xfree(dfunc_cache);
+	dfunc_cache = NULL;
+
+	cs_close(&disassembler);
 }
 
-static patch_err disasm_func(const char *fsym, ulong faddr,
-			     size_t fsize, struct dfunc **pdfunc)
+patch_status disasm_func(const char *mod_sym, const char *func_sym,
+			 ulong func_addr, size_t func_size,
+			 struct dfunc **pdfunc)
 {
+	patch_status ret = PATCH_BUG;
 	size_t cnt;
-	patch_err ret;
 	struct dfunc *dfunc;
 	cs_insn *insns;
 
-	dfunc = lookup_dfunc(faddr);
+	dfunc = lookup_dfunc(func_addr);
 
 	if (dfunc) {
 		ret = PATCH_OK;
@@ -173,129 +207,37 @@ static patch_err disasm_func(const char *fsym, ulong faddr,
 	}
 
 	cnt = cs_disasm(disassembler,
-			cast(const u8*, faddr),
-			fsize,
-			faddr,
+			cast(const u8*, func_addr),
+			func_size,
+			func_addr,
 			0,
 			&insns);
 
 	if (cnt <= 0) {
-		tracef("failed to disassemble function <%s>: %p: %s",
-		       fsym, cast(void*, faddr), CS_ERR);
-		ret = PATCH_EDISASM;
+		ret = push_error(PATCH_ERR_DISASM,
+				 "failed to disassemble function",
+				 "#:function <%s>: %p #:error %s",
+				 func_sym, cast(void*, func_addr),
+				 CS_ERR());
 		goto out;
 	}
 
 	ret   = PATCH_OK;
-	dfunc = make_dfunc(fsym, fsize, insns, cnt);
+	dfunc = make_dfunc(mod_sym, func_sym,
+			   func_addr, func_size,
+			   insns, cnt);
 found:
 	*pdfunc = dfunc;
 out:
 	return ret;
 }
 
-static patch_err found_offset(uptr addr, const struct dfunc *dfunc, size_t *insn_offset)
+patch_status regs_access(const cs_insn *insn,
+			 cs_regs regs_read, u8 *read_count,
+			 cs_regs regs_write, u8 *write_count)
 {
-	patch_err ret;
-
-	ret = PATCH_EDISASM;
-
-	for (size_t i=0; i<dfunc->insns_cnt; ++i) {
-
-		uptr insn_addr = dfunc->insns[i].address;
-
-		if (insn_addr > addr) {
-			tracef("Found %p in <%s> but address is not aligned on instruction boundary",
-			       cast(void*, addr), dfunc->sym);
-			break;
-		}
-
-		if (insn_addr == addr) {
-			ret          = PATCH_OK;
-			*insn_offset = i;
-			break;
-		}
-	}
-
-	return ret;
-}
-
-static patch_err found_fentry(const struct dfunc *dfunc, size_t *insn_offset)
-{
-	return found_fentry_arch(dfunc, insn_offset);
-}
-
-patch_err disasm_at(u64 flags, uptr addr, size_t *insn_offset,
-		    struct dfunc **pdfunc)
-{
-	uptr faddr;
-	size_t fsize;
-	const char *fsym;
-	patch_err ret = PATCH_BUG;
-
-	ret = dwarf_addr_info(addr, &faddr, &fsize, &fsym);
-
-	if (PATCH_OK != ret) {
-		goto out;
-	}
-
-	ret = disasm_func(fsym, cast(ulong, faddr), fsize, pdfunc);
-
-	if (PATCH_OK != ret) {
-		goto out;
-	}
-
-	if (PATCH_FENTRY & flags) {
-		ret = found_fentry(*pdfunc, insn_offset);
-	} else {
-		ret = found_offset(addr, *pdfunc, insn_offset);
-	}
-out:
-	return ret;
-}
-
-patch_err disasm_at2(u64 flags, const char *fsym,
-		     size_t *insn_offset, struct dfunc **pdfunc)
-{
-	uptr faddr;
-	size_t fsize;
-	struct dfunc *dfunc;
-	patch_err ret = PATCH_BUG;
-
-	ret = dwarf_sym_info(fsym, &faddr, &fsize);
-
-	if (PATCH_OK != ret) {
-		goto out;
-	}
-
-	ret = disasm_func(fsym, cast(ulong, faddr), fsize, &dfunc);
-
-	if (PATCH_OK != ret) {
-		goto out;
-	}
-
-	if (PATCH_FENTRY & flags) {
-		ret = found_fentry(dfunc, insn_offset);
-	} else if (*insn_offset < dfunc->insns_cnt){
-		ret = PATCH_OK;
-	} else {
-		tracef("Instruction offset too large; max-offset=%zu",
-		       dfunc->insns_cnt);
-		ret = PATCH_EDISASM;
-		goto out;
-	}
-
-	*pdfunc = dfunc;
-out:
-	return ret;
-}
-
-patch_err regs_access(const cs_insn *insn,
-		      cs_regs regs_read, u8 *read_count,
-		      cs_regs regs_write, u8 *write_count)
-{
+	patch_status ret = PATCH_BUG;
 	cs_err err;
-	patch_err ret;
 
 	err = cs_regs_access(disassembler, insn,
 			     regs_read, read_count,
@@ -304,10 +246,31 @@ patch_err regs_access(const cs_insn *insn,
 	if (CS_ERR_OK == err) {
 		ret = PATCH_OK;
 	} else {
-		tracef("Error while getting registers accesses of instruction: %s",
-		       cs_strerror(err));
-		ret = PATCH_EDISASM;
+		ret = push_error(PATCH_ERR_DISASM,
+				 "error while getting registers accesses of instruction",
+				 "#:instruction %s %s #:error %s",
+				 insn->mnemonic, insn->op_str,
+				 cs_strerror(err));
 	}
 
 	return ret;
+}
+
+void dump_disasm(FILE *fp)
+{
+	fputs("core/disasm:\n", fp);
+	fprintf(fp,
+		"\t#:cached-function  %zu\n"
+		"\t#:total-lookup     %zu\n"
+		"\t#:success-ratio    %.2f\n"
+		"\t#:memory-allocated %" PRIu64 "\n"
+		"\t#:memory-live      %" PRIu64 "\n",
+		cache_stat,
+		lookup_total_stat,
+		(lookup_total_stat - lookup_fail_stat) /
+		cast(float, lookup_total_stat),
+		memory_allocated_stat,
+		memory_live_stat);
+	fputc('\n', fp);
+
 }

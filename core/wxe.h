@@ -7,17 +7,19 @@
 #ifndef LIBPATCH_CORE_WXE_H
 #define LIBPATCH_CORE_WXE_H
 
-#include "libpatch/patch.h"
+#include <libpatch/patch.h>
 
 struct wxe_addr {
-	void *wr;
-	void *ex;
+	uptr wr;
+	uptr ex;
 };
 
-extern patch_err init_wxe(void);
+extern patch_status init_wxe(void);
 extern void fini_wxe(void);
 
-extern bool wxe_fill_writable(struct wxe_addr *addr);
-extern bool wxe_fill_executable(struct wxe_addr *addr);
+extern bool wxe_addresses_pair(struct wxe_addr *wxe, uptr exec);
+extern void wxe_addresses_init(struct wxe_addr *wxe);
+
+extern void dump_wxe(FILE *fp);
 
 #endif

@@ -7,12 +7,24 @@
 #ifndef LIBPATCH_CORE_CONST_H
 #define LIBPATCH_CORE_CONST_H
 
-#include "libpatch/patch.h"
+#include <stdio.h>
+
+#include <libpatch/patch.h>
+
+#include "arch/const.h"
 
 extern size_t system_page_size;
-extern size_t cache_l1_size;
-extern size_t cache_line_per_page;
+extern size_t instruction_cache_line_size;
+extern size_t data_cache_line_size;
+extern size_t instruction_cache_line_per_page;
+extern size_t data_cache_line_per_page;
 
-extern patch_err init_const(void);
+extern patch_status init_const(void);
+
+/* Architecture specific. */
+extern bool get_cache_line_sizes_arch(size_t *data, size_t *insn);
+
+extern void dump_const(FILE *fp);
+
 
 #endif

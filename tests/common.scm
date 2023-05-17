@@ -1,115 +1,112 @@
 (define-module (tests common)
-  #:use-module (ice-9 exceptions)
-  #:use-module (libpatch module)
-  #:use-module (libpatch patch)
+  #:use-module (ice-9 match)
   #:use-module ((libpatch ffi) #:prefix ffi:)
-  #:use-module (system foreign)
-  #:use-module (system foreign-library)
+  #:use-module ((libpatch patch) #:prefix patch:)
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
   #:use-module (srfi srfi-64)
-  #:declarative? #f
   #:export (arch
-            config
-            const-config
-            default-target
-            libtest
-            libtest-addr
-            malloc
-            null-handler
-            on-panic
-            patch-me
-            patch-me-leaf
-            repeat
-            risc?
-            shuffle
-            test-patch-error))
-
-(define-syntax-rule (repeat N expr expr* ...)
-  (let lp ((n N) (lst '()))
-    (if (= n 0)
-        lst
-        (lp (1- n)
-            (cons
-             (begin expr expr* ...) lst)))))
-
-(define-syntax-rule (test-patch-error label exp exp* ...)
-  (test-assert label
-    (guard (exn ((patch-exception? exn) #t)
-                (else (raise-exception exn)))
-      exp exp* ...
-      #f)))
+            ensure-patch-states
+            eval-in-subprocess
+            emit-success-result
+            make-libguile-patch
+            test-before-init))
 
 (define arch
   (string->symbol (utsname:machine (uname))))
 
-(define malloc
-  (module-function #f "scm_malloc"
-                   #:return-type '*
-                   #:arg-types (list size_t)))
-(define risc?
-  (case arch
-    ([arm64] #t)
-    (else #f)))
+(define-syntax-rule (eval-in-subprocess expr ...)
+  (let ((cpid (primitive-fork)))
+    (cond
+     ((= 0 cpid)
+      (let ((ret #f))
+        (dynamic-wind
+          (const #t)
+          (lambda ()
+            (set! ret ((lambda () expr ...))))
+          (lambda () (primitive-_exit
+                 (if ret EXIT_SUCCESS EXIT_FAILURE))))))
+     (else
+      (match (waitpid cpid)
+        ((_ . exit-val)
+         (and=> (status:exit-val exit-val)
+                (cut = <> EXIT_SUCCESS))))))))
 
-;;; Emulate userspace program.
-(define libtest
-  (load-module "libtest"))
+(define-syntax-rule (test-before-init proc args ...)
+  (begin
+    (test-assert "Before initialization"
+      (eval-in-subprocess
+       (proc
+        (const #f)
+        (match-lambda
+          ((error)
+           (= (patch:error-code error) ffi:PATCH_ERR_INIT)))
+        args ...)))
+    (patch:init
+     (const #t)
+     (lambda (errors)
+       (throw 'failed-to-init errors)))))
 
-(define (libtest-addr label)
-  (pointer-address
-   (foreign-library-pointer libtest label)))
+(define (emit-success-result status)
+  (match (list (status:exit-val status)
+               (status:term-sig status)
+               (status:stop-sig status))
+    ((err #f #f)
+     (format #t "Exit value: ~a\n" err)
+     (= err EXIT_SUCCESS))
+    ((#f sig #f)
+     (format #t "Terminate signal: ~a\n" sig)
+     #f)
+    ((#f #f stop)
+     (format #t "Stop signal: ~a\n" stop)
+     #f)))
 
-(define patch-me
-  (module-function libtest "patch_me"
-                   #:arg-types (list int)))
+(define* (make-libguile-patch symbol
+                              #:key
+                              (exec-model (patch:make-exec-model-probe
+                                           (const #t))))
+  (patch:resolve
+   (lambda (function-address function-size)
+     (patch:make
+      identity
+      (lambda (errors results)
+        (patch:print-errors "make" errors)
+        (patch:print-results results)
+        (exit #f))
+      (patch:make-range-location function-address
+                                 (+ function-address function-size)
+                                 'forward 'first)
+      exec-model
+      #:patch? #t))
+   (lambda (errors)
+     (patch:print-errors "resolve" errors)
+     (exit #f))
+   symbol
+   #:module "libguile*"))
 
-(define patch-me-leaf
-  (module-function libtest "patch_me_leaf"
-                   #:arg-types (list int)))
-
-(define default-target
-  (case arch
-    ((x86_64) (libtest-addr "patch_me_fit"))
-    (else #f)))
-
-(define null-handler
-  (procedure->pointer void (const #t) (list '*)))
-
-(define (shuffle lst)
-  (let lp ((lst lst)
-           (shuffled '())
-           (N (length lst)))
-    (if (<= N 1)
-        (append shuffled lst)
-        (let ((k (random N)))
-          (lp (append (list-head lst k)
-                      (list-tail lst (1+ k)))
-              (cons (list-ref lst k)
-                    shuffled)
-              (1- N))))))
-
-(define (on-panic file linum func)
-  (format (current-error-port)
-          "libpatch has panicked at [~a:~a] in ~s()\n"
-          (pointer->string file)
-          linum
-          (pointer->string func))
-  (exit EXIT_FAILURE))
-
-(define const-config
-  `((panic-hook . ,(list void on-panic (list '* int '*)))
-    (debuginfo . "")
-    (filter-module . "libtest.so")))
-
-(define config
-  (append
-   const-config
-   (or
-    (and=> (getenv "TEST_CONFIG") load)
-    '((hashmap-size . 2)
-      (sigill . #t)
-      (debuginfo . ".")
-      (w^x . #f)))))
-
-(init config)
+(define (ensure-patch-states patch
+                             desired-current
+                             desired-next
+                             desired-last)
+  (patch:states
+   (lambda (current next last)
+     (unless (and
+              (= current desired-current)
+              (= next desired-next)
+              (= last desired-last))
+       (raise-exception
+        (make-exception
+         (make-exception-with-irritants (list
+                                         (list desired-current
+                                               desired-next
+                                               desired-last)
+                                         (list current
+                                               next
+                                               last)
+                                         patch))
+         (make-exception-with-message
+          "Patch is not in wanted states")))))
+   (lambda (errors)
+     (patch:print-errors errors)
+     (exit #f))
+   patch))

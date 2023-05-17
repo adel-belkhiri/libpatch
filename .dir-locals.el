@@ -4,11 +4,7 @@
                    default-directory ".dir-locals.el")))
         (when root
           (let ((real-root (directory-file-name (expand-file-name root))))
-            (setq-local geiser-guile-binary (concat real-root "/.geiser-guile"))
-            (setq-local projectile-project-compilation-cmd
-                        (concat real-root "/.projectile-compile"))
-            (setq-local projectile-project-test-cmd
-                        (concat real-root "/.projectile-test"))))))))
+            (setq-local geiser-guile-binary (concat real-root "/.geiser-guile"))))))))
  (c-mode
   . ((eval .
      (font-lock-add-keywords nil

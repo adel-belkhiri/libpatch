@@ -6,32 +6,64 @@
 
 #include <unistd.h>
 
-#include "core/internal.h"
+#include <libpatch/patch.h>
 
-size_t system_page_size;
-size_t cache_l1_size;
-size_t cache_line_per_page;
+#include "core/const.h"
+#include "core/last-error.h"
 
-#define define_const(var, name) var = sysconf(name)
+size_t system_page_size = 0;
+size_t instruction_cache_line_size = 0;
+size_t data_cache_line_size = 0;
+size_t instruction_cache_line_per_page = 0;
+size_t data_cache_line_per_page = 0;
 
-patch_err init_const(void)
+static inline void set_const(size_t *c, int name)
 {
-	define_const(system_page_size, _SC_PAGESIZE);
-	define_const(cache_l1_size, _SC_LEVEL1_ICACHE_LINESIZE);
+	long value = sysconf(name);
 
-	if (cast(size_t, -1) == cache_l1_size) {
-		define_const(cache_l1_size, _SC_LEVEL1_DCACHE_LINESIZE);
+	if (-1 != value) {
+		*c = cast(size_t, value);
+	}
+}
+
+patch_status init_const(void)
+{
+	set_const(&system_page_size, _SC_PAGESIZE);
+
+	if (!get_cache_line_sizes_arch(&data_cache_line_size,
+				       &instruction_cache_line_size)) {
+		return push_error(PATCH_ERR_SYS,
+				  "could not determine cache line sizes",
+				  NULL);
 	}
 
-	assert(system_page_size >= cache_l1_size);
-	assert(cache_l1_size != 0);
-
 	assert_pow2(system_page_size);
-	assert_pow2(cache_l1_size);
+	assert_pow2(data_cache_line_size);
+	assert_pow2(instruction_cache_line_size);
 
-	assert((system_page_size % cache_l1_size) == 0);
+	data_cache_line_per_page = (system_page_size /
+				    data_cache_line_size);
 
-	cache_line_per_page = system_page_size / cache_l1_size;
+	instruction_cache_line_per_page = (system_page_size /
+					   instruction_cache_line_size);
 
 	return PATCH_OK;
+}
+
+void dump_const(FILE *fp)
+{
+	fprintf(fp,
+		"core/const:\n"
+		"\t#:system-page-size                %zu\n"
+		"\t#:instruction-cache-line-size     %zu\n"
+		"\t#:instruction-cache-line-per-page %zu\n"
+		"\t#:data-cache-line-size            %zu\n"
+		"\t#:data-cache-line-per-page        %zu\n"
+		"\n",
+		system_page_size,
+		instruction_cache_line_size,
+		instruction_cache_line_per_page,
+		data_cache_line_size,
+		data_cache_line_per_page);
+
 }

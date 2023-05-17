@@ -12,7 +12,7 @@
 #+begin_src c
   #include <libpatch/patch.h>
 
-  patch_status patch_state(patch_handle patch,
+  patch_status patch_state(patch_t patch,
                            uintptr_t *address);
 #+end_src
 

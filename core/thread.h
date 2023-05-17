@@ -4,7 +4,9 @@
 #include <unistd.h>
 #include <time.h>
 
-extern patch_err apply_to_all_threads(int (*proc)(void *data, pid_t), void *data, void (*after_fork_parent)(void *data), void (*after_fork_child)(void *data), void (*before_exit_child)(void *data));
+#include <libpatch/patch.h>
+
+extern patch_status apply_to_all_threads(int (*proc)(void *data, pid_t), void *data, void (*after_fork_parent)(void *data), void (*after_fork_child)(void *data), void (*before_exit_child)(void *data));
 extern int resume_thread_computation_for(pid_t tid, time_t sec, long nsec);
 extern void detach_from_tracee(void);
 

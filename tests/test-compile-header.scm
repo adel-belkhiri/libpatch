@@ -1,7 +1,7 @@
 (use-modules
  (srfi srfi-64))
 
-(test-begin "Compile header")
+(test-begin "Compile header" 1)
 
 (test-assert "Compile header"
   (begin

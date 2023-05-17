@@ -7,6 +7,8 @@
 #define _GNU_SOURCE
 
 #include <assert.h>
+#include <elf.h>
+#include <link.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -16,11 +18,13 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <dlfcn.h>
+
 #include <pthread.h>
 
 #include <libpatch/patch.h>
 
-static void probe(struct patch_probe_context *ctx, bool ret);
+static void probe(struct patch_exec_context *ctx, u8 ret);
 extern int func(int x);
 
 #define die(FMT, ARGS...)				\
@@ -29,12 +33,12 @@ extern int func(int x);
 		exit(EXIT_FAILURE);			\
 	})
 
-#define ensure_patch(FN, ARGS...)		\
-	({					\
-		patch_err err = FN(ARGS);	\
-		if (PATCH_OK != err) {		\
-			die(#FN "(): %d", err); \
-		}				\
+#define ensure_patch(FN, ARGS...)			\
+	({						\
+		patch_status status = FN(ARGS);		\
+		if (PATCH_OK != status) {		\
+			die(#FN "(): %d", status);	\
+		}					\
 	})
 
 
@@ -54,93 +58,93 @@ static void ensure_values(int expected[2 * COUNT])
 	for (size_t i=0; i<array_size(values); ++i) {
 		if (expected[i] != values[i]) {
 			printf("Values differ at %ld.\n"
-			       "Got [%d %d %d %d]\n"
-			       "But expected [%d %d %d %d].\n",
+			       "Got [%d %d %d %d %d %d %d %d]\n"
+			       "But expected [%d %d %d %d %d %d %d %d].\n",
 			       i,
 			       values[0], values[1], values[2], values[3],
-			       expected[0], expected[1], expected[2], expected[3]);
+			       values[4], values[5], values[6], values[7],
+			       expected[0], expected[1], expected[2], expected[3],
+			       expected[4], expected[5], expected[6], expected[7]);
 			exit(EXIT_FAILURE);
 		}
 	}
 }
 
-static void nothing(void)
-{
-
-}
-
-__attribute__((optimize("O0")))
 __attribute__((noreturn))
-static void f5(void)
+void f5(void)
 {
 	int expected[2 * COUNT] = { 4, 5, 0, 0, 0, 0, 0};
 	ensure_values(expected);
 	exit(EXIT_SUCCESS);
 }
 
-__attribute__((optimize("O0")))
-static void f4(void)
+void f4(void)
 {
-	nothing();
 	f5();
 	__builtin_unreachable();
-	nothing();
 }
 
-__attribute__((optimize("O0")))
-static int f3(void)
+int f3(void)
 {
-	nothing();
 	return 0;
 }
 
-__attribute__((optimize("O0")))
-static int f2(void)
+int f2(void)
 {
-	nothing();
 	return f3();
 }
 
-__attribute__((optimize("O0")))
-static int f1(void)
+int f1(void)
 {
-	nothing();
 	return f2();
 }
 
-__attribute__((optimize("O0")))
-static int f0(void)
+int f0(void)
 {
-	nothing();
 	return f1();
 }
 
+__attribute__((optimize("O0")))
 static void install_probes(void)
 {
-	patch_result *results;
-	size_t results_count;
-
-	patch_op op[6] = { 0 };
 	void *functions[] = { f0, f1, f2, f3, f4, f5 };
 
 	ensure_patch(patch_init, NULL, 0);
 
-	for(size_t i=0; i<array_size(op); ++i)  {
-		op[i].type            = PATCH_OP_INSTALL;
-		op[i].addr.func_sym   = NULL;
-		op[i].addr.patch_addr = (uintptr_t)functions[i];
-		op[i].probe           = probe;
-		op[i].user_data       = (void*)i;
-		ensure_patch(patch_queue, PATCH_FENTRY, &op[i]);
+	for(size_t i=0; i<array_size(functions); ++i)  {
+
+		struct patch_location location = {
+			.type        = PATCH_LOCATION_RANGE,
+			.direction   = PATCH_LOCATION_FORWARD,
+			.algorithm   = PATCH_LOCATION_FIRST,
+			.range.lower = cast(uptr, functions[i]),
+			.range.upper = 0,
+		};
+
+		struct patch_exec_model exec_model = {
+			.type                    = PATCH_EXEC_MODEL_PROBE_RETURN,
+			.probe.read_registers    = 0,
+			.probe.write_registers   = 0,
+			.probe.clobber_registers = PATCH_REGS_ALL,
+			.probe.procedure         = &probe,
+			.probe.user_data         = cast(void*, i),
+		};
+
+		patch_t patch;
+
+		ensure_patch(patch_make,
+			     &location,
+			     &exec_model,
+			     PATCH_ABI_OS,
+			     &patch,
+			     NULL);
+
+		ensure_patch(patch_enable, patch);
 	}
 
-	patch_commit(&results, &results_count);
+	(void) patch_commit();
 
-	if (results_count > 0) {
-		exit(EXIT_FAILURE);
-	}
-
-	ensure_patch(patch_drop_results, results, results_count);
+	(void) patch_dump(PATCH_DUMP_PATCH, STDOUT_FILENO);
 }
 
 static void uninstall_probes(void)
@@ -148,11 +152,11 @@ static void uninstall_probes(void)
 	ensure_patch(patch_fini);
 }
 
-static void probe(struct patch_probe_context *ctx, bool ret)
+static void probe(struct patch_exec_context *ctx, u8 ret)
 {
 	(void)ret;
 
-	values[value_index++] = (int)(long)ctx->user_data;
+	values[value_index++] = cast(long, ctx->user_data);
 }
 
 int main(void)

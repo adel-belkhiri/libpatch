@@ -12,24 +12,24 @@
 #+begin_src c
   #include <libpatch/patch.h>
 
-  patch_status patch_drop_stack(patch_stack_handle stack);
+  patch_status patch_drop_stack(patch_stack_t stack);
 #+end_src
 
 * DESCRIPTION
 
-  The *patch_drop_stack()* function destroy a thread specific stack.  If
-  destroying the current thread specific internal stack, then the current stack
-  become the system stack.
+  The *patch_drop_stack()* function destroys a stack.  If destroying the calling
+  thread current stack, then the current stack of the calling thread becomes the
+  system stack.
 
 * RETURN VALUE
 
 ** PATCH_OK
 
-   _stack_ was destroy and is not invalid.
+   _stack_ was destroy and is now invalid.
 
 ** PATCH_ERR_BAD_REF
 
-   _stack_ is not a valid handle as returned by {{{REFMAN(patch_make_stack,3)}}}.
+   _stack_ is not a valid handle owned by the calling thread.
 
    
 * SEE ALSO

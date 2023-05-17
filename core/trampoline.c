@@ -4,14 +4,23 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
+#include <inttypes.h>
+#include <stdio.h>
 #include <sys/mman.h>
 
-#include "core/internal.h"
+#include <libpatch/patch.h>
+
+#include "arch/const.h"
+#include "core/const.h"
+#include "core/gc.h"
+#include "core/global.h"
+#include "core/trampoline.h"
+#include "mem/alloc.h"
 #include "mem/page-allocator.h"
 #include "utils/buf.h"
 
-#define TRAMPOLINE_SIZE  (cache_l1_size)
-#define TRAMPOLINE_ALIGN (cache_l1_size)
+#define TRAMPOLINE_SIZE  (instruction_cache_line_size)
+#define TRAMPOLINE_ALIGN (instruction_cache_line_size)
 
 /* FIXME:
  *
@@ -25,9 +34,9 @@
 #define MAX_POOL_SIZE 0x3f0000
 
 struct pool_handlers {
-	void *wr;
-	void *ex;
-	size_t handler_cnt;
+	void   *wr;
+	void   *ex;
+	size_t  handler_cnt;
 };
 
 struct pool {
@@ -36,20 +45,22 @@ struct pool {
 	const char  *name;
 	void        *write;
 	void        *exec;
-	bool         mmaped;
 	u64          size;
 	u64          bitmap[];
 };
 
 struct pool *pools = NULL;
 
+static gc_mod trampoline_gc;
+
+__pure
 static inline size_t bitmap_cnt(const struct pool *pool)
 {
 	return pool->size / system_page_size;
 }
 
 static void add_pool(const char *name, size_t size,
-		     void *wr, void *ex, bool mmaped)
+		     void *wr, void *ex)
 {
 	struct pool *pool;
 	u64 page_cnt;
@@ -62,9 +73,8 @@ static void add_pool(const char *name, size_t size,
 	pool = xmalloc(sizeof(struct pool) +
 		       page_cnt * sizeof(pool->bitmap[0]));
 
-	pool->name   = name;
-	pool->size   = size;
-	pool->mmaped = mmaped;
+	pool->name = name;
+	pool->size = size;
 
 	if (wr) {
 		pool->write = wr;
@@ -163,7 +173,7 @@ static void add_after_null_pool(void)
 				&pool_exec);
 
 	if (MAP_FAILED != pool_write) {
-		add_pool("null", pool_size, pool_write, pool_exec, true);
+		add_pool("null", pool_size, pool_write, pool_exec);
 	}
 
 bad_min_addr:
@@ -177,7 +187,7 @@ out:
 
 static void add_lib_pool(void)
 {
-	add_pool("lib", MAX_POOL_SIZE, NULL, NULL, true);
+	add_pool("lib", MAX_POOL_SIZE, NULL, NULL);
 }
 
 static void drop_pool(struct pool *pool)
@@ -187,12 +197,7 @@ static void drop_pool(struct pool *pool)
 		assert(0xffffffffffffffff == pool->bitmap[i]);
 	}
 
-	if (pool->mmaped) {
-		munmap(pool->exec, pool->size);
-	} else {
-		mprotect(pool->exec, pool->size, PROT_READ | PROT_WRITE);
-		xfree(pool->exec);
-	}
+	munmap(pool->exec, pool->size);
 
 	if (pool->exec != pool->write) {
 		munmap(pool->write, pool->size);
@@ -253,7 +258,7 @@ static void add_stack_pool(void)
 						&pool_exec);
 
 			if (MAP_FAILED != pool_write) {
-				add_pool("stack", pool_size, pool_write, pool_exec, true);
+				add_pool("stack", pool_size, pool_write, pool_exec);
 			}
 		no_end:
 			xfree(path);
@@ -281,9 +286,59 @@ static void reclaim_trampolines(struct mod_region *regions, size_t regions_cnt)
 	}
 }
 
-static gc_mod trampoline_gc;
+static void dump_pool(const struct pool *pool, FILE *fp)
+{
+	size_t i, k, cnt, cnt_rest;
 
-patch_err init_trampoline(void)
+	if (!pool) {
+		return;
+	}
+
+	fprintf(fp,
+		"\t#:name\t     %s\n"
+		"\t#:executable %p-%p\n"
+		"\t#:writable   %p-%p\n"
+		"\t#:bitmap\n",
+		pool->name,
+		pool->exec, pool->exec + pool->size,
+		pool->write, pool->write + pool->size);
+
+	cnt      = bitmap_cnt(pool) / 4;
+	cnt_rest = bitmap_cnt(pool) % 4;
+
+	k = 0;
+	for (i=0; i<cnt; ++i) {
+		fprintf(fp,
+			"\t\t%" PRIx64 " %" PRIx64 " %" PRIx64 " %" PRIx64 "\n",
+			pool->bitmap[k],
+			pool->bitmap[k + 1],
+			pool->bitmap[k + 2],
+			pool->bitmap[k + 3]);
+		k += 4;
+	}
+
+	if (cnt_rest) {
+		fputc('\t', fp);
+		fputc('\t', fp);
+		fprintf(fp, "%" PRIx64, pool->bitmap[k++]);
+		for (size_t i=1; i<cnt_rest; ++i) {
+			fprintf(fp, " %" PRIx64, pool->bitmap[k++]);
+		}
+		fputc('\n', fp);
+	}
+
+	fputc('\n', fp);
+
+	dump_pool(pool->next, fp);
+}
+
+void dump_trampoline(FILE *fp)
+{
+	fputs("core/trampoline:\n", fp);
+	dump_pool(pools, fp);
+}
+
+patch_status init_trampoline(void)
 {
 	add_after_null_pool();
 	add_lib_pool();
@@ -430,17 +485,17 @@ static bool prune_hi_byte(struct pool *pool, void *base,
 	min_offset = pool->exec - base;
 	max_offset = min_offset + system_page_size * (1 + bitmap_cnt(pool)) - 64;
 
-	if (max_offset < MAX_NEG_JMP_REL ||
-	    min_offset > MAX_POS_JMP_REL) {
+	if (max_offset < ARCH_MAX_NEG_JMP_REL ||
+	    min_offset > ARCH_MAX_POS_JMP_REL) {
 		return false;
 	}
 
-	if (min_offset < MAX_NEG_JMP_REL) {
-		min_offset = MAX_NEG_JMP_REL;
+	if (min_offset < ARCH_MAX_NEG_JMP_REL) {
+		min_offset = ARCH_MAX_NEG_JMP_REL;
 	}
 
-	if (max_offset > MAX_POS_JMP_REL) {
-		max_offset = MAX_POS_JMP_REL;
+	if (max_offset > ARCH_MAX_POS_JMP_REL) {
+		max_offset = ARCH_MAX_POS_JMP_REL;
 	}
 
 	min_byte = cast(s32, min_offset) >> 24;
@@ -514,16 +569,16 @@ static size_t *find_pages(struct pool *pool, void *base,
 	return pages;
 }
 
-patch_err acquire_pool_trampoline(size_t padding,
-				  struct pool *pool, u64 page_mask,
-				  void *base, struct jmp_pattern *pat,
-				  uptr *wr, uptr *ex)
+static bool acquire_pool_trampoline(size_t padding,
+				    struct pool *pool, u64 page_mask,
+				    void *base, struct jmp_pattern *pat,
+				    uptr *wr, uptr *ex)
 {
 	size_t *pages;
 	size_t *page;
-	patch_err ret;
+	bool ret;
 
-	ret = PATCH_ETRAMP;
+	ret = false;
 
 	if (!prune_hi_byte(pool, base, pat)) {
 		goto out;
@@ -582,7 +637,7 @@ patch_err acquire_pool_trampoline(size_t padding,
 					*ex = cast(uptr, target + pad);
 					*wr = cast(uptr, pool->write + (target + pad - pool->exec));
 
-					ret = PATCH_OK;
+					ret = true;
 
 					goto found_tramp;
 				}
@@ -675,15 +730,12 @@ static u64 compute_page_mask(size_t padding,
 	return mask;
 }
 
-patch_err acquire_trampoline(size_t padding,
-			     void *base, struct jmp_pattern *pat,
-			     uptr *wr, uptr *ex)
+bool acquire_trampoline(size_t padding,
+			void *base, struct jmp_pattern *pat,
+			uptr *wr, uptr *ex)
 {
-	patch_err err;
 	u64 page_mask;
 	struct jmp_pattern cpat;
-
-	err = PATCH_ETRAMP;
 
 	page_mask = compute_page_mask(padding, cast(uptr, base), pat);
 
@@ -693,22 +745,23 @@ patch_err acquire_trampoline(size_t padding,
 
 	for (struct pool *pool=pools; pool; pool=pool->next) {
 
+		bool ret;
+
 		memcpy(&cpat, pat, sizeof(struct jmp_pattern));
 
-		err = acquire_pool_trampoline(padding,
+		ret = acquire_pool_trampoline(padding,
 					      pool, page_mask,
 					      base, &cpat,
 					      wr ,ex);
-
-		if (PATCH_OK == err) {
-			break;
+		if (ret) {
+			return true;
 		}
 	}
 out:
-	return err;
+	return false;
 }
 
-static patch_err release_pool_trampoline(struct pool *pool, void *at_ex)
+static bool release_pool_trampoline(struct pool *pool, void *at_ex)
 {
 	ptrdiff_t dist;
 	ptrdiff_t rest;
@@ -719,7 +772,7 @@ static patch_err release_pool_trampoline(struct pool *pool, void *at_ex)
 	dist = at_ex - pool->exec;
 
 	if (dist < 0 || cast(u64, dist) >= pool->size) {
-		return PATCH_ETRAMP;
+		return false;
 	}
 
 	i    = dist / system_page_size;
@@ -730,25 +783,18 @@ static patch_err release_pool_trampoline(struct pool *pool, void *at_ex)
 	assert(pool->bitmap[i] != (pool->bitmap[i] | mask));
 	pool->bitmap[i] |=mask;
 
-	return PATCH_OK;
+	return true;
 }
 
-patch_err release_trampoline(void *at_ex)
+void release_trampoline(void *at_ex)
 {
-	patch_err err;
-
-	err = PATCH_ETRAMP;
-
 	for (struct pool *pool=pools; pool; pool=pool->next) {
-
-		err = release_pool_trampoline(pool, at_ex);
-
-		if (PATCH_OK == err) {
-			break;
+		if (release_pool_trampoline(pool, at_ex)) {
+			return;
 		}
 	}
 
-	return err;
+	panic("trying to release trampoline from unknown pool %p", at_ex);
 }
 
 #define ensure_tag(TAG)							\

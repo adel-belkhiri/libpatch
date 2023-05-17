@@ -35,10 +35,12 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 ;;;
 ;;;; Code:
 
-(use-modules (ice-9 getopt-long)
-             (ice-9 pretty-print)
-             (srfi srfi-26)
-             (srfi srfi-64))
+(use-modules
+ (ice-9 exceptions)
+ (ice-9 getopt-long)
+ (ice-9 pretty-print)
+ (srfi srfi-26)
+ (srfi srfi-64))
 
 (define (show-help)
   (display "Usage:
@@ -111,9 +113,11 @@ current output port is supposed to be redirected to a '.log' file."
            (result  (cut assq-ref results <>)))
       (unless brief?
         ;; Display the result of each test case on the console.
-        (format out-port "~A: ~A - ~A~%"
+        (format out-port "~A: ~A - ~A: ~A~%"
                 (result->string (test-result-kind runner) #:colorize? color?)
-                test-name (test-runner-test-name runner)))
+                (basename test-name)
+                (test-runner-group-path runner)
+                (test-runner-test-name runner)))
       (when (result? 'expected-value)
         (test-display "expected-value" (result 'expected-value)))
       (when (result? 'expected-error)
@@ -149,11 +153,23 @@ current output port is supposed to be redirected to a '.log' file."
                 test-name))
       #f))
 
+  (define (test-on-bad-count-gnu runner actual-count expected-count)
+    (raise-exception
+     (make-exception
+      (make-exception-with-origin
+       (test-runner-group-path runner))
+      (make-exception-with-irritants
+       `((expected-count . ,expected-count)
+         (actual-count . ,actual-count)))
+      (make-exception-with-message
+       "Count of tests ran mismatching expected count"))))
+
   (let ((runner (test-runner-null)))
     (test-runner-on-test-begin! runner test-on-test-begin-gnu)
     (test-runner-on-test-end! runner test-on-test-end-gnu)
     (test-runner-on-group-end! runner test-on-group-end-gnu)
     (test-runner-on-bad-end-name! runner test-on-bad-end-name-simple)
+    (test-runner-on-bad-count! runner test-on-bad-count-gnu)
     runner))
 
 ;;;
@@ -161,7 +177,6 @@ current output port is supposed to be redirected to a '.log' file."
 ;;;
 
 (define (main . args)
-
   (let* ((opts   (getopt-long (command-line) %options))
          (option (cut option-ref opts <> <>)))
     (cond

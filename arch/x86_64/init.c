@@ -4,14 +4,21 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
+#include <errno.h>
+#include <inttypes.h>
 #include <signal.h>
+#include <string.h>
 
-#include "core/internal.h"
+#include <libpatch/patch.h>
 
-u8 trap_byte = 0xcc;
-int trap_sig = SIGTRAP;
+#include "arch/internal.h"
+#include "arch/dynamic.h"
+#include "core/last-error.h"
+#include "core/log.h"
+#include "core/trampoline.h"
+#include "sys/membarrier.h"
 
-static bool init_membarriers(void)
+static patch_status init_membarriers(void)
 {
 	int commands[] = {
 		MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE,
@@ -28,27 +35,33 @@ static bool init_membarriers(void)
 
 	err = membarrier(MEMBARRIER_CMD_QUERY, 0, 0);
 
-	if (err < 0 ) {
-		tracef("membarrier(QUERY): %m");
-		return false;
+	if (err < 0) {
+		return push_error(PATCH_ERR_SYS,
+				  "membarrier query error",
+				  "#:error %s",
+				  strerror(errno));
 	}
 
 	if ((err & requirements) != requirements) {
-		tracef("membarrier(QUERY): Missing requirements:  "
-		       "Got %d expected %d", err, requirements);
-		return false;
+		return push_error(PATCH_ERR_SYS,
+				  "missing requirements for membarrier",
+				  "#:requirements %d #:features %d",
+				  requirements, err);
 	}
 
 	for (size_t i=0; i<array_size(commands); ++i) {
+
 		err = membarrier(commands[i], 0, 0);
 
 		if (err < 0) {
-			tracef("membarrier(%d): %m", commands[i]);
-			return false;
+			return push_error(PATCH_ERR_SYS,
+					  "membarrier command error",
+					  "#:command %d #:error %s",
+					  commands[i], strerror(errno));
 		}
 	}
 
-	return true;
+	return PATCH_OK;
 }
 
 static void fini_membarriers(void)
@@ -56,14 +69,13 @@ static void fini_membarriers(void)
 	/* Can't unregister membarrier expedited */
 }
 
-static bool init_sigtrap(void)
+static patch_status init_sigtrap(void)
 {
-	int err;
-	sigset_t sa_mask;
 	int signals[] = {
-		trap_sig,
+		SIGTRAP,
 		SIGILL,
 	};
+	sigset_t sa_mask;
 
 	sigfillset(&sa_mask);
 
@@ -75,55 +87,40 @@ static bool init_sigtrap(void)
 		act.sa_flags     = SA_SIGINFO;
 		act.sa_mask      = sa_mask;
 
-		err = sigaction(signals[i], &act, NULL);
+		if (0 != sigaction(signals[i], &act, NULL)) {
 
-		if (0 != err) {
-			tracef("sigaction(%d): %m", trap_sig);
-			break;
+			int saved_errno = errno;
+
+			act.sa_flags = 0;
+			act.sa_handler = SIG_DFL;
+
+			for (size_t k=0; k<i; ++k) {
+				sigaction(signals[k], &act, NULL);
+			}
+
+			return push_error(PATCH_ERR_SYS,
+					  "failed to set signal handler",
+					  "#:signal %d #:error %s",
+					  signals[i], strerror(saved_errno));
 		}
 	}
 
-	return 0 == err;
+	return PATCH_OK;
 }
 
 static void fini_sigtrap(void)
 {
 	struct sigaction act;
+	int signals[] = {
+		SIGTRAP,
+		SIGILL,
+	};
 
 	act.sa_flags = 0;
 	act.sa_handler = SIG_DFL;
 
-	sigaction(trap_sig, &act, NULL);
-}
-
-static inline void cpuid(u32 in_eax, u32 in_ecx,
-			 u32 *out_eax, u32 *out_ebx,
-			 u32 *out_ecx, u32 *out_edx)
-{
-	register u32 eax asm ("eax") = in_eax;
-	register u32 ebx asm ("ebx");
-	register u32 ecx asm ("ecx") = in_ecx;;
-	register u32 edx asm ("edx");
-
-	asm volatile ("cpuid"
-		      : "+r" (eax), "=r" (ebx), "+r" (ecx), "=r" (edx)
-		      :
-		      :);
-
-	if (out_eax) {
-		*out_eax = eax;
-	}
-
-	if (out_ebx) {
-		*out_ebx = ebx;
-	}
-
-	if (out_ecx) {
-		*out_ecx = ecx;
-	}
-
-	if (out_edx) {
-		*out_edx = edx;
+	for (size_t k=0; k<array_size(signals); ++k) {
+		sigaction(signals[k], &act, NULL);
 	}
 }
 
@@ -139,11 +136,11 @@ u32 xsave_max_size;
 
 struct xstate_component xstate_components[64];
 
-static patch_err init_xstates(void)
+static patch_status init_xstates(void)
 {
 	u32 xsave_bitmap_hi, xsave_bitmap_lo;
 	u32 features;
-	patch_err ret;
+	patch_status ret;
 
 	cpuid(1, 0,
 	      NULL,
@@ -152,9 +149,14 @@ static patch_err init_xstates(void)
 	      NULL);
 
 	if (CPUID_XSAVE_FEATURE != (features & CPUID_XSAVE_FEATURE)) {
-		ret = PATCH_EFAIL;
+		ret = push_error(PATCH_ERR_SYS,
+				 "processor does not support instruction XSAVE",
+				 "#:features %" PRIu32,
+				 features);
 		goto out;
 
+	} else {
+		ret = PATCH_OK;
 	}
 
 	cpuid(0xd, 0,
@@ -179,35 +181,44 @@ static patch_err init_xstates(void)
 		      NULL, NULL);
 
 	}
-	ret = PATCH_OK;
 out:
 	return ret;
 }
 
 __public
-patch_err patch_x86_64_state_component(void *extended_states, uint8_t i,
-				       void **state, size_t *size)
+patch_status patch_x86_64_state_component(void *extended_states, uint8_t i,
+					  void **state, size_t *size)
 {
-	patch_err ret = PATCH_BUG;
+	patch_status ret = PATCH_BUG;
 
 	if (i < 2) {
 		*state = extended_states;
 		*size  = 512;
+		ret    = PATCH_OK;
 		goto out;
 	}
 
 	if (unlikely(i >= 64)) {
-		ret = PATCH_EINVAL;
+		ret = push_error(PATCH_ERR_INVAL,
+				 "state component out of bound",
+				 "#:bound [0, 64) #:component %" PRIu8,
+				 i);
 		goto out;
 	}
 
 	if (0 == (xsave_bitmap & (1 << i))) {
-		ret = PATCH_ENOTSUP;
+		ret = push_error(PATCH_ERR_NOT_SUP,
+				 "component not supported",
+				 "#:component %" PRIu8,
+				 i);
 		goto out;
 	}
 
 	if (unlikely(0 == xstate_components[i].offset)) {
-		ret = PATCH_ENOTSUP;
+		ret = push_error(PATCH_ERR_NOT_SUP,
+				 "component is a supervisor state",
+				 "#:component %" PRIu8,
+				 i);
 		goto out;
 	}
 
@@ -222,54 +233,37 @@ out:
 	return ret;
 }
 
-patch_err patch_init_arch(const patch_opt *opts, size_t opts_cnt)
+patch_status patch_init_arch(const struct patch_option *opts, size_t opts_cnt)
 {
-	patch_err err;
-	bool success;
+	patch_status ret = PATCH_BUG;
 
-	err = init_xstates();
+	ret = init_xstates();
 
-	if (PATCH_OK != err) {
+	if (PATCH_OK != ret) {
 		goto out;
 	}
 
 	for (size_t i=0; i<opts_cnt; ++i) {
-		switch (opts[i].what) {
-		case PATCH_OPT_SIGILL_BOOLEAN:
-			if (opts[i].boolean) {
-				/*
-				 * Illegal instruction in 64
-				 * bits mode but also not
-				 * valid in 32.
-				 */
-				trap_byte = 0x9a;
-				trap_sig  = SIGILL;
-			}
-			break;
-			break;
+		switch (opts[i].type) {
 		default:
 			break;
 		}
 	}
 
-	set_trampoline_handler(HANDLER_GENERIC, cast(uptr, &generic_handler));
-	set_trampoline_handler(HANDLER_FENTRY, cast(uptr, &fentry_handler));
+	ret = init_sigtrap();
 
-	err = PATCH_ESYS;
-
-	success = init_sigtrap();
-
-	if (!success) {
+	if (PATCH_OK != ret) {
 		goto fail_sigtrap;
 	}
 
-	success = init_membarriers();
+	ret = init_membarriers();
 
-	if (!success) {
+	if (PATCH_OK != ret) {
 		goto fail_membarriers;
 	}
 
-	err = PATCH_OK;
+	set_trampoline_handler(HANDLER_GENERIC, cast(uptr, &generic_handler));
+	set_trampoline_handler(HANDLER_RET, cast(uptr, &ret_handler));
 
 	goto out;
 
@@ -277,7 +271,7 @@ fail_membarriers:
 	fini_sigtrap();
 fail_sigtrap:
 out:
-	return err;
+	return ret;
 }
 
 void patch_fini_arch(void)

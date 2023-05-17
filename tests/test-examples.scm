@@ -1,24 +1,29 @@
-(use-modules
- (ice-9 ftw)
- (srfi srfi-26)
- (srfi srfi-64))
+(define-module (tests test-examples)
+  #:use-module (ice-9 match)
+  #:use-module (srfi srfi-26)
+  #:use-module (srfi srfi-64)
+  #:use-module (tests common))
 
-(define (success? status)
-  (= 0 (or (status:exit-val status)
-           (status:term-sig status))))
+(define (run-example name)
+  (let ((binary (string-append "examples/" name))
+        (log (string-append "examples/" name ".log")))
+    (call-with-output-file log
+      (lambda (port)
+        (let ((out (port->fdes port))
+              (cpid (primitive-fork)))
+          (cond
+           ((= 0 cpid)
+            (dup2 out 1)
+            (dup2 out 2)
+            (execlp binary binary))
+           (else
+            (close out)
+            (emit-success-result
+             (cdr (waitpid cpid))))))))))
 
-(test-begin "Examples")
+(test-begin "examples" 1)
 
-(chdir "examples")
+(test-assert "tutorial.c"
+  (run-example "tutorial"))
 
-(for-each
- (lambda (example)
-   (test-assert example
-     (success?
-      (system
-       (format #f "./~a > ~a.log 2>&1" example example)))))
- (scandir "." (lambda (filename)
-                (and (access? filename X_OK)
-                     (eq? 'regular (stat:type (stat filename)))))))
-
-(test-end "Examples")
+(test-end "examples")

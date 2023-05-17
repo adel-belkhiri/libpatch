@@ -1,0 +1,52 @@
+#+TITLE: patch_resolve
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_resolve - resolve symbolic location
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  patch_status patch_resolve(const char *module, const char *function,
+                             uintptr_t *function_address,
+                             size_t *function_size);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_resolve()* function resolves the location of _function_ in
+  _module_.  This is a utility function that aims to help user to resolve symbol
+  by using the Libpatch internal table.  The resulting information can then be
+  used in {{{REFMAN(patch_make,3)}}}.
+
+  _module_ can be *NULL* in which case _function_ is searched in the default
+  module.  The default module for Libpatch is the executable as read from
+  =/proc/self/exe=.
+
+  _function_address_ and _function_size_ can be *NULL* if the corresponding
+  information is not required.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   _function_ was successfully resolved in _module_.
+   
+** PATCH_NOP
+
+   _function_address_ and _function_size_ are both *NULL*.  _function_ was not
+   resolved.
+
+** PATCH_ERR_LOCATION
+
+   Could not resolve _function_ in _module_.
+    
+* SEE ALSO
+
+  {{{REFMAN(patch_make,3)}}},
+  {{{REFMAN(libpatch,3)}}}

@@ -27,6 +27,10 @@
 
    This function always succeeds.
 
+** PATCH_ERR_INIT
+
+   Finalization was done before initilization.
+
 * NOTES
 
    After this call, every patches are guaranteed to have been removed and all

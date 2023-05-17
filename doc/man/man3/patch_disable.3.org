@@ -12,7 +12,7 @@
 #+begin_src c
   #include <libpatch/patch.h>
 
-  patch_status patch_disable(patch_handle patch);
+  patch_status patch_disable(patch_t patch);
 #+end_src
 
 * DESCRIPTION
@@ -35,8 +35,7 @@
 
 ** PATCH_NOP
 
-   Either or both current state and next state of _patch_ are already set to
-   *PATCH_DISABLED*.
+   Next state of _patch_ is already set to *PATCH_DISABLED*.
 
 * SEE ALSO
 

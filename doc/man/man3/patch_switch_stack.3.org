@@ -14,7 +14,7 @@
 
   #define PATCH_SYSTEM_STACK
 
-  patch_status patch_switch_stack(patch_stack_handle stack);
+  patch_status patch_switch_stack(patch_stack_t stack);
 #+end_src
 
 * DESCRIPTION
@@ -31,9 +31,8 @@
 
 ** PATCH_ERR_BAD_REF
 
-   _stack_ is not a valid handle as returned by {{{REFMAN(patch_make_stack,3)}}}.
+   _stack_ is not a valid handle owned by the calling thread.
 
    
 * SEE ALSO
-  {{{REFMAN(patch_make_stack,3)}}}
   {{{REFMAN(libpatch,3)}}}

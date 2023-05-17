@@ -125,18 +125,3 @@ void drop_dfunc_arch(struct dfunc_arch *dfunca)
 	}
 }
 
-patch_err found_fentry_arch(const struct dfunc *dfunc, size_t *insn_offset)
-{
-	u8 endbr64[] = { 0xf3, 0x0f, 0x1e, 0xfa };
-
-	for (size_t i=0; i<dfunc->insns_cnt; ++i) {
-
-		if (dfunc->insns[i].size != sizeof(endbr64) ||
-		    0 != memcmp(dfunc->insns[i].bytes, endbr64, sizeof(endbr64))) {
-			*insn_offset = i;
-			return PATCH_OK;
-		}
-	}
-
-	return PATCH_EFAIL;
-}

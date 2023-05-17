@@ -12,28 +12,24 @@
   #+begin_src c
     #include <libpatch/patch.h>
 
-    enum patch_option {
+    enum patch_option_type {
             PATCH_OPT_HASHMAP_POW2_SIZE,
             PATCH_OPT_PANIC_HOOK,
-            PATCH_OPT_DEBUG_PATH_STR,
-            PATCH_OPT_WXE_BOOLEAN,
+            PATCH_OPT_DEBUG_PATH_STRING,
+            PATCH_OPT_ENABLE_WXE_BOOLEAN,
     };
 
     struct patch_option {
-            enum patch_option type;
+            enum patch_option_type type;
             union {
-                    _Bool       boolean;
-                    long int    number;
+                    uint8_t     boolean;
                     size_t      size;
-                    uint8_t     u8;
-                    uint16_t    u16;
-                    uint32_t    u32;
-                    uint64_t    u64;
-                    float       f32;
-                    double      f64;
-                    void       *ptr;
+                    uint64_t    natural;
+                    int64_t     integer;
+                    double      real;
+                    void       *pointer;
                     void       *hook;
-                    const char *str;
+                    const char *string;
             };
     };
 
@@ -51,13 +47,12 @@
   descriptions and their impacts on Libpatch.
 
   #+ATTR_MAN: :title-line t
-  | Type                        | Description               | Default | patch_configure(3) |
-  |-----------------------------+---------------------------+---------+--------------------|
-  | PATCH_OPT_HASHMAP_POW2_SIZE | Internal hash tables size | 12      | No                 |
-  | PATCH_OPT_PANIC_HOOK        | User callback on panicked | NULL    | Yes                |
-  | PATCH_OPT_DEBUG_PATH_STR    | Add a path to debuginfo   | NULL    | Yes                |
-  | PATCH_OPT_WXE_BOOLEAN       | Enable W^X compatibility  | false   | No                 |
-
+  | Type                         | Description               | Default | patch_configure(3) |
+  |------------------------------+---------------------------+---------+--------------------|
+  | PATCH_OPT_HASHMAP_POW2_SIZE  | Internal hash tables size | 12      | No                 |
+  | PATCH_OPT_PANIC_HOOK         | User callback on panicked | NULL    | Yes                |
+  | PATCH_OPT_DEBUG_PATH_STR     | Add a path to debuginfo   | NULL    | Yes                |
+  | PATCH_OPT_ENABLE_WXE_BOOLEAN |Enable W^X compatibility   | false   | No                 |
 
 * RETURN VALUE
 
@@ -72,7 +67,7 @@
 
 ** PATCH_ERR_INVAL
 
-   _option_ is *NULL* or the value in the union is invalid.
+   _option_ is *NULL*.
 
 * NOTES
 
@@ -113,7 +108,10 @@
    Debuginfo symbols can be installed in any paths on the system.  This option
    can be configure many time to add paths to an internal list.
 
-** PATCH_OPT_WXE_BOOLEAN
+   As a convenience, paths can be seperated by colon in the same option instead
+   of passing multiple options.  See *EXAMPLES*.
+
+** PATCH_OPT_ENABLE_WXE_BOOLEAN
 
    By default, Libpatch do not mitigate for *W^X* system.  If however such
    security policy must be handled, this option must be set to true at
@@ -121,8 +119,8 @@
 
 * EXAMPLES
 
-**  Panic hook
-   #+begin_src c
+** Panic hook
+#+begin_src c
      #include <stdio.h>
      #include <stdlib.h>
 
@@ -151,6 +149,34 @@
              return EXIT_SUCCESS;
      }
 #+end_src
+
+** Debug paths
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  /* This is the same as */
+  patch_option option = {
+          .type = PATCH_OPT_DEBUG_PATH_STR,
+          .str  = ":.debug:/usr/lib/debug"
+  };
+
+  /* this. */
+  patch_option options[] = {
+          {
+                  .type = PATCH_OPT_DEBUG_PATH_STR,
+                  .str  = ""
+          },
+          {
+                  .type = PATCH_OPT_DEBUG_PATH_STR,
+                  .str  = ".debug"
+          },
+          {
+                  .type = PATCH_OPT_DEBUG_PATH_STR,
+                  .str  = "/usr/lib/debug"
+          },
+  };
+#+end_src   
 
 #+INCLUDE: "footer.org" :minlevel 1
 

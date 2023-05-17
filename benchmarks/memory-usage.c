@@ -11,6 +11,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <dlfcn.h>
+
 #include <libpatch/patch.h>
 
 #define die(FMT, ARGS...)				\
@@ -19,41 +21,67 @@
 		exit(EXIT_FAILURE);			\
 	})
 
-#define ensure_patch(FN, ARGS...)		\
-	({					\
-		patch_err err = FN(ARGS);	\
-		if (PATCH_OK != err) {		\
-			die(#FN "(): %d", err); \
-		}				\
+#define ensure_patch(FN, ARGS...)			\
+	({						\
+		patch_status status = FN(ARGS);		\
+		if (PATCH_OK != status) {		\
+			die(#FN "(): %d", status);	\
+		}					\
 	})
 
-void empty_probe(struct patch_probe_context *ctx, bool ret_or_probe)
+void empty_probe(struct patch_exec_context *ctx, u8 ret_or_probe)
 {
-	(void)ctx;
-	(void)ret_or_probe;
+	(void) ctx;
+	(void) ret_or_probe;
+}
+
+static uptr find_dummy(size_t k)
+{
+	char func[80];
+	void *dummy;
+
+	snprintf(func, sizeof(func), "dummy_%zu", k);
+
+	dummy = dlsym(RTLD_DEFAULT, func);
+
+	assert(dummy);
+
+	return cast(uptr, dummy);
 }
 
 static void do_patching(size_t from, size_t to)
 {
-	char func[80];
-
-	patch_op op = {
-		.type  = PATCH_OP_INSTALL,
-		.probe = empty_probe,
-	};
-	patch_result *results;
-	size_t results_cnt;
-
 	for (size_t i=from; i<to; ++i) {
-		snprintf(func, sizeof(func), "dummy_%d", cast(int, i));
-		op.addr.func_sym    = func;
-		op.addr.insn_offset = 0;
-		ensure_patch(patch_queue, 0, &op);
+
+		struct patch_location location = {
+			.type        = PATCH_LOCATION_RANGE,
+			.direction   = PATCH_LOCATION_FORWARD,
+			.algorithm   = PATCH_LOCATION_FIRST,
+			.range.lower = find_dummy(i),
+			.range.upper = 0,
+		};
+
+		struct patch_exec_model exec_model = {
+			.type                    = PATCH_EXEC_MODEL_PROBE,
+			.probe.read_registers    = 0,
+			.probe.write_registers   = 0,
+			.probe.clobber_registers = PATCH_REGS_ALL,
+			.probe.procedure         = &empty_probe,
+		};
+
+		patch_t patch;
+
+		ensure_patch(patch_make,
+			     &location,
+			     &exec_model,
+			     PATCH_ABI_OS,
+			     &patch,
+			     NULL);
+
+		(void) patch_enable(patch);
 	}
 
-	ensure_patch(patch_commit, &results, &results_cnt);
-	ensure_patch(patch_drop_results, results, results_cnt);
-	ensure_patch(patch_gc, PATCH_GC_DFUNC | PATCH_GC_OLX, 0);
+	(void) patch_commit();
 }
 
 #define MAX_DUMMY 32768
@@ -96,4 +124,3 @@ int main(int argc, char *argv[])
 
 	return EXIT_SUCCESS;
 }
-

@@ -37,7 +37,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
  `(,(string-append "-I" conf:builddir)
    ,(string-append "-I" conf:srcdir)
    ,(string-append "-I" conf:srcdir "/include")
-   "-iprefix" ,(string-append conf:srcdir "/include/libpatch")
+                                        ;   "-iprefix" ,(string-append conf:srcdir "/include/libpatch")
    "-include" ,(string-append conf:srcdir "/include/.libpatch/def.h")))
 
 (base-cflags
@@ -73,13 +73,15 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
 
 (define x86-64-sources
   (list
+   "const.c"
    "disasm.c"
+   "dwarf.c"
    "dynamic.c"
+   "generic-handlers.S"
    "init.c"
    "olx.c"
    "patch.c"
-   "fentry-handler.S"
-   "generic-handler.S"))
+   "ret-handlers.S"))
 
 (define arch-sources
   (map
@@ -88,26 +90,40 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
      ("x86_64" x86-64-sources))))
 
 (define arch-include
-  (string-append "-I" conf:srcdir "/arch/" conf:arch))
+  (format #f "-I~a/arch/~a/include" conf:srcdir conf:arch))
 
 (define common-sources
   (list
+   "core/address.c"
+   "core/canon.c"
+   "core/commit.c"
+   "core/configure.c"
    "core/const.c"
+   "core/disable.c"
    "core/disasm.c"
+   "core/drop.c"
+   "core/dump.c"
    "core/dwarf.c"
    "core/dynamic.c"
+   "core/enable.c"
+   "core/fini.c"
    "core/gc.c"
    "core/global.c"
+   "core/init.c"
+   "core/last-error.c"
+   "core/make.c"
    "core/olx.c"
    "core/panic.c"
    "core/patch.c"
+   "core/resolve.c"
+   "core/states.c"
    "core/thread.c"
    "core/tls.c"
-   "core/tracepoint.c"
    "core/trampoline.c"
    "core/wxe.c"
    "mem/alloc.c"
    "mem/page-allocator.c"
+   "sys/fs.c"
    "sys/io.c"
    "sys/read.c"
    "sys/sleep.c"
@@ -125,7 +141,8 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
           conf:libunwind-ptrace
           conf:liburcu-bp
           (when conf:with-tracepoints conf:lttng-ust)))
-   (cppflags (list arch-include "-DLIBPATCH_CORE"))
+   (cppflags (list arch-include
+                   "-DLIBPATCH_CORE"))
    (cflags (list "-fvisibility=hidden"))
    (libs (list "-pthread"))
    (library? #t)
@@ -156,6 +173,8 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
    (enabled? conf:build-libcoverage)
    (inputs
     (list "lib/libpatch-coverage.c" libpatch))
+   (external-dependencies
+    (list conf:capstone))
    (ldflags (list "-Llib" rpath))
    (library? #t)
    (output "lib/libpatch-coverage.so")
@@ -175,8 +194,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
           (c-binary
            (enabled? conf:build-benchmarks)
            (inputs (list source dummy libpatch))
-           (ldflags (list "-Llib" rpath))
-           (cflags (list "-rdynamic"))
+           (ldflags (list "-Llib" "-rdynamic" rpath))
            (libs libs)
            (output (string-drop-right source 2)))
           (let ((source (string-append
@@ -185,6 +203,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
             (c-binary
              (enabled? conf:build-benchmarks)
              (inputs (list source dummy))
+             (ldflags (list "-rdynamic"))
              (libs (cons "-linproctrace" libs))
              (output
               (string-replace-substring
@@ -197,13 +216,14 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
             (c-binary
              (enabled? (and conf:build-benchmarks conf:has-dyninst))
              (inputs (list source dummy))
+             (ldflags (list "-rdynamic"))
              (libs libs)
              (output
               (string-replace-substring
                source
                "-no-patch.c"
                "-for-dyninst")))))))
-     '(("benchmarks/memory-usage.c" . ())
+     '(("benchmarks/memory-usage.c" . ("-ldl"))
        ("benchmarks/throughput.c" . ("-pthread" "-lrt" "-ldl"))
        ("benchmarks/micro.c" . ("-pthread" "-ldl"))))))
 
@@ -223,8 +243,6 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
 
 (define guile-sources
   '("libpatch/ffi.scm"
-    "libpatch/interface.scm"
-    "libpatch/module.scm"
     "libpatch/patch.scm"))
 
 (define guile-modules
@@ -249,12 +267,10 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
                     "-falign-jumps"
                     "-falign-labels"
                     "-falign-loops"))
-      (ldflags (list "-Llib" rpath))
+      (ldflags (list "-Llib" "-rdynamic" rpath))
       (output
        (string-append "examples/" (basename source ".c")))))
-   '("tutorial.c"
-     "post-handler.c"
-     "indirect-call.c")))
+   '("tutorial.c")))
 
 (define native-tests
   (let ((maybe-sanitize-thread
@@ -270,17 +286,18 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
                libpatch))
         (cflags
          (append
-          (list "-O2 -ggdb3"
+          (list "-O3 -ggdb3"
                 "-falign-functions"
                 "-falign-jumps"
                 "-falign-labels"
                 "-falign-loops")
           maybe-sanitize-thread))
-        (ldflags (list "-Llib" rpath))
+        (ldflags (list "-Llib" "-rdynamic" rpath))
         (libs (list "-pthread"))
         (output
          (string-append "tests/natives/" (basename source ".c")))))
      '("stress.c"
+       "stress-gc.c"
        "tail-call.c"))))
 
 (define manpages
@@ -312,8 +329,11 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
      "doc/man/man3/patch_last_error.3.org"
      "doc/man/man3/patch_make.3.org"
      "doc/man/man3/patch_make_stack.3.org"
-     "doc/man/man3/patch_state.3.org"
+     "doc/man/man3/patch_migrate_stack.3.org"
+     "doc/man/man3/patch_resolve.3.org"
+     "doc/man/man3/patch_states.3.org"
      "doc/man/man3/patch_switch_stack.3.org"
+     "doc/man/man3/patch_this_task.3.org"
      "doc/man/man3/patch_unwind.3.org")))
 
 (define every-outputs
@@ -342,15 +362,29 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
      (cut string-append "tests/" <>)
      (filter
       (negate unspecified?)
-      `("test-commit.scm"
+      `("test-address.scm"
+        "test-asm.scm"
+        "test-canon.scm"
         "test-compile-header.scm"
-        "test-coverage.scm"
+        "test-configure.scm"
+        "test-disable-all.scm"
+        "test-disable.scm"
+        "test-drop-all.scm"
+        "test-drop.scm"
+        "test-enable-all.scm"
+        "test-enable.scm"
         "test-examples.scm"
+        "test-fini.scm"
         ,(when conf:build-libftrace "test-ftrace.scm")
         "test-init.scm"
         "test-linkage.scm"
-        "test-natives.scm"
-        "test-op.scm"))))
+        "test-misc.scm"
+        "test-resolve.scm"
+        "test-states.scm"
+        "test-unwind.scm"
+        ;; Unsorted because it takes quite a while to run and it is nice to see
+        ;; the overall result before starting the stronger tests.
+        "test-natives.scm"))))
 
   (define test-driver
     (string-append conf:srcdir "/scripts/test-driver"))

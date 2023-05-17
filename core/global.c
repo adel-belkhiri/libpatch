@@ -1,10 +1,75 @@
 /*
  * SPDX-License-Identifier: LGPL-2.1-only
  *
- * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+ * Copyright (c) 2023 Olivier Dion <odion@efficios.comx>
+ *
+ * core/global.c - Global states.
  */
 
-#include "core/global.h"
+#include <libpatch/patch.h>
 
+#include "core/global.h"
+#include "utils/buf.h"
+
+bool library_initialized = false;
+bool enable_wxe = false;
 size_t hash_table_bucket_count = (1 << 12);
-bool   enable_wxe              = false;
+struct cds_hlist_head *all_patches = NULL;
+struct cds_hlist_head *patches_addresses_lookup = NULL;
+char **debuginfo_paths = NULL;
+CDS_LIST_HEAD(patches_to_disable);
+CDS_LIST_HEAD(patches_to_enable);
+CDS_LIST_HEAD(patches_to_reclaim);
+
+patch_status init_global(void)
+{
+	all_patches = xcalloc(hash_table_bucket_count,
+			      sizeof(struct cds_hlist_head));
+
+	patches_addresses_lookup = xcalloc(hash_table_bucket_count,
+					   sizeof(struct cds_hlist_head));
+
+	buf_new(debuginfo_paths);
+
+	return PATCH_OK;
+}
+
+void fini_global(void)
+{
+	char **path;
+
+	assert(cds_hlist_empty(all_patches));
+	xfree(all_patches);
+
+	assert(cds_hlist_empty(patches_addresses_lookup));
+	xfree(patches_addresses_lookup);
+
+	buf_for_each(path, debuginfo_paths) {
+		free(*path);
+	}
+
+	buf_del(debuginfo_paths);
+}
+
+void dump_global(FILE *fp)
+{
+	fprintf(fp,
+		"core/global:\n"
+		"\t#:wxe-enabled?            %d\n"
+		"\t#:hash-table-bucket-count %zu\n"
+		"\t#:debuginfo-paths         ",
+		enable_wxe,
+		hash_table_bucket_count);
+
+	if (buf_cnt(debuginfo_paths)) {
+		char **path;
+		buf_for_each(path, debuginfo_paths) {
+			fprintf(fp, "%s:", *path);
+		}
+		fputc('\n', fp);
+	} else {
+		fputs("nil\n", fp);
+	}
+
+	fputc('\n', fp);
+}

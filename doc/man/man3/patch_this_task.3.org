@@ -1,0 +1,33 @@
+#+TITLE: patch_this_task
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_this_task - get the task handle for this thread
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  patch_status patch_this_task(patch_stack_t *task);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_this_task()* returns the per-thread task handle that can be used
+  for migrating stack allocated with {{{REFMAN(patch_make_stack,3)}}} to other
+  thread.
+
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   This operation always succeed.
+   
+* SEE ALSO
+  {{{REFMAN(patch_make_stack,3)}}}
+  {{{REFMAN(libpatch,3)}}}

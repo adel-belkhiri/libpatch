@@ -1,73 +1,101 @@
 /*
  * SPDX-License-Identifier: LGPL-2.1-only
  *
- * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+ * Copyright (c) 2023 Olivier Dion <odion@efficios.com>
  */
 
-#include <errno.h>
+#include <signal.h>
 
 #include <urcu/urcu-bp.h>
 
-#include "core/internal.h"
-#include "utils/buf.h"
+#include "core/patch.h"
 
 /*
- * Slow path.
+ * This is the slow path of a probe.  A thread can execute this signal handler
+ * for the following reasons:
+ *
+ *  1) A patch was installed and the choosen algorithm is the punning algorithm
+ *  where trap/illegal bytes were used in the patch region on instructions that
+ *  are basic blocks entry.
+ *
+ *  2) The thread executes the patch region while it's been modified.
+ *
+ *  The handler check if a patch exists at the trap location under RCU
+ *  protection.  If so, then the corresponding OLX address is found and the
+ *  thread is resume at that location.  Otherwise, the thread is moved to the
+ *  address of the instruction that trapped for retry.
  */
 void on_trap(int sig, siginfo_t *info, void *ucontext)
 {
-	(void)sig;
-	(void)info;
+	(void) sig;
+	(void) info;
 
- 	struct patch_struct_ref *ref;
+ 	struct patch_struct *patch;
 	mcontext_t *mctx;
 	uptr rip;
 
 	mctx = &cast(ucontext_t*, ucontext)->uc_mcontext;
 	rip  = cast(uptr, mctx->gregs[REG_RIP]);
 
+	/*
+	 * NOTE: int3 is a valid instruction as opposed to the illegal ones that
+	 * generate SIGILL.  Therefore, the instruction pointer is incremented
+	 * after executing it while illegal instructions does not change the
+	 * instruction pointer.
+	 */
 	if (SIGTRAP == sig) {
 		rip -= 1;
 	}
 
-	rcu_read_lock_bp();
-
-	ref = find_patch(rip, NULL);
-
 	/*
-	 * If we don't find a patch, it means that by the time we've triggered
-	 * the interrupt and we end up here, the tracepoint has been removed.
-	 * The correct thing to do here is to simply return.
+	 * Read RCU lock allows for finding the corresponing patch at
+	 * instruction pointer location.  The reference returned, if not NULL,
+	 * is valid as long as the lock is held.
 	 */
-	if (ref) {
+	rcu_read_lock_bp(); {
 
-		struct patch_struct *patch = ref->patch;
+		patch = find_patch(rip);
 
-		if (patch_origin(patch) == rip) {
-			mctx->gregs[REG_RIP] = patch->trampoline;
-		} else {
-			ssize_t olx_offset;
-			uptr addr;
+		/*
+		 * If we don't find a patch, it means that by the time we've triggered
+		 * the interrupt and we end up here, the patch has been uninstalled.
+		 * The correct thing to do here is to simply return.
+		 */
+		if (patch) {
 
-			addr = (cast(uptr, patch_origin(patch)) +
-				patch->insn_sizes[0]);
+			/*
+			 * If the instruction pointer is at the patch origin, then the
+			 * thread must execute the full instrumentaiton and thus the it
+			 * is moved to the begining of the patch trampoline.
+			 *
+			 * Otherwise, the corresponding OLX address is found.
+			 */
+			if (patch_origin(patch) == rip) {
+				mctx->gregs[REG_RIP] = patch->trampoline.ex;
+			} else {
+				ssize_t olx_offset;
+				uptr addr;
 
-			olx_offset = -1;
-			for (size_t i=1; i<patch->region_insns_cnt; ++i) {
-				if (addr == rip) {
-					olx_offset = patch->olx_offsets[i];
-					break;
+				addr = (cast(uptr, patch_origin(patch)) +
+					patch_insn_size(patch, 0));
+
+				olx_offset = -1;
+				for (size_t i=1; i<patch->region_insns_cnt; ++i) {
+					if (addr == rip) {
+						olx_offset = patch->arch.olx_offsets[i];
+						break;
+					}
+					addr += patch_insn_size(patch, i);
 				}
-				addr += patch->insn_sizes[i];
+
+				assert(olx_offset >= 0);
+				assert(patch->olx_addr);
+
+				mctx->gregs[REG_RIP] = patch->olx_addr + olx_offset;
 			}
-
-			assert(olx_offset >= 0);
-			assert(patch->olx.begin);
-			mctx->gregs[REG_RIP] = patch->olx.begin + olx_offset;
+		} else {
+			mctx->gregs[REG_RIP] = rip;
 		}
-	} else {
-		mctx->gregs[REG_RIP] = rip;
-	}
 
-	rcu_read_unlock_bp();
+	} rcu_read_unlock_bp();
 }

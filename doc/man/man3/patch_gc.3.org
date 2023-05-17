@@ -21,15 +21,15 @@
   /* Policies. */
   #define PATCH_GC_PATCH_SYNC
 
-  patch_status patch_gc(uint64_t what, uint64_t policies);
+  patch_status patch_gc(uint64_t systems, uint64_t policies);
 #+end_src
 
 * DESCRIPTION
 
-  The *patch_gc()* function will reclaim memory according to _what_ following
+  The *patch_gc()* function will reclaim memory according to _systems_ following
   _policies_.
 
-  _what_ selects what to reclaim.  It must be diffrent than 0, otherwise the
+  _systems_ selects systems to reclaim.  It must be diffrent than 0, otherwise the
   call becomes a NOP.
 
   _policies_ specifies how the reclamations should be done.  It can be 0 if
@@ -71,7 +71,7 @@
 
 ** PATCH_NOP
 
-   _what_ selects nothing.
+   _systems_ selects nothing.
 
 * NOTES
 

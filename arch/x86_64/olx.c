@@ -6,7 +6,13 @@
 
 #include <sys/mman.h>
 
-#include "core/internal.h"
+#include <capstone.h>
+
+#include <libpatch/patch.h>
+
+#include "arch/const.h"
+#include "core/disasm.h"
+#include "core/olx.h"
 #include "mem/alloc.h"
 #include "utils/bv.h"
 
@@ -142,7 +148,7 @@ static void push_rip_push(bv_t *ilist, const cs_insn *insn)
 
 static void push_rip_read_rsp(bv_t *ilist, const cs_insn *insn, const free_set regs_free)
 {
-	u8 buf[MAX_INSN_SIZE];
+	u8 buf[ARCH_MAX_INSN_SIZE];
 	u8 rm_r1, push_r1, pop_r1, dst_r1;
 	u8 rm_r2, push_r2, pop_r2, dst_r2;
 	uptr rip;
@@ -305,7 +311,7 @@ static void push_rip_read_rsp(bv_t *ilist, const cs_insn *insn, const free_set r
 
 static void push_rip_generic(bv_t *ilist, const cs_insn *insn, const free_set regs_free)
 {
-	u8 buf[MAX_INSN_SIZE];
+	u8 buf[ARCH_MAX_INSN_SIZE];
 	u8 rm, mov, dst;
 	uptr rip;
 	cs_x86 *x86;
@@ -526,7 +532,7 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 			push_abs_jump(disps, ilist, dlist, target);
 		} else {
 
-			patch_err err;
+			patch_status err;
 			cs_regs	regs_read, regs_write;
 			free_set regs_free;
 			u8 read_count, write_count;
@@ -534,8 +540,8 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 			u8 rsp_access;
 
 			err = regs_access(insn,
-					  regs_read, &read_count,
-					  regs_write, &write_count);
+					     regs_read, &read_count,
+					     regs_write, &write_count);
 
 			if (PATCH_OK != err) {
 				/* FIXME */
@@ -718,7 +724,7 @@ static void phase2(bv_t *dispsbv, bv_t *ilist)
 	}
 }
 
-static void merge(bv_t *ilist, bv_t *dlist, struct region *olx)
+static void merge(bv_t *ilist, bv_t *dlist, uptr *olx_addr, size_t *olx_size)
 {
 	u8 *buf;
 	size_t old_size, size;
@@ -726,25 +732,31 @@ static void merge(bv_t *ilist, bv_t *dlist, struct region *olx)
 
 	old_size = size = ilist->cnt + dlist->cnt;
 
-	olx->begin = cast(uptr, make_olx_buffer(&size));
-	olx->size  = size;
+	buf = cast(u8*, make_olx_buffer(&size));
 
 	padding = size - old_size;
-
-	buf = cast(u8*, olx->begin);
 
 	memcpy(buf, ilist->bytes, ilist->cnt);
 	memcpy(buf + ilist->cnt, dlist->bytes, dlist->cnt);
 	memset(buf + ilist->cnt + dlist->cnt, 0xcc, padding);
+
+	*olx_addr = cast(uptr, buf);
+	*olx_size = size;
 }
 
-void make_olx(cs_insn *insns, size_t insns_cnt, uptr k,
+void make_olx(cs_insn *insns, size_t insns_cnt,
+	      uptr k,
 	      u16 *offsets,
-	      struct region *olx)
+	      uptr *olx_addr,
+	      size_t *olx_size)
 {
 	bv_t *displacements;
 	bv_t *instruction_list;
 	bv_t *data_list;
+
+	displacements    = make_bytevector(16 * sizeof(size_t));
+	instruction_list = make_bytevector(16);
+	data_list        = make_bytevector(16);
 
 	phase1(insns, insns_cnt, k,
 	       offsets,
@@ -754,7 +766,7 @@ void make_olx(cs_insn *insns, size_t insns_cnt, uptr k,
 
 	phase2(displacements, instruction_list);
 
-	merge(instruction_list, data_list, olx);
+	merge(instruction_list, data_list, olx_addr, olx_size);
 
 	drop_bytevector(displacements);
 	drop_bytevector(instruction_list);

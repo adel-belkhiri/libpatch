@@ -25,18 +25,18 @@
 		exit(EXIT_FAILURE);			\
 	})
 
-#define ensure_patch(FN, ARGS...)		\
-	({					\
-		patch_err err = FN(ARGS);	\
-		if (PATCH_OK != err) {		\
-			die(#FN "(): %d", err); \
-		}				\
+#define ensure_patch(FN, ARGS...)			\
+	({						\
+		patch_status status = FN(ARGS);		\
+		if (PATCH_OK != status) {		\
+			die(#FN "(): %d", status);	\
+		}					\
 	})
 
-void empty_probe(struct patch_probe_context *ctx, bool ret_or_probe)
+void empty_probe(struct patch_exec_context *ctx, u8 ret_or_probe)
 {
-	(void)ctx;
-	(void)ret_or_probe;
+	(void) ctx;
+	(void) ret_or_probe;
 }
 
 static void usage(void)
@@ -119,16 +119,24 @@ void sleep_for(time_t sec, long nsec)
 	}
 }
 
+static uptr find_dummy(size_t k)
+{
+	char func[80];
+	void *dummy;
+
+	snprintf(func, sizeof(func), "dummy_%zu", k);
+
+	dummy = dlsym(RTLD_DEFAULT, func);
+
+	assert(dummy);
+
+	return cast(uptr, dummy);
+}
+
 static void *spam_libpatch(void *nil)
 {
-	(void)nil;
+	(void) nil;
 
-	patch_op op = {
-		.type  = PATCH_OP_INSTALL,
-		.probe = empty_probe,
-	};
-
-	uintptr_t *addresses;
 	size_t max_functions;
 	char *spam_count;
 	time_t delay_s;
@@ -147,34 +155,44 @@ static void *spam_libpatch(void *nil)
 	delay_s	 = delay_ns / MAX_NSEC;
 	delay_ns = delay_ns % MAX_NSEC;
 
-	addresses = calloc(max_functions, sizeof(uintptr_t));
+	ensure_patch(patch_init, NULL, 0);
 
 	for (size_t i=0; i<max_functions; ++i) {
 
-		char func[32];
+		struct patch_location location = {
+			.type        = PATCH_LOCATION_RANGE,
+			.direction   = PATCH_LOCATION_FORWARD,
+			.algorithm   = PATCH_LOCATION_FIRST,
+			.range.lower = find_dummy(i),
+			.range.upper = 0,
+		};
 
-		snprintf(func, sizeof(func), "dummy_%d", cast(int, i));
+		struct patch_exec_model exec_model = {
+			.type                    = PATCH_EXEC_MODEL_PROBE,
+			.probe.read_registers    = 0,
+			.probe.write_registers   = 0,
+			.probe.clobber_registers = PATCH_REGS_ALL,
+			.probe.procedure         = &empty_probe,
+		};
 
-		addresses[i] = (uintptr_t)dlsym(NULL, func);
+		patch_t patch;
+
+		ensure_patch(patch_make,
+			     &location,
+			     &exec_model,
+			     PATCH_ABI_OS,
+			     &patch,
+			     NULL);
 	}
-
-	ensure_patch(patch_init, NULL, 0);
 
 	while (1) {
 
-		patch_result *results;
-		size_t results_cnt;
+		(void) patch_enable_all();
+		(void) patch_commit();
+		(void) patch_disable_all();
+		(void) patch_commit();
+		(void) patch_gc(PATCH_GC_PATCH, 0);
 
-		for (size_t i=0; i<max_functions; ++i) {
-			op.addr.func_sym   = NULL;
-			op.addr.patch_addr = addresses[i];
-			ensure_patch(patch_queue, 0, &op);
-		}
-
-		patch_commit(&results, &results_cnt);
-		patch_drop_results(results, results_cnt);
-		patch_uninstall_all();
-		patch_gc(PATCH_GC_ALL, PATCH_GC_PFLOW_SYNC);
 		sleep_for(delay_s, delay_ns);
 	}
 

@@ -12,20 +12,6 @@
 
 #define MAKE_ID(PREFIX) CAT(gensym_, CAT(PREFIX, __COUNTER__))
 
-#define WITH_CONTEXT_PRIMITIVE(VAR, IN, OUT, ARGS...) for (bool VAR=IN(ARGS); VAR; VAR=OUT(ARGS))
-#define WITH_CONTEXT(ARGS...) WITH_CONTEXT_PRIMITIVE(MAKE_ID(with_context), ARGS)
-
-/*
- * MLL = Macro logic language.
- *
- * None recursive of logic operator, because well it does not work properly.
- */
-#define MLL_TRUE(X, Y)       X
-#define MLL_FALSE(X, Y)      Y
-#define MLL_NOT(B, ...)      B(FALSE, TRUE)
-#define MLL_OR(B1, B2, ...)  B1(1, B2(1, 0))
-#define MLL_AND(B1, B2, ...) B1(B2(1, 0), 0)
-
 /*
  * The linker can goes haywire with alignement of structures placed in ELF
  * section.  This is a huge problem for iterators on such section.  Forcing

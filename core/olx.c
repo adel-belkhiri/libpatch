@@ -8,12 +8,12 @@
  * This allocator is similar to the trampoline allocator, but we can do
  * allocation on multiple contiguous chunks.  It's hardware independant in the
  * sens that it does use the system constants `system_page_size' and
- * `cache_l1_size' but the usage of all the magical constants is actually dues
+ * `instruction_cache_line_size' but the usage of all the magical constants is actually dues
  * to the representation of the bitmap by an array of `u64'.
  *
  * We have a linked list of pools.  Each pool has a range of pages divided in
  * chunks of the size of the first level instruction cache line.  In other
- * words, each pool has `system_page_size / cache_l1_size' chunks which are
+ * words, each pool has `system_page_size / instruction_cache_line_size' chunks which are
  * encoded in a bitmap.  A chunk is free to be used for an allocation when its
  * bit in the bitmap is set to 1.
  *
@@ -32,11 +32,17 @@
  * emplacement is actually delayed until the garbage collector let's do it.
  */
 
+#include <inttypes.h>
+#include <stdio.h>
 #include <sys/mman.h>
 
 #include <pthread.h>
 
-#include "core/internal.h"
+#include "core/const.h"
+#include "core/gc.h"
+#include "core/global.h"
+#include "core/olx.h"
+#include "mem/alloc.h"
 #include "mem/page-allocator.h"
 
 #define FULL_BITMAP 0xFFFFFFFFFFFFFFFF
@@ -67,7 +73,7 @@ static struct pool *make_pool(struct pool *next)
 		pages_cnt = 1;
 	}
 
-	bitmap_cnt = pages_cnt * cache_line_per_page / 64;
+	bitmap_cnt = pages_cnt * instruction_cache_line_per_page / 64;
 
 	assert(bitmap_cnt > 0);
 
@@ -131,11 +137,11 @@ static u64 compute_size_mask(size_t size)
 {
 	u64 mask;
 
-	assert((size % cache_l1_size) == 0);
+	assert((size % instruction_cache_line_size) == 0);
 
 	mask = 0;
 
-	for (size_t i=0; i<size / cache_l1_size; ++i) {
+	for (size_t i=0; i<size / instruction_cache_line_size; ++i) {
 		mask <<= 1;
 		mask |= 0b1;
 	}
@@ -149,7 +155,7 @@ static void *alloc_olx(struct pool *pool, size_t size)
 	size_t k, index, shift, shift_by;
 
 	mask     = compute_size_mask(size);
-	shift_by = size / cache_l1_size;
+	shift_by = size / instruction_cache_line_size;
 
 	for (index=0; index<pool->bitmap_cnt; ++index) {
 
@@ -176,7 +182,7 @@ found:
 
 	k = 64 * index + shift;
 
-	return pool->pages_exec + k * cache_l1_size;
+	return pool->pages_exec + k * instruction_cache_line_size;
 }
 
 static void free_olx(struct pool *pool, void *olx, size_t size)
@@ -189,7 +195,7 @@ static void free_olx(struct pool *pool, void *olx, size_t size)
 
 	dist = olx - pool->pages_exec;
 
-	k     = dist / cache_l1_size;
+	k     = dist / instruction_cache_line_size;
 	index = k / 64;
 	shift =	k % 64;
 
@@ -201,7 +207,7 @@ static void free_olx(struct pool *pool, void *olx, size_t size)
 	pool->bitmap[index] |= mask;
 }
 
-static void drop_olx_buffer(void *olx, size_t size)
+void drop_olx_buffer(void *olx, size_t size)
 {
 	for (struct pool *pool=all_pools; pool; pool=pool->next) {
 		if (address_owned_by_pool(olx, pool)) {
@@ -222,7 +228,7 @@ static void reclaim_olxs(struct mod_region *regions, size_t regions_cnt)
 	}
 }
 
-patch_err init_olx(void)
+patch_status init_olx(void)
 {
 	olx_gc = gc_register_module("olx", reclaim_olxs);
 
@@ -239,6 +245,7 @@ void fini_olx(void)
 	}
 }
 
+/* FIXME: Returning none WXE address. */
 void *make_olx_buffer(size_t *psize)
 {
 	size_t size;
@@ -247,9 +254,9 @@ void *make_olx_buffer(size_t *psize)
 
 	size = *psize;
 
-	size += pow2_padding(size, cache_l1_size);
+	size += pow2_padding(size, instruction_cache_line_size);
 
-	PRE_CONDITION((size / cache_l1_size) <= 64);
+	PRE_CONDITION((size / instruction_cache_line_size) <= 64);
 
 	for (struct pool *pool=all_pools; pool; pool=pool->next) {
 		olx = alloc_olx(pool, size);
@@ -302,4 +309,57 @@ void diet_olx(void)
 			}
 		}
 	}
+}
+
+static void dump_pool(struct pool *pool, FILE *fp)
+{
+	size_t i, k, cnt, cnt_rest;
+
+	if (!pool) {
+		return;
+	}
+
+	fprintf(fp,
+		"\t#:executable %p-%p\n"
+		"\t#:writable   %p-%p\n"
+		"\t#:bitmap\n",
+		pool->pages_exec,
+		pool->pages_exec + pool->pages_cnt * system_page_size,
+		pool->pages_write,
+		pool->pages_write + pool->pages_cnt * system_page_size);
+
+
+	cnt      = pool->bitmap_cnt / 4;
+	cnt_rest = pool->bitmap_cnt % 4;
+
+	k = 0;
+	for (i=0; i<cnt; ++i) {
+		fprintf(fp,
+			"\t\t%" PRIx64 " %" PRIx64 " %" PRIx64 " %" PRIx64 "\n",
+			pool->bitmap[k],
+			pool->bitmap[k + 1],
+			pool->bitmap[k + 2],
+			pool->bitmap[k + 3]);
+		k += 4;
+	}
+
+	if (cnt_rest) {
+		fputc('\t', fp);
+		fputc('\t', fp);
+		fprintf(fp, "%" PRIx64, pool->bitmap[k++]);
+		for (size_t i=1; i<cnt_rest; ++i) {
+			fprintf(fp, " %" PRIx64, pool->bitmap[k++]);
+		}
+		fputc('\n', fp);
+	}
+
+	fputc('\n', fp);
+
+	dump_pool(pool->next, fp);
+}
+
+void dump_olx(FILE *fp)
+{
+	fputs("core/olx:\n", fp);
+	dump_pool(all_pools, fp);
 }

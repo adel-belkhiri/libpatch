@@ -1,0 +1,11 @@
+/*
+ * SPDX-License-Identifier: LGPL-2.1-only
+ *
+ * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
+ */
+
+#ifndef LIBPATCH_END_ARCH_INTERNAL_H
+#define LIBPATCH_END_ARCH_INTERNAL_H
+
+
+#endif

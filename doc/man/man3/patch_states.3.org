@@ -1,0 +1,52 @@
+#+TITLE: patch_states
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_states - poll states of a patch
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  enum patch_state {
+          PATCH_DISABLED,
+          PATCH_ENABLED,
+  };
+
+  patch_status patch_states(patch_t patch,
+                            enum patch_state *current_state,
+                            enum patch_state *next_state,
+                            enum patch_state *last_state);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_states()* function poll for the states of _patch_.  A patch always
+  has a _current_state_ and a _next_state_ which will become the current state
+  at the next call to {{{REFMAN(patch_commit,3)}}}.
+
+  Either _current_state_, _next_state_ and _last_state_ can be *NULL* if not
+  wanted.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   Desired states were filled.
+   
+** PATCH_ERR_BAD_REF
+
+   _patch_ is not a valid handle as returned by {{{REFMAN(patch_make,3)}}}.
+
+** PATCH_NOP
+
+   _current_state_, _next_state_ and _last_state_ are *NULL*.
+    
+* SEE ALSO
+
+  {{{REFMAN(patch_make,3)}}}, {{{REFMAN(patch_commit,3)}}},
+  {{{REFMAN(libpatch,3)}}}

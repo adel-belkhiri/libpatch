@@ -15,7 +15,6 @@
     typedef enum patch_status {
             PATCH_BUG = -1,
             PATCH_OK,
-            PATCH_EXISTS,
             PATCH_NOP,
             PATCH_ERR_ABI,
             PATCH_ERR_BAD_REF,
@@ -33,6 +32,7 @@
             const char          *origin;
             const char          *irritant;
             const char          *message;
+            struct patch_error  *next;
     };
 
     patch_status patch_last_error(struct patch_error *error);
@@ -45,14 +45,18 @@
   storage until the next call to a Libpatch function.
 
   A thread can then call *patch_last_error()* to get a copy of that error.
-  Pointers in the structure are all read-only and are valid until the next call
-  to a Libpatch function.
+  Pointers in the structure are read-only and only valid until the next call to
+  a function of Libpatch other than *patch_last_error()*.
 
-  Passing *NULL* as _error_ is a NOP.
+  Pointers can be *NULL*.
+
+  Passing *NULL* is a way to retrieve the last status without copying the error
+  structure.
 
 * RETURN VALUE
 
-  The last status.  Same as _error->code_.  The initial status is *PATCH_OK*.
+  The last status.  Same as in _error->code_ if not *NULL*.  The initial status
+  is *PATCH_OK*.
 
 * NOTES
 

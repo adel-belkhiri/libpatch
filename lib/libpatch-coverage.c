@@ -13,6 +13,8 @@
 #include <stdbool.h>
 #include <unistd.h>
 
+#include <capstone.h>
+
 #include <libpatch/patch.h>
 
 #define die(FMT, ARGS...)				\
@@ -24,21 +26,16 @@
 
 #define ensure_patch(FN, ARGS...)			\
 	({						\
-		patch_err err = FN(ARGS);		\
-		if (PATCH_OK != err) {			\
+		patch_status status = FN(ARGS);		\
+		if (PATCH_OK != status) {		\
 			die("%s:%d " #FN "(): %d",	\
 			    __FILE__, __LINE__,		\
-			    err);			\
+			    status);			\
 		}					\
 	})
 
-struct function {
-	char           *symbol;
-	uintptr_t       addr;
-	size_t          insns_count;
-};
-
-static bool get_function(FILE *fsymbols, struct function *func)
+static bool get_function(FILE *fsymbols, const char *module,
+			 char **func, uptr *func_addr, size_t *func_size)
 {
 	char *line;
 	size_t n;
@@ -59,159 +56,136 @@ again:
 
 	line[m - 1] = '\0';
 
-	func->symbol      = line;
-	func->insns_count = 0;
+	ensure_patch(patch_resolve,
+		     module, line,
+		     func_addr, func_size);
+
+	*func = line;
 
 	return true;
 }
 
-static void dummy_probe(struct patch_probe_context *ctx, bool post_or_ret)
+static void dummy_probe(struct patch_exec_context *ctx, u8 post_or_ret)
 {
-	(void)ctx;
-	(void)post_or_ret;
-}
-
-static void do_instrumentation(struct function *fn,
-			       uint64_t *ptotal,
-			       uint64_t *pfailure)
-{
-	size_t total;
-	size_t failure;
-	patch_op op = {
-		.type             = PATCH_OP_INSTALL,
-		.addr.func_sym    = fn->symbol,
-		.addr.insn_offset = 0,
-		.probe            = dummy_probe,
-	};
-
-	total   = *ptotal;
-	failure = *pfailure;
-	while (PATCH_OK == patch_queue(0, &op)) {
-
-		patch_result *results;
-		size_t results_cnt;
-
-		patch_commit(&results, &results_cnt);
-
-		failure += results_cnt;
-
-		++total;
-		++op.addr.insn_offset;
-
-		ensure_patch(patch_drop_results, results, results_cnt);
-
-		ensure_patch(patch_uninstall_all);
-		ensure_patch(patch_gc, PATCH_GC_PFLOW, 0);
-	}
-
-	*ptotal   = total;
-	*pfailure = failure;
-}
-
-static int do_fentry_instrumentation(struct function *func)
-{
-	patch_result *results;
-	size_t results_cnt;
-
-	patch_op op = {
-		.type             = PATCH_OP_INSTALL,
-		.addr.func_sym    = func->symbol,
-		.probe            = dummy_probe,
-	};
-
-	patch_err err;
-
-	err = patch_queue(PATCH_FENTRY, &op);
-
-	switch (err) {
-	case PATCH_OK:
-		break;
-	case PATCH_EFAIL:
-		return 1;
-	case PATCH_EDWARF:
-		die("Can't resolve %s", func->symbol);
-		break;
-	default:
-		die("Unknown error %d", err);
-		break;
-	}
-
-	patch_commit(&results, &results_cnt);
-	patch_drop_results(results, results_cnt);
-
-	return results_cnt;
+	(void) ctx;
+	(void) post_or_ret;
 }
 
 __attribute__((constructor))
 static void init(void)
 {
+	csh disassembler;
+	cs_err disasm_err;
 	FILE *fresults;
 	FILE *fsymbols;
-	struct function func;
-	patch_opt options[] = {
+	const char *symbol_of;
+	u64 total, success;
+	struct patch_option options[] = {
 		{
-			.what = PATCH_OPT_DEBUG_PATH_STR,
-			.str  = getenv("COV_DEBUG_PATH"),
+			.type    = PATCH_OPT_DEBUG_PATH_STRING,
+			.string  = getenv("COV_DEBUG_PATH"),
 		},
-		{
-			.what = PATCH_OPT_FILTER_MODULE_STR,
-			.str  = getenv("COV_SYMBOL_OF")
-		}
 	};
-	uint64_t fentry_failure;
-	uint64_t total;
-	uint64_t failure;
-	bool do_fentry;
-	size_t functions_cnt;
 
 	unsetenv("LD_PRELOAD");
 
 	fresults  = fopen(getenv("COV_RESULTS"), "w");
 	stderr    = freopen(getenv("COV_ERROR"), "w", stderr);
 	fsymbols  = fopen(getenv("COV_INPUT"), "r");
-
-	if (getenv("COV_FENTRY")) {
-		do_fentry = true;
-	} else {
-		do_fentry = false;
-	}
+	symbol_of = getenv("COV_SYMBOL_OF");
 
 	assert(fsymbols);
 
-	failure         = 0;
-	total           = 0;
-	fentry_failure  = 0;
-	functions_cnt   = 0;
+	success = 0;
+	total   = 0;
 
 	ensure_patch(patch_init, options, array_size(options));
-	while (get_function(fsymbols, &func))  {
 
-		functions_cnt += 1;
+	disasm_err = cs_open(CS_ARCH_X86,
+			     CS_MODE_64,
+			     &disassembler);
 
-		if (do_fentry) {
-			fentry_failure += do_fentry_instrumentation(&func);
-		} else {
-			do_instrumentation(&func, &total, &failure);
+	if (disasm_err) {
+		die("can not open diassembler: %s\n",
+		    cs_strerror(disasm_err));
+	}
+
+	while (true)  {
+
+		char *func;
+		uptr func_addr;
+		size_t func_size;
+		cs_insn *insns;
+		size_t insns_cnt;
+
+		if (!get_function(fsymbols, symbol_of,
+				  &func, &func_addr, &func_size)) {
+			break;
 		}
 
-		patch_uninstall_all();
-		patch_gc(PATCH_GC_ALL, 0);
+		insns_cnt = cs_disasm(disassembler,
+				      cast(const u8 *, func_addr),
+				      func_size,
+				      func_addr,
+				      0,
+				      &insns);
 
-		free(func.symbol);
+		if (insns_cnt <= 0) {
+			die("no instruction in function %s: %s",
+			    func, cs_strerror(cs_errno(disassembler)));
+		}
+
+		for (size_t k=0; k<insns_cnt; ++k) {
+
+			patch_t patch;
+
+			struct patch_location location = {
+				.type             = PATCH_LOCATION_ADDRESS,
+				.direction        = PATCH_LOCATION_FORWARD,
+				.algorithm        = PATCH_LOCATION_FIRST,
+				.address = insns[k].address,
+			};
+
+			struct patch_exec_model exec_model = {
+				.type                    = PATCH_EXEC_MODEL_PROBE,
+				.probe.read_registers    = 0,
+				.probe.write_registers   = 0,
+				.probe.clobber_registers = PATCH_REGS_ALL,
+				.probe.procedure         = &dummy_probe,
+			};
+
+			++total;
+
+			switch (patch_make(&location,
+					   &exec_model,
+					   PATCH_ABI_OS,
+					   &patch,
+					   NULL)) {
+			case PATCH_OK:
+				++success;
+				ensure_patch(patch_drop, patch);
+				break;
+
+			case PATCH_ERR_LOCATION:
+				die("could not locate function: %s", func);
+				break;
+			default:
+				break;
+			}
+		}
 	}
+
 	ensure_patch(patch_fini);
+
+	cs_close(&disassembler);
 
 	fclose(fsymbols);
 
-	if (do_fentry) {
-		fprintf(fresults, "%zu\t%f\n",
-			functions_cnt,
-			(functions_cnt - fentry_failure) / (double)functions_cnt);
-	} else {
-		fprintf(fresults, "%zu\t%f\n",
-			total,
-			(total - failure) / (double)total);
-	}
+	fprintf(fresults,
+		"Total:   %zu\n"
+		"Success: %zu (%.2f%%)\n",
+		total,
+		success, 100 * success / cast(double, total));
 
 	fclose(fresults);
 	fclose(stderr);

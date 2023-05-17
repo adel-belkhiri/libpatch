@@ -29,12 +29,12 @@
 		exit(EXIT_FAILURE);			\
 	})
 
-#define ensure_patch(FN, ARGS...)		\
-	({					\
-		patch_err err = FN(ARGS);	\
-		if (PATCH_OK != err) {		\
-			die(#FN "(): %d", err); \
-		}				\
+#define ensure_patch(FN, ARGS...)			\
+	({						\
+		patch_status status = FN(ARGS);		\
+		if (PATCH_OK != status) {		\
+			die(#FN "(): %d", status);	\
+		}					\
 	})
 
 __attribute__((optimize("O0")))
@@ -59,23 +59,23 @@ static uint64_t gettime(void)
 	return (uint64_t)ts.tv_sec * NSEC_PER_SEC + ts.tv_nsec;
 }
 
-void empty_probe(struct patch_probe_context *ctx, bool ret_or_probe)
+void empty_probe(struct patch_exec_context *ctx, u8 ret_or_probe)
 {
-	(void)ctx;
-	(void)ret_or_probe;
+	(void) ctx;
+	(void) ret_or_probe;
 }
 
-static void mcount_entry(struct patch_probe_context *ctx)
+static void mcount_entry(struct patch_exec_context *ctx)
 {
-	(void)ctx;
+	(void) ctx;
 }
 
-static void mcount_exit(struct patch_probe_context *ctx)
+static void mcount_exit(struct patch_exec_context *ctx)
 {
-	(void)ctx;
+	(void) ctx;
 }
 
-void benchmark_mcount(struct patch_probe_context *ctx, bool post)
+void benchmark_mcount(struct patch_exec_context *ctx, u8 post)
 {
 	if (post) {
 		mcount_exit(ctx);
@@ -105,27 +105,45 @@ static double run_benchmark(size_t loop)
 	return (end - start) / (double)loop;
 }
 
-static void init_libpatch(uint64_t flags)
+static void init_libpatch(bool ret)
 {
-	patch_op op = {
-		.type            = PATCH_OP_INSTALL,
-		.addr.patch_addr = (uintptr_t)&powmod,
+	struct patch_location location = {
+		.type        = PATCH_LOCATION_RANGE,
+		.direction   = PATCH_LOCATION_FORWARD,
+		.algorithm   = PATCH_LOCATION_FIRST,
+		.range.lower = cast(uptr, &powmod),
+		.range.upper = 0,
 	};
 
-	patch_result *results;
-	size_t results_cnt;
+	struct patch_exec_model exec_model = {
+		.type                    = PATCH_EXEC_MODEL_PROBE_RETURN,
+		.probe.read_registers    = 0,
+		.probe.write_registers   = 0,
+		.probe.clobber_registers = PATCH_REGS_ALL,
+	};
 
-	if (PATCH_FENTRY & flags) {
-		op.probe = benchmark_mcount;
+	patch_t patch;
+
+	if (ret) {
+		exec_model.type            = PATCH_EXEC_MODEL_PROBE_RETURN;
+		exec_model.probe.procedure = &benchmark_mcount;
 	} else {
-		op.probe = empty_probe;
+		exec_model.type            = PATCH_EXEC_MODEL_PROBE;
+		exec_model.probe.procedure = &empty_probe;
 	}
 
 	ensure_patch(patch_init, NULL, 0);
-	ensure_patch(patch_queue, flags, &op);
-	ensure_patch(patch_commit, &results, &results_cnt);
-	ensure_patch(patch_drop_results, results, results_cnt);
 
+	ensure_patch(patch_make,
+		     &location,
+		     &exec_model,
+		     PATCH_ABI_OS,
+		     &patch,
+		     NULL);
+
+	ensure_patch(patch_enable, patch);
+
+	(void) patch_commit();
 }
 
 static void usage(const char *prog)
@@ -204,10 +222,10 @@ int main (int argc, char *argv[])
 	if (streq("base", type)) {
 		pthread_barrier_wait(&barrier);
 	} else if (streq("libpatch", type)) {
-		init_libpatch(0);
+		init_libpatch(false);
 		pthread_barrier_wait(&barrier);
 	} else if (streq("libpatch-ret", type)) {
-		init_libpatch(PATCH_FENTRY);
+		init_libpatch(true);
 		pthread_barrier_wait(&barrier);
 	} else {
 		fprintf(stderr, "Unknown type %s\n", type);

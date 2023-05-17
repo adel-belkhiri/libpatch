@@ -7,6 +7,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ptrace.h>
 #include <sys/types.h>
@@ -14,7 +15,15 @@
 
 #include <libunwind-ptrace.h>
 
-#include "core/internal.h"
+#include <libpatch/patch.h>
+
+#include "core/api.h"
+#include "core/common.h"
+#include "core/gc.h"
+#include "core/last-error.h"
+#include "core/log.h"
+#include "core/olx.h"
+#include "core/thread.h"
 #include "sys/io.h"
 #include "utils/buf.h"
 #include "utils/list.h"
@@ -163,14 +172,14 @@ static void drop_module(struct mod *mod)
 	buf_del(mod->to_reclaim);
 }
 
-patch_err init_gc(void)
+patch_status init_gc(void)
 {
 	buf_new(modules);
 
 	return PATCH_OK;
 }
 
-patch_err fini_gc(void)
+void fini_gc(void)
 {
 	struct mod *mod;
 
@@ -179,8 +188,6 @@ patch_err fini_gc(void)
 	}
 
 	buf_del(modules);
-
-	return PATCH_OK;
 }
 
 gc_mod gc_register_module(const char *name,
@@ -404,7 +411,7 @@ static int check_pflows(void *closure_raw, pid_t tid)
 	unw_destroy_addr_space(as);
 
 	if (pflow) {
-		if (PATCH_GC_PFLOW_SYNC & closure->policies) {
+		if (PATCH_GC_PATCH_SYNC & closure->policies) {
 			wait_for_thread_pflow(pflow, tid);
 		} else {
 			/*
@@ -462,23 +469,25 @@ static void close_read_side(void *raw_c)
 	close(c->fds[0]);
 }
 
-static patch_err run_gc(uint64_t policies, struct pflow ***pkeep)
+static patch_status run_gc(uint64_t policies, struct pflow ***pkeep)
 {
 	struct closure c;
 	struct pflow **keep;
-	patch_err err;
+	patch_status ret = PATCH_BUG;
 
 	sort_modules_reclamations();
 
 	if (pipe(c.fds) < 0) {
-		tracef("error while creating pipe: %s", strerror(errno));
-		err = PATCH_ESYS;
+		ret = push_error(PATCH_ERR_SYS,
+				 "failed to create pipe",
+				 "#:error %s",
+				 strerror(errno));
 		goto out;
 	}
 
 	c.policies = policies;
 
-	err = apply_to_all_threads(check_pflows, &c,
+	ret = apply_to_all_threads(check_pflows, &c,
 				   close_write_side,
 				   close_read_side,
 				   close_write_side);
@@ -503,7 +512,7 @@ static patch_err run_gc(uint64_t policies, struct pflow ***pkeep)
 
 	*pkeep = keep;
 out:
-	return err;
+	return ret;
 }
 
 /* FIXME: O(k * n * m) */
@@ -569,13 +578,9 @@ static void notify_modules(struct pflow **preserved)
 }
 
 __public
-patch_err patch_gc(uint64_t what, uint64_t policies)
+patch_status patch_gc(uint64_t what, uint64_t policies)
 {
-	patch_err err;
-
-	tracef("patch_gc()");
-
-	err = PATCH_OK;
+	API_ENTRY(api_ret);
 
 	if (PATCH_GC_DFUNC & what) {
 		flush_disasm_cache();
@@ -585,20 +590,22 @@ patch_err patch_gc(uint64_t what, uint64_t policies)
 		diet_olx();
 	}
 
-	if (PATCH_GC_PFLOW & what) {
+	if (PATCH_GC_PATCH_SYNC & what) {
 
 		struct pflow **preserved = NULL;
 
-		err = run_gc(policies, &preserved);
+		api_ret = run_gc(policies, &preserved);
 
-		if (PATCH_OK == err) {
+		if (PATCH_OK == api_ret) {
 			notify_modules(preserved);
 		}
 
 		if (preserved) {
 			buf_del(preserved);
 		}
+	} else {
+		api_ret = PATCH_OK;
 	}
 
-	return err;
+	API_EXIT(api_ret);
 }

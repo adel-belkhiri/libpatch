@@ -19,8 +19,8 @@
 
 #include <libpatch/patch.h>
 
-static void probe(struct patch_probe_context *ctx, bool ret);
-extern int func(int x);
+static void probe(struct patch_exec_context *ctx, u8 ret);
+static int identity(int x);
 
 #define die(FMT, ARGS...)				\
 	({						\
@@ -28,47 +28,58 @@ extern int func(int x);
 		exit(EXIT_FAILURE);			\
 	})
 
-#define ensure_patch(FN, ARGS...)		\
-	({					\
-		patch_err err = FN(ARGS);	\
-		if (PATCH_OK != err) {		\
-			die(#FN "(): %d", err); \
-		}				\
+#define ensure_patch(FN, ARGS...)			\
+	({						\
+		patch_status status = FN(ARGS);		\
+		if (unlikely(PATCH_OK != status)) {	\
+			die(#FN "(): %d", status);	\
+		}					\
 	})
 
-static void install_probe(void)
+static patch_t install_probe(void)
 {
-	patch_result *results;
-	size_t results_count;
-	patch_op op = {
-		.type           = PATCH_OP_INSTALL,
-		.addr.func_sym = "identity",
-		.probe          = probe
+	struct patch_location location = {
+		.type        = PATCH_LOCATION_RANGE,
+		.direction   = PATCH_LOCATION_FORWARD,
+		.algorithm   = PATCH_LOCATION_FIRST,
+		.range.lower = cast(uptr, &identity),
+		.range.upper = 0,
 	};
 
-	ensure_patch(patch_queue, PATCH_FENTRY, &op);
+	struct patch_exec_model exec_model = {
+		.type                    = PATCH_EXEC_MODEL_PROBE_RETURN,
+		.probe.read_registers    = 0,
+		.probe.write_registers   = 0,
+		.probe.clobber_registers = PATCH_REGS_ALL,
+		.probe.procedure         = &probe,
+	};
 
-	patch_commit(&results, &results_count);
+	patch_t patch;
 
-	if (results_count > 0) {
-		exit(EXIT_FAILURE);
-	}
+	ensure_patch(patch_make,
+		     &location,
+		     &exec_model,
+		     PATCH_ABI_OS,
+		     &patch,
+		     NULL);
 
-	ensure_patch(patch_drop_results, results, results_count);
+	(void) patch_dump(PATCH_DUMP_PATCH, STDOUT_FILENO);
+
+	return patch;
 }
 
-static void uninstall_probe(void)
+static void uninstall_probe(patch_t patch)
 {
-	ensure_patch(patch_uninstall_all);
+	ensure_patch(patch_drop, patch);
 }
 
-static void probe(struct patch_probe_context *ctx, bool ret)
+static void probe(struct patch_exec_context *ctx, u8 ret)
 {
-	(void)ctx;
-	(void)ret;
+	(void) ctx;
+	(void) ret;
 }
 
-int identity(int x)
+static int identity(int x)
 {
 	return x;
 }
@@ -168,11 +179,10 @@ static pthread_t spawn_signal_spammer()
 int main(void)
 {
 	long ncpu;
-	const patch_opt opts[] = {
-	};
 	long max_loop;
 	const char *max_loop_env;
 	pthread_t spammer;
+	patch_t patch;
 
 	max_loop_env = getenv("LIBPATCH_STRESS_MAX_LOOP");
 
@@ -199,13 +209,18 @@ int main(void)
 
 	spammer = spawn_signal_spammer();
 
-	ensure_patch(patch_init, opts, array_size(opts));
+	ensure_patch(patch_init, NULL, 0);
+
+	patch = install_probe();
 
 	for (long i=0; i<max_loop; ++i) {
-		install_probe();
-		uninstall_probe();
-		patch_gc(PATCH_GC_PFLOW, 0);
+		ensure_patch(patch_enable, patch);
+		(void) patch_commit();
+		ensure_patch(patch_disable, patch);
+		(void) patch_commit();
 	}
+
+	uninstall_probe(patch);
 
 	ensure_patch(patch_fini);
 

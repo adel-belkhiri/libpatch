@@ -21,7 +21,7 @@
   should call before using any other functions in Libpatch.
 
   _options_ is an array of configurable options of size _options_count_.  If
-  _options_ is *NULL*, then _options_count_ must be zero.
+  _options_ is *NULL*, then _options_count_ is ignored.
 
   For details about configurable options, see {{{REFMAN(patch_configure,3)}}}.
 
@@ -29,12 +29,12 @@
 
 ** PATCH_OK
 
-   Successful.  Libpatch can be used.
+   Successful.  Libpatch can be used.  Otherwise, any other error value can be
+   returned depending on which sub-system failed to initialize.
 
-** PATCH_ERR_SYS
+** PATCH_NOP
 
-   System error.  Libpatch can not be used at the exception of
-   {{{REFMAN(patch_last_error,3)}}}.
+   Libpatch is already initialized.
 
 * NOTES
 
@@ -77,7 +77,7 @@
                              .size = 10
                      },
                      {
-                             .type    = PATCH_OPT_WXE_BOOLEAN,
+                             .type    = PATCH_OPT_ENABLE_WXE_BOOLEAN,
                              .boolean = true
                      },
              };

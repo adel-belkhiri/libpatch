@@ -15,12 +15,6 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   (unless (getenv name)
     (setenv name form)))
 
-(define (make-simple-dependency-getter local lib-name)
-  (lambda ()
-    (or
-     (false-if-exception (canonicalize-path (string-append "@srcdir@/" local lib-name)))
-     (canonicalize-path (string-append "@libdir@/" lib-name)))))
-
 (define (get-lib-debug-paths)
   (string-join
    (filter file-exists?
@@ -31,33 +25,11 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                '()))
    ":" 'infix))
 
-(define (get-libasan libpatch)
-  (let ((commands `(("ldd" ,libpatch)
-                    ("grep" "libasan")
-                    ("cut" "-d" " " "-f" "3"))))
-    (receive (from to pids)
-        (pipeline commands)
-      (let ((path (get-line from)))
-        (close to)
-        (close from)
-        (for-each status:exit-val pids)
-        (if (eof-object? path)
-            #f
-            path)))))
-
-(define get-libpatch
-  (make-simple-dependency-getter "" "libpatch.so"))
-
-(define get-libcoverage
-  (make-simple-dependency-getter "lib/" "libpatch-coverage.so"))
-
 (define (get-ldpreload)
-  (let ((preload (or (getenv "LD_PRELOAD")
-                     (get-libasan (get-libpatch))))
-        (coverage (get-libcoverage)))
-    (if preload
-        (string-append "LD_PRELOAD=" preload ":" coverage)
-        (string-append "LD_PRELOAD=" coverage))))
+  (let ((ld-preload (getenv "LD_PRELOAD")))
+    (if ld-preload
+        (string-append "LD_PRELOAD=" ld-preload ":" "libpatch-coverage.so")
+        (string-append "LD_PRELOAD=" "libpatch-coverage.so"))))
 
 (define* (run-command cmd args #:key debug? perf? fentry?)
 

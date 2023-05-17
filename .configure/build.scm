@@ -86,6 +86,12 @@
             (else (cons elem new-lst)))
            (cdr rest))))))
 
+;; Records
+(define-record-type <wrapped-string>
+  (make-wrapped-string string)
+  wrapped-string?
+  (string unwrap-string))
+
 (define progress
   (let ((output-mtx (make-mutex)))
     (lambda (header text)
@@ -120,7 +126,11 @@
   (let ((real-args
          (filter string-not-null?
                  (append-map
-                  (cut string-split <> #\space) args))))
+                  (lambda (arg)
+                    (if (wrapped-string? arg)
+                        (list (unwrap-string arg))
+                        (string-split arg #\space)))
+                  args))))
     (apply
      (if (parallel-build?)
          invoke/parallel
@@ -195,7 +205,8 @@
            (cond
             ((string? input)
              (string-append (srcdir) "/" input))
-            (else input))))))
+            (else input)))
+         (inputs-of this))))
 
 (define-configure-class <manpage> (<buildable>)
   (highlight?
@@ -222,15 +233,16 @@
                 (car inputs)
                 "--quick"
                 "--batch"
-                (format #f "--eval=
+                (make-wrapped-string
+                 (format #f "--eval=
 (progn
   (require 'ox-man)
   (setq org-man-source-highlight ~a)
   (setq make-backup-files nil)
   (org-export-to-file 'man \"~a\"))
 "
-                        (if (manpage-highlight? this) 't 'nil)
-                        output))))
+                         (if (manpage-highlight? this) 't 'nil)
+                         output)))))
 
 (define-configure-class <guile-module> (<buildable>)
   (load-paths
@@ -571,7 +583,7 @@
   (define (build%)
     (build this inputs output))
 
-  (when (and (enabled? this) (eq? (state-of this) 'void))
+  (when (enabled? this)
     (with-mutex (lock-of this)
       (cond
        ((any (cut eq? 'error <>) (require (inputs-of this)))
@@ -591,20 +603,21 @@
                   (when (> input-timestamp output-timestamp)
                     (build%))))
             (set! (state-of this) 'built))
-          #:unwind? #t))))))
+          #:unwind? #t)))
+      (state-of this))))
 
 ;;; We do not use (ice-9 futures) here because we would starve the workers if
-;;; acquiring too many locks.  Also we're using fork instead of threads because
-;;; `spawn' might be our implemenation and we would get some warnings ..
+;;; acquiring too many locks.
 ;;;
 ;;; This can be fixed if using guile-parallel.
 (define-method (require (stuffs <list>))
   (if (parallel-build?)
-      (map join-thread
-           (map (lambda (stuff)
-                  (begin-thread
-                   (require stuff)))
-                stuffs))
+      (parameterize ((parallel-build? #f))
+        (map join-thread
+             (map (lambda (stuff)
+                    (begin-thread
+                     (require stuff)))
+                  stuffs)))
       (map require stuffs)))
 
 (define-method (reset! (file <string>))
@@ -619,7 +632,8 @@
 
 (define-method (require (file <string>))
   (unless (file-exists? file)
-    (&missing-file! file)))
+    (&missing-file! file))
+  'exists)
 
 ;;; For an input file on the filesystem the output is the file itself.
 (define-method (output-of (file <string>))

@@ -14,8 +14,8 @@ extern void free(void *ptr);
 
 extern void xfree(void *ptr);
 extern void *xmalloc(size_t size) __alloc_size(1) __malloc(xfree, 1) __return_notnull;
-extern void *xcalloc(size_t nmemb, size_t size) __alloc_size(1, 2) __malloc(free, 1) __return_notnull;
-extern void *xrealloc(void *ptr, size_t size) __return_notnull;
+extern void *xcalloc(size_t nmemb, size_t size) __alloc_size(1, 2) __malloc(xfree, 1) __return_notnull;
+extern void *xrealloc(void *ptr, size_t size) __return_notnull __alloc_size(2) __malloc(xfree, 1);
 extern void *xmemalign(size_t alignment, size_t size) __return_notnull;
 
 #define malloc(...)   static_assert(false, "Use xmalloc")

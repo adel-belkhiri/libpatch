@@ -198,6 +198,9 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
       (input "bin/patch-coverage.in")
       (mode #o744))
      (template-file
+      (input "scripts/debug-test.in")
+      (mode #o744))
+     (template-file
       (input "pre-inst-env.in")
       (mode #o744))
      (template-file

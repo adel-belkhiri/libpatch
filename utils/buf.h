@@ -29,8 +29,9 @@
 
 #include <string.h>
 
-#if !defined(BUF_MALLOC) || !defined(BUF_FREE) || !defined(BUF_REALLOC)
+#if !defined(BUF_MALLOC) || !defined(BUF_FREE) || !defined(BUF_REALLOC) || !defined(BUF_CALLOC)
 #  define BUF_MALLOC  xmalloc
+#  define BUF_CALLOC  xcalloc
 #  define BUF_FREE    xfree
 #  define BUF_REALLOC xrealloc
 #  include "mem/alloc.h"
@@ -59,7 +60,7 @@ struct buf {
 __no_profile
 static inline void *buf_new(unsigned esize, unsigned padding)
 {
-	struct buf *container = xcalloc(sizeof(struct buf) + padding + BUF_DEFAULT_SIZE * esize, 1);
+	struct buf *container = BUF_CALLOC(sizeof(struct buf) + padding + BUF_DEFAULT_SIZE * esize, 1);
 	container->count = 0;
 	container->len = BUF_DEFAULT_SIZE;
 	return container->blob + padding;

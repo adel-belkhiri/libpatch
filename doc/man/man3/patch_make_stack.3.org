@@ -12,14 +12,15 @@
 #+begin_src c
   #include <libpatch/patch.h>
 
-  patch_status patch_make_stack(patch_stack_handle *stack);
+  patch_status patch_make_stack(patch_stack_t *stack);
 #+end_src
 
 * DESCRIPTION
 
-  The *patch_make_stack()* function create a new thread specific stack.  It can
-  be used with {{{REFMAN(patch_switch_stack,3)}}} to change the current thread
-  specific internal stack.
+  The *patch_make_stack()* function creates a new stack owned by the calling
+  thread.  It can be used with {{{REFMAN(patch_switch_stack,3)}}} to change the
+  current thread specific internal stack or {{{REFMAN(patch_migrate_stack,3)}}}
+  to migrate it to another thread.
 
   All stack handles owned by a thread become invalid when that thread exits.
 

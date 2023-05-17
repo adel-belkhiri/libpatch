@@ -25,21 +25,13 @@
 #pragma GCC diagnostic ignored "-Winline"
 #define LTTNG_UST_TRACEPOINT_CREATE_PROBES
 #define LTTNG_UST_TRACEPOINT_DEFINE
-#include "./ftrace-tracepoint.h"
+#include "lib/ftrace-tracepoint.h"
 #pragma GCC diagnostic pop
 
 #define die(FMT, ARGS...)				\
 	({						\
 		fprintf(stderr, FMT "\n", ##ARGS);	\
 		exit(EXIT_FAILURE);			\
-	})
-
-#define ensure_patch(FN, ARGS...)		\
-	({					\
-		patch_err err = FN(ARGS);	\
-		if (PATCH_OK != err) {		\
-			die(#FN "(): %d", err); \
-		}				\
 	})
 
 struct jmp_entry {
@@ -53,6 +45,47 @@ static FILE *fsymbols;
 
 static __thread size_t stack_index = 0;
 static __thread struct jmp_entry *jmp_list;
+
+static void print_patch_error(struct patch_error *error)
+{
+	if (NULL == error) {
+		struct patch_error last_error;
+		patch_last_error(&last_error);
+		print_patch_error(&last_error);
+		return;
+	}
+
+	for (; error; error=error->next) {
+		fprintf(stderr,
+			"#:code %d #:origin %s #:irritant %s #:message %s\n",
+			error->code,
+			error->origin,
+			error->irritant,
+			error->message);
+	}
+}
+
+static void print_patch_location_results(struct patch_location_results *results)
+{
+	for (size_t k=0; k<results->results_count; ++k) {
+		fprintf(stderr, "candidate %p:\n",
+			(void*)results->results[k].candidate);
+		print_patch_error(results->results[k].error);
+	}
+}
+
+static bool resolve_function(const char *module, const char *func_sym, uptr *func_addr)
+{
+	patch_status result = patch_resolve(module, func_sym, func_addr, NULL);
+
+	if (PATCH_OK == result) {
+		return true;
+	}
+
+	print_patch_error(NULL);
+
+	return false;
+}
 
 static struct jmp_entry *find_jmp_entry(void *env)
 {
@@ -99,54 +132,49 @@ static void unwind_to_index(void *env)
 	entry = find_jmp_entry(env);
 
 	if (unlikely(!entry)) {
-		die("Unwinding to unknown location");
+		die("unwinding to unknown location");
 	}
 
 	current_cnt = stack_index;
 
 	if (unlikely(current_cnt < entry->index)) {
-		die("Bad unwinding index");
+		die("bad unwinding index");
 	}
 
 	if (unlikely(PATCH_OK != patch_unwind(entry->index))) {
-		die("Bad synchronization of stack with libpatch");
+		die("bad synchronization of stack with libpatch");
 	}
 
 	stack_index = entry->index;
+
+	lttng_ust_tracepoint(ftrace, unwind, stack_index);
 }
 
 __attribute__((flatten))
-static void mcount(struct patch_probe_context *ctx, bool post)
+static void ftrace_mcount(struct patch_exec_context *ctx, u8 post)
 {
 	if (post) {
 		--stack_index;
-		lttng_ust_tracepoint(ftrace, pop);
+		lttng_ust_tracepoint(ftrace, pop, ctx->user_data);
 	} else {
 		++stack_index;
-		lttng_ust_tracepoint(ftrace, push, (const char *)ctx->user_data);
+		lttng_ust_tracepoint(ftrace, push, ctx->user_data);
 	}
 }
+
 static void init(void)
 {
-	patch_opt options[] = {
+	struct patch_option options[] = {
 		{
-			.what = PATCH_OPT_DEBUG_PATH_STR,
-			.str  = getenv("FTRACE_DEBUG_PATH"),
+			.type   = PATCH_OPT_DEBUG_PATH_STRING,
+			.string = getenv("FTRACE_DEBUG_PATH"),
 		},
-		{
-			.what = PATCH_OPT_FILTER_MODULE_STR,
-		}
 	};
 
-	char symbol_of[PATH_MAX];
 	char *out_path;
+	patch_status err;
 
 	out_path = getenv("FTRACE_OUT");
-
-	snprintf(symbol_of, sizeof(symbol_of), ".+/(%s|libc.+)$",
-		 getenv("FTRACE_SYMBOL_OF"));
-
-	options[1].str = symbol_of;
 
 	if (!out_path) {
 		fout = stdout;
@@ -162,19 +190,65 @@ static void init(void)
 
 	assert(fout);
 
-	ensure_patch(patch_init, options, array_size(options));
+	err = patch_init(options, array_size(options));
+
+	if (PATCH_OK != err) {
+		print_patch_error(NULL);
+		exit(EXIT_FAILURE);
+	}
 }
 
-static void on_setjmp(struct patch_probe_context *ctx, bool entry)
+static void on_setjmp(struct patch_exec_context *ctx, bool entry)
 {
-	(void)entry;
-	mark_jmpbuf_index((void*)ctx->gregs[PATCH_X86_64_RDI]);
+	(void) entry;
+	void *env = (void*)ctx->general_purpose_registers[PATCH_X86_64_RDI];
+	mark_jmpbuf_index(env);
 }
 
-static void on_longjmp(struct patch_probe_context *ctx, bool entry)
+static void on_longjmp(struct patch_exec_context *ctx, bool entry)
 {
-	(void)entry;
-	unwind_to_index((void*)ctx->gregs[PATCH_X86_64_RDI]);
+	(void) entry;
+	void *env = (void*)ctx->general_purpose_registers[PATCH_X86_64_RDI];
+	unwind_to_index(env);
+}
+
+static void install_critical(const char *func_sym, uptr func, void *probe)
+{
+	struct patch_location location = {
+		.type        = PATCH_LOCATION_RANGE,
+		.direction   = PATCH_LOCATION_FORWARD,
+		.algorithm   = PATCH_LOCATION_FIRST,
+		.range.lower = func,
+		.range.upper = 0,
+	};
+
+	struct patch_exec_model exec_model = {
+		.type                    = PATCH_EXEC_MODEL_PROBE,
+		.probe.read_registers    = 0,
+		.probe.write_registers   = 0,
+		.probe.clobber_registers = PATCH_REGS_ALL,
+		.probe.procedure         = probe
+	};
+
+	patch_t patch;
+	patch_status err;
+	struct patch_location_results results;
+
+	err = patch_make(&location,
+			 &exec_model,
+			 PATCH_ABI_OS,
+			 &patch,
+			 &results);
+
+	if (PATCH_OK != err) {
+		fprintf(stderr, "Could not patch critical function %s\n",
+			func_sym);
+		print_patch_location_results(&results);
+		patch_drop_location_results(&results);
+		return;
+	}
+
+	patch_enable(patch);
 }
 
 static void install_setjmp(void)
@@ -189,66 +263,85 @@ static void install_setjmp(void)
 		"siglongjmp"
 	};
 
-	patch_result *results;
-	size_t results_cnt;
-
 	for (size_t i=0; i<array_size(setjmps); ++i) {
-		patch_op op = {
-			.type          = PATCH_OP_INSTALL,
-			.probe         = on_setjmp,
-			.addr.func_sym = setjmps[i],
-			.addr.insn_offset = 0,
-		};
-
-		ensure_patch(patch_queue, 0, &op);
+		uptr func;
+		resolve_function("libc.so*", setjmps[i], &func);
+		install_critical(setjmps[i], func, on_setjmp);
 	}
 
 	for (size_t i=0; i<array_size(longjmps); ++i) {
-		patch_op op = {
-			.type          = PATCH_OP_INSTALL,
-			.probe         = on_longjmp,
-			.addr.func_sym = longjmps[i],
-			.addr.insn_offset = 0,
-		};
-
-		ensure_patch(patch_queue, 0, &op);
+		uptr func;
+		resolve_function("libc.so*", longjmps[i], &func);
+		install_critical(longjmps[i], func, on_longjmp);
 	}
 
-	patch_commit(&results, &results_cnt);
+	(void) patch_commit();
+}
 
-	for (size_t i=0; i<results_cnt; ++i) {
-		if (PATCH_EEXIST != results[i].error) {
-			die("Errow while patching setjmp/longjmp: %d",
-			    results[i].error);
-		}
+static bool try_install(const char *function_sym, uptr function)
+{
+	struct patch_location location = {
+		.type        = PATCH_LOCATION_RANGE,
+		.direction   = PATCH_LOCATION_FORWARD,
+		.algorithm   = PATCH_LOCATION_FIRST,
+		.range.lower = function,
+		.range.upper = 0,
+	};
+
+	struct patch_exec_model exec_model = {
+		.type                    = PATCH_EXEC_MODEL_PROBE_RETURN,
+		.probe.read_registers    = 0,
+		.probe.write_registers   = 0,
+		.probe.clobber_registers = PATCH_REGS_ALL,
+		.probe.procedure         = &ftrace_mcount,
+		.probe.user_data         = strdup(function_sym),
+		.probe.free_user_data    = free,
+	};
+
+	patch_status err;
+	patch_t patch;
+	struct patch_location_results results;
+
+	err = patch_make(&location,
+			 &exec_model,
+			 PATCH_ABI_OS,
+			 &patch,
+			 &results);
+
+	if (PATCH_OK != err) {
+		fprintf(stderr,
+			"Could not patch function %s\n",
+			function_sym);
+		print_patch_location_results(&results);
+		patch_drop_location_results(&results);
+		free(exec_model.probe.user_data);
 	}
 
-	patch_drop_results(results, results_cnt);
+	return PATCH_OK == err;
 }
 
 static void install(void)
 {
 	char *func;
+	char *symbol_of;
 	size_t n;
 	ssize_t m;
-	patch_result *results;
-	size_t results_cnt;
-	size_t total, failure;
+	size_t total, success, failure, unresolve;
 
 	install_setjmp();
+
+	symbol_of = getenv("FTRACE_SYMBOL_OF");
 
 	func = NULL;
 	n    = 0;
 
-	total = 0;
+	total     = 0;
+	success   = 0;
+	failure   = 0;
+	unresolve = 0;
 	while (!feof(fsymbols)) {
 
-		patch_op op = {
-			.type          = PATCH_OP_INSTALL,
-			.probe         = mcount,
-		};
-
-		patch_err err;
+		uptr func_address;
 
 		m = getline(&func, &n, fsymbols);
 
@@ -262,48 +355,40 @@ static void install(void)
 			continue;
 		}
 
-		op.addr.func_sym = func;
-		op.user_data     = strdup(func);
-		op.free_user     = free;
+		++total;
 
-		err = patch_queue(PATCH_FENTRY, &op);
-
-		switch (err) {
-		case PATCH_OK:
-			++total;
-			break;
-		case PATCH_EFAIL:
-			/* Can't be instrumented because no return. */
-			free(op.user_data);
-			break;
-		case PATCH_EDWARF:
-			die("Can't resolve %s", func);
-			break;
-		default:
-			die("Unknown error %d", err);
-			break;
+		if (resolve_function(symbol_of, func, &func_address)) {
+			if (try_install(func, func_address)) {
+				++success;
+			} else {
+				++failure;
+			}
+		} else {
+			++unresolve;
 		}
 	}
 
-	patch_commit(&results, &results_cnt);
-	patch_drop_results(results, results_cnt);
-
-	failure = results_cnt;
+	(void) patch_commit();
 
 	free(func);
 	fclose(fsymbols);
 
-	fprintf(fout, "Successfully instrument %zu functions out of %zu (%f%%)\n",
-		total - failure,
+	fprintf(fout,
+		"Total:      %4zu \n"
+		"Success:    %4zu (%.2f%%)\n"
+		"Failure:    %4zu (%.2f%%)\n"
+		"Unresolved: %4zu (%.2f%%)\n",
 		total,
-		(total - failure) / (double)total);
+		success, 100 * success / cast(double, total),
+		failure, 100 * failure / cast(double, total),
+		unresolve, 100 * unresolve / cast(double, total));
 }
 
 __attribute__((destructor))
 static void fini(void)
 {
-	fclose(fout);
-	patch_fini();
+	(void) fclose(fout);
+	(void) patch_fini();
 }
 
 __attribute__((constructor))

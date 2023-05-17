@@ -4,8 +4,8 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
-#ifndef LIBPATCH_X86_64_PATCH_H
-#define LIBPATCH_X86_64_PATCH_H
+#ifndef LIBPATCH_ARCH_PATCH_H
+#define LIBPATCH_ARCH_PATCH_H
 
 #define PATCH_ARCH_GREGS_COUNT 15
 
@@ -247,9 +247,9 @@ struct patch_x86_64_amx_tiledata {
 
 };
 
-extern patch_err patch_x86_64_state_component(void *extended_states, uint8_t i, void **state, size_t *size);
+extern patch_status patch_x86_64_state_component(void *extended_states, uint8_t i, void **state, size_t *size);
 
-static inline patch_err patch_x86_64_x87_state(void *extended_states,
+static inline patch_status patch_x86_64_x87_state(void *extended_states,
 					       struct patch_x86_64_legacy **state)
 {
 	return patch_x86_64_state_component(extended_states,
@@ -258,7 +258,7 @@ static inline patch_err patch_x86_64_x87_state(void *extended_states,
 					    NULL);
 }
 
-static inline patch_err patch_x86_sse_state(void *extended_states,
+static inline patch_status patch_x86_sse_state(void *extended_states,
 					    struct patch_x86_64_legacy **state)
 {
 	return patch_x86_64_state_component(extended_states,
@@ -267,7 +267,7 @@ static inline patch_err patch_x86_sse_state(void *extended_states,
 					    NULL);
 }
 
-static inline patch_err patch_x86_avx_state(void *extended_states,
+static inline patch_status patch_x86_avx_state(void *extended_states,
 					    struct patch_x86_64_avx **state)
 {
 	return patch_x86_64_state_component(extended_states,
@@ -276,7 +276,7 @@ static inline patch_err patch_x86_avx_state(void *extended_states,
 					    NULL);
 }
 
-static inline patch_err patch_x86_mpx_bndregs_state(void *extended_states,
+static inline patch_status patch_x86_mpx_bndregs_state(void *extended_states,
 						    struct patch_x86_64_mpx_bndregs **state)
 {
 	return patch_x86_64_state_component(extended_states,
@@ -285,7 +285,7 @@ static inline patch_err patch_x86_mpx_bndregs_state(void *extended_states,
 					    NULL);
 }
 
-static inline patch_err patch_x86_mpx_bndcsr_state(void *extended_states,
+static inline patch_status patch_x86_mpx_bndcsr_state(void *extended_states,
 						   struct patch_x86_64_mpx_bndcsr **state)
 {
 	return patch_x86_64_state_component(extended_states,
@@ -294,7 +294,7 @@ static inline patch_err patch_x86_mpx_bndcsr_state(void *extended_states,
 					    NULL);
 }
 
-static inline patch_err patch_x86_avx512_opmask_state(void *extended_states,
+static inline patch_status patch_x86_avx512_opmask_state(void *extended_states,
 						      struct patch_x86_64_avx512_opmask **state)
 {
 	return patch_x86_64_state_component(extended_states,
@@ -303,7 +303,7 @@ static inline patch_err patch_x86_avx512_opmask_state(void *extended_states,
 					    NULL);
 }
 
-static inline patch_err patch_x86_avx512_zmm_hi256_state(void *extended_states, struct patch_x86_64_avx512_zmm_hi256 **state)
+static inline patch_status patch_x86_avx512_zmm_hi256_state(void *extended_states, struct patch_x86_64_avx512_zmm_hi256 **state)
 {
 	return patch_x86_64_state_component(extended_states,
 					    PATCH_X86_64_AVX512_ZMM_HI256_STATE,
@@ -311,7 +311,7 @@ static inline patch_err patch_x86_avx512_zmm_hi256_state(void *extended_states, 
 					    NULL);
 }
 
-static inline patch_err patch_x86_avx512_hi16_zmm_state(void *extended_states, struct patch_x86_64_avx512_hi16_zmm **state)
+static inline patch_status patch_x86_avx512_hi16_zmm_state(void *extended_states, struct patch_x86_64_avx512_hi16_zmm **state)
 {
 	return patch_x86_64_state_component(extended_states,
 					    PATCH_X86_64_AVX512_HI16_ZMM_STATE,
@@ -319,7 +319,7 @@ static inline patch_err patch_x86_avx512_hi16_zmm_state(void *extended_states, s
 					    NULL);
 }
 
-static inline patch_err patch_x86_64_pkru_state(void *extended_states, uint32_t *state)
+static inline patch_status patch_x86_64_pkru_state(void *extended_states, uint32_t *state)
 {
 	return patch_x86_64_state_component(extended_states,
 					    PATCH_X86_64_PKRU_STATE,

@@ -7,15 +7,23 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <sys/mman.h>
+#include <unistd.h>
 
-#include "core/internal.h"
+#include <dlfcn.h>
+
+#include "core/const.h"
+#include "core/global.h"
+#include "core/wxe.h"
+#include "mem/alloc.h"
 #include "mem/page-allocator.h"
+#include "sys/fs.h"
 
 struct map {
 	struct map *next;
 	void       *writable;
 	void       *executable;
-	char       *hijacked;
+	char       *path;
+	void       *handle;
 	u64         size;
 	off_t       offset;
 };
@@ -29,37 +37,47 @@ static struct map *maps_list;
 	(ALLOC_PAGE_WXORX | ALLOC_PAGE_FIXED | ALLOC_PAGE_HIJACK)
 
 static void make_map(void *executable, u64 size,
-		     off_t offset, char *hijacked)
+		     off_t offset, char *path, bool hijacked)
 {
 	struct map *map;
 	char name[128];
+	void *handle;
 
 	map = xmalloc(sizeof(struct map));
 
 	snprintf(name, sizeof(name), "wxe:%p", executable);
 
 	if (enable_wxe) {
+		if (hijacked) {
+			handle = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
+			if (!handle) {
+				return;
+			}
+		} else {
+			handle = NULL;
+		}
+		map->handle   = handle;
 		map->writable = alloc_page(name,
 					   ALLOC_PAGE_FLAGS,
 					   size / system_page_size,
 					   cast(uptr, executable),
 					   &map->executable);
 	} else {
+		map->handle     = NULL;
 		map->executable = executable;
 		map->writable   = executable;
 
 		if (mprotect(executable, size,
 			     PROT_READ | PROT_WRITE | PROT_EXEC) < 0) {
-			panic("mprotect() on %s: %m", hijacked);
+			panic("mprotect() on %s: %m", path);
 		}
 	}
 
-	map->size     = size;
-	map->hijacked = hijacked;
-	map->offset   = offset;
-
-	map->next = maps_list;
-	maps_list = map;
+	map->path   = path;
+	map->size   = size;
+	map->offset = offset;
+	map->next   = maps_list;
+	maps_list   = map;
 }
 
 static void restore_original_map(void *at, u64 size,
@@ -100,7 +118,7 @@ static void drop_map(struct map **pmap)
 	 */
 	if (enable_wxe) {
 		restore_original_map(map->executable, map->size,
-				     map->hijacked, map->offset);
+				     map->path, map->offset);
 	} else {
 		mprotect(map->executable, map->size,
 			 PROT_READ | PROT_EXEC);
@@ -110,24 +128,27 @@ static void drop_map(struct map **pmap)
 		munmap(map->writable, map->size);
 	}
 
-	if (map->hijacked) {
-		xfree(map->hijacked);
+	if (map->path) {
+		xfree(map->path);
+	}
+
+	if (map->handle) {
+		dlclose(map->handle);
 	}
 
 	xfree(map);
 }
 
-patch_err init_wxe(void)
+static patch_status refresh_wxe(void)
 {
 	FILE *fmaps;
 	char *line;
 	size_t n;
-	patch_err err;
+	patch_status ret = PATCH_BUG;
 
-	fmaps =	fopen("/proc/self/maps", "r");
+	ret = open_stream("/proc/self/maps", "r", &fmaps);
 
-	if (NULL == fmaps) {
-		err = PATCH_ESYS;
+	if (PATCH_OK != ret) {
 		goto out;
 	}
 
@@ -155,7 +176,7 @@ patch_err init_wxe(void)
 		 * mapping (rd == 5).
 		 */
 		if ('x' == ex_bit && rd >= 4) {
-			make_map(begin, end - begin, offset, path);
+			make_map(begin, end - begin, offset, path, path != NULL);
 		} else if (path) {
 			xfree(path);
 		}
@@ -163,10 +184,13 @@ patch_err init_wxe(void)
 
 	xfree(line);
 	fclose(fmaps);
-
-	err = PATCH_OK;
 out:
-	return err;
+	return ret;
+}
+
+patch_status init_wxe(void)
+{
+	return refresh_wxe();
 }
 
 void fini_wxe(void)
@@ -176,18 +200,22 @@ void fini_wxe(void)
 	}
 }
 
-bool wxe_fill_writable(struct wxe_addr *wxe)
+static inline bool in_map(void *begin, void *end, uptr exec)
 {
-	void *addr = wxe->ex;
+	return ((cast(uptr, begin) <= exec) &&
+		(exec < cast(uptr, end)));
+}
 
+bool do_find_write_page(uptr *wr, uptr exec)
+{
 	for_each_map(map) {
 
 		ptrdiff_t dist;
 
-		dist = addr - map->executable;
+		dist = cast(void*, exec) - map->executable;
 
 		if ((0 <= dist) && (cast(u64, dist) < map->size)) {
-			wxe->wr = map->writable + dist;
+			*wr = cast(uptr, map->writable + dist);
 			return true;
 		}
 	}
@@ -195,21 +223,57 @@ bool wxe_fill_writable(struct wxe_addr *wxe)
 	return false;
 }
 
-bool wxe_fill_executable(struct wxe_addr *wxe)
+bool find_write_page(uptr *wr, uptr exec)
 {
-	void *addr = wxe->wr;
-
-	for_each_map(map) {
-
-		ptrdiff_t dist;
-
-		dist = addr - map->writable;
-
-		if ((0 <= dist) && (cast(u64, dist) < map->size)) {
-			wxe->ex = map->executable + dist;
-			return true;
-		}
+	if (do_find_write_page(wr, exec)) {
+		return true;
 	}
 
-	return false;
+	refresh_wxe();
+
+	return do_find_write_page(wr, exec);
+}
+
+bool wxe_addresses_pair(struct wxe_addr *wxe, uptr exec)
+{
+	bool ok = find_write_page(&wxe->wr, exec);
+
+	if (ok) {
+		wxe->ex = exec;
+	}
+
+	return ok;
+}
+
+void wxe_addresses_init(struct wxe_addr *wxe)
+{
+	wxe->wr = 0;
+	wxe->ex = 0;
+}
+
+static void dump_map(struct map *map, FILE *fp)
+{
+	if (!map) {
+		return;
+	}
+
+	fprintf(fp,
+		"\t#:path        %s\n"
+		"\t#:path-offset 0x%jx\n"
+		"\t#:executable  %p-%p\n"
+		"\t#:writable    %p-%p\n",
+		map->path,
+		cast(intmax_t, map->offset),
+		map->executable, map->executable + map->size,
+		map->writable, map->writable + map->size);
+
+	fputc('\n', fp);
+
+	dump_map(map->next, fp);
+}
+
+void dump_wxe(FILE *fp)
+{
+	fputs("core/wxe:\n", fp);
+	dump_map(maps_list, fp);
 }

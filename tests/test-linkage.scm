@@ -1,10 +1,15 @@
-(use-modules (libpatch module)
-             (libpatch patch)
-             (ice-9 exceptions))
+(define-module (tests test-linkage)
+  #:use-module (libpatch patch)
+  #:use-module (system foreign-library)
+  #:use-module (srfi srfi-64))
 
-(test-begin "Linkage")
+(test-begin "linkage" 1)
 
-(test-error "Hidden symbols are not reachable" &patch-exception
-  (module-function "libpatch" "patch_init_arch"))
+(test-eq "Hidden symbols are not reachable"
+  'success
+  (catch 'misc-error
+    (lambda ()
+      (foreign-library-pointer "libpatch" "patch_init_arch"))
+    (const 'success)))
 
-(test-end "Linkage")
+(test-end "linkage")

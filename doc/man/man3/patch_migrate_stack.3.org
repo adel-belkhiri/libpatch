@@ -1,0 +1,48 @@
+#+TITLE: patch_migrate_stack
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_migrate_stack - migrate a stack to another task
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  patch_status patch_migrate_stack(patch_stack_t stack, patch_task_t destination);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_migrate_stack()* function moves _stack_ to _destination_ task.  After this
+  call, _stack_ can no longer be used by the calling thread, but only by the
+  _destination_ task, until it is migrated back to this thread.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   _stack_ has been migrated to _destination_.
+
+** PATCH_ERR_BAD_REF
+
+   * _stack_ is not a valid handle owned by the calling thread.
+
+   * _destination_ is not a valid task.  It is possible that it was valid upon
+     entering the function, but it became invalid because the underlying thread
+     died.
+
+** PATCH_ERR_INVAL
+
+   * _stack_ is the current stack of the calling thread.  The current stack can
+     not be migrated.  A switch of the current stack with
+     {{{REFMAN(patch_switch_stack,3)}}} is necessary.
+
+   * _stack_ is the system stack.  The system stack can not be migrated.     
+   
+* SEE ALSO
+  {{{REFMAN(patch_switch_stack,3)}}}
+  {{{REFMAN(libpatch,3)}}}

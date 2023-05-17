@@ -18,10 +18,11 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 #include <libpatch/patch.h>
 
-static void probe(struct patch_probe_context *ctx, bool ret);
+static void probe(struct patch_exec_context *ctx, u8 ret);
 extern int func(int x);
 
 #define die(FMT, ARGS...)				\
@@ -30,54 +31,88 @@ extern int func(int x);
 		exit(EXIT_FAILURE);			\
 	})
 
-#define ensure_patch(FN, ARGS...)		\
-	({					\
-		patch_err err = FN(ARGS);	\
-		if (PATCH_OK != err) {		\
-			die(#FN "(): %d", err); \
-		}				\
+#define ensure_patch(FN, ARGS...)					\
+	({								\
+		patch_status err = FN(ARGS);				\
+		if (PATCH_OK != err) {					\
+			fprintf(stderr, "error in " #FN "():\n");	\
+			print_libpatch_error();				\
+			exit(EXIT_FAILURE);				\
+		}							\
 	})
 
 static int exit_value = 0;
 
+static void print_libpatch_error(void)
+{
+	patch_status status;
+	struct patch_error err, *perr;
+
+	status = patch_last_error(&err);
+
+	if (PATCH_OK == status) {
+		return;
+	}
+
+	for (perr=&err; perr; perr=perr->next) {
+		fprintf(stderr,
+			"#:code %d #:origin %s #:irritant %s #:message %s\n",
+			perr->code, perr->origin, perr->irritant, perr->message);
+	}
+}
+
 static void install_probe(void)
 {
-	patch_result *results;
-	size_t results_count;
-	patch_op op = {
-		.type           = PATCH_OP_INSTALL,
-		.addr.func_sym = "func",
-		.probe          = probe,
-		.user_data      = &exit_value,
-	};
-	const patch_opt opts[] = {
+	const struct patch_option options[] = {
 		{
-			.what    = PATCH_OPT_WXE_BOOLEAN,
+			.type    = PATCH_OPT_ENABLE_WXE_BOOLEAN,
 			.boolean = false
 		},
 	};
 
-	ensure_patch(patch_init, opts, array_size(opts));
+	struct patch_location location = {
+		.type        = PATCH_LOCATION_RANGE,
+		.direction   = PATCH_LOCATION_FORWARD,
+		.algorithm   = PATCH_LOCATION_FIRST,
+		.range.lower = (uintptr_t)&func,
+		.range.upper = 0,
+	};
 
-	ensure_patch(patch_queue, PATCH_FENTRY, &op);
+	struct patch_exec_model exec_model = {
+		.type                    = PATCH_EXEC_MODEL_PROBE_RETURN,
+		.probe.read_registers    = 0,
+		.probe.write_registers   = 0,
+		.probe.clobber_registers = PATCH_REGS_ALL,
+		.probe.user_data         = &exit_value,
+		.probe.procedure         = &probe,
+	};
 
-	patch_commit(&results, &results_count);
+	patch_t patch;
 
-	if (results_count > 0) {
-		exit(EXIT_FAILURE);
-	}
+	ensure_patch(patch_init, options, array_size(options));
 
-	ensure_patch(patch_drop_results, results, results_count);
+	ensure_patch(patch_make,
+		     &location,
+		     &exec_model,
+		     PATCH_ABI_OS,
+		     &patch,
+		     NULL);
+
+	ensure_patch(patch_enable, patch);
+
+	(void) patch_commit();
+
+	(void) patch_dump(PATCH_DUMP_EVERYTHING, STDOUT_FILENO);
 }
 
-static void probe(struct patch_probe_context *ctx, bool ret)
+static void probe(struct patch_exec_context *ctx, u8 ret)
 {
 	(void)ret;
 
 	int *e;
 
 	printf("probe:\tx=%d\n",
-	       (int)ctx->gregs[PATCH_X86_64_RDI]);
+	       (int)ctx->general_purpose_registers[PATCH_X86_64_RDI]);
 
 	e = ctx->user_data;
 
@@ -102,7 +137,7 @@ int main(void)
 
 	assert(x == func(x));
 
-	ensure_patch(patch_fini);
+	(void) patch_fini();
 
 	assert(x == func(x));
 

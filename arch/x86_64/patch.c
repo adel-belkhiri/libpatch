@@ -829,7 +829,7 @@ static patch_err try_nop_jmp(struct patch_struct *patch)
 	    is_insn_bb_entry(patch, 1)) {
 
 		/* Alias */
-		off    = patch_insn(patch, 1)->bytes[0];
+		off    = cast(s8, patch_insn(patch, 1)->bytes[0]);
 		target = base + off;
 		err    = dwarf_acquire_hole(target, CALL_INSN_SIZE, &nop_begin, &nop_size);
 
@@ -839,7 +839,7 @@ static patch_err try_nop_jmp(struct patch_struct *patch)
 
 		/* Punning */
 		for (size_t i=0; i<array_size(fix_bytes); ++i) {
-			off    = fix_bytes[i];
+			off    = cast(s8, fix_bytes[i]);
 			target = base + off;
 			err    = dwarf_acquire_hole(target, CALL_INSN_SIZE,
 						    &nop_begin, &nop_size);

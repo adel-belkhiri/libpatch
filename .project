@@ -325,7 +325,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
   (with-working-directory conf:srcdir
     (system* "git" "archive"
              "--format=tar.gz"
-             "--prefix=/libpatch"
+             "--prefix=libpatch/"
              (string-append "--output=" conf:builddir "/libpatch.tar.gz")
              "HEAD"
              conf:srcdir)))

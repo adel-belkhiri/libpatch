@@ -113,7 +113,7 @@
   (popen program args
          #:output (or stdout (current-output-port))))
 
-(define* (invoke% header args stdout environment)
+(define* (invoke% header args stdout)
   (let ((real-args (filter string-not-null?
                            (append-map
                             (cut string-split <> #\space) args))))

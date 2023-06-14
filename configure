@@ -22,7 +22,7 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
  (system base target))
 
 (define (make-simple-action name value)
-  (lambda* (this-opt _value #:key variables #:allow-other-keys)
+  (lambda* (this-opt _ #:key variables #:allow-other-keys)
     (let ((var (assoc-ref variables name)))
       (if var
           (set-variable-value! var value)
@@ -106,6 +106,9 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
        (name "with-tracepoints")
        (value has-lttng-ust?))
       (variable
+       (name "build-benchmarks")
+       (value #t))
+      (variable
        (name "build-libftrace")
        (value has-lttng-ust?))
       (variable
@@ -154,7 +157,11 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
       (option
        (switch "without-dyninst")
        (synopsis "disable any usage of Dyninst for benchmarking")
-       (action (lambda _ (set! dyninst-allowed? #f)))))
+       (action (lambda _ (set! dyninst-allowed? #f))))
+      (option
+       (switch "without-benchmarks")
+       (synopsis "do not compile benchmarks")
+       (action (make-simple-action "build-benchmarks" #f))))
      %standard-directory-options))
    (templates
     (list

@@ -104,9 +104,14 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                 (make-exception-with-message
                  "Could not mmap shared memory")))))))))
 
+(define librt
+  (or (false-if-exception
+       (load-foreign-library "librt"))
+      (load-foreign-library "librt.so.1")))
+
 (define shm-unlink
   (let ((shm_unlink
-         (foreign-library-function "librt" "shm_unlink"
+         (foreign-library-function librt "shm_unlink"
                                    #:return-type int
                                    #:arg-types (list '*)
                                    #:return-errno? #t)))
@@ -125,7 +130,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 
 (define shm-open
   (let ((shm_open
-         (foreign-library-function "librt" "shm_open"
+         (foreign-library-function librt "shm_open"
                                    #:return-type int
                                    #:arg-types (list '* int int)
                                    #:return-errno? #t)))

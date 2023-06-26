@@ -1,7 +1,7 @@
 #ifndef LIBPATCH_CORE_TRACEPOINT_H
 #define LIBPATCH_CORE_TRACEPOINT_H
 
-#ifdef ENABLE_TRACEPOINTS
+#ifdef CONFIG_WITH_TRACEPOINTS
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Winline"

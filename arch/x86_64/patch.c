@@ -1165,6 +1165,20 @@ static size_t list_instruction_sizes_around(const struct patch_struct *patch,
 	return sizes_cnt;
 }
 
+static const char *fmt_algo(enum patch_arch_algo algo)
+{
+       switch (algo) {
+       case ARCH_ALGO_NONE:        return "none";
+       case ARCH_ALGO_FIT:         return "fit";
+       case ARCH_ALGO_PUNNING:     return "punning";
+       case ARCH_ALGO_ALIAS:       return "alias";
+       case ARCH_ALGO_NOP_JMP_FIT: return "nop-fit";
+       case ARCH_ALGO_NOP_JMP:     return "nop";
+       }
+
+       panic("Invalid algorithm: %d", algo);
+}
+
 patch_err make_patch_arch(struct patch_struct *patch)
 {
 	patch_err ret;

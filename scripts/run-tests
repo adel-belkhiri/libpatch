@@ -4,12 +4,31 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
- (config)
+ ((config) #:prefix conf:)
  (ice-9 format)
  (srfi srfi-1)
  (srfi srfi-26)
  (tools common))
 
+(define test-driver
+  (string-append conf:srcdir "/scripts/test-driver"))
+
+(define (run-test name)
+  (success-value
+   (system* test-driver
+            "--test-name" (string-append conf:srcdir "/" name)
+            "--log-file" (string-append conf:builddir "/" name ".log")
+            "--trs-file" (string-append conf:builddir "/" name ".trs")
+            "--brief=no"
+            (string-append
+             "--color-tests="
+             (if (getenv "NOCOLOR")
+                 "no"
+                 "yes")))))
+
 (define (main args)
   (ld-preload-asan)
-  (exit (fold logior 0 (map (cut run-test <>) (cdr args)))))
+  (exit
+   (fold logior 0
+         (map (cut run-test <>)
+              (cdr args)))))

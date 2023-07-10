@@ -235,24 +235,31 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
      "indirect-call.c")))
 
 (define native-tests
-  (map
-   (lambda (source)
-     (c-binary
-      (enabled? conf:toolchain-support-falign)
-      (inputs
-       (list (string-append "tests/natives/" source)
-             libpatch))
-      (cflags (list "-O0" "-g"
-                    "-falign-functions"
-                    "-falign-jumps"
-                    "-falign-labels"
-                    "-falign-loops"))
-      (ldflags (list "-Llib" rpath))
-      (libs (list "-pthread"))
-      (output
-       (string-append "tests/natives/" (basename source ".c")))))
-   '("stress.c"
-     "tail-call.c")))
+  (let ((maybe-sanitize-thread
+         (if conf:tsan-native-benchmarks
+             '("-fsanitize=thread")
+             '())))
+    (map
+     (lambda (source)
+       (c-binary
+        (enabled? conf:toolchain-support-falign)
+        (inputs
+         (list (string-append "tests/natives/" source)
+               libpatch))
+        (cflags
+         (append
+          (list "-O2 -g"
+                "-falign-functions"
+                "-falign-jumps"
+                "-falign-labels"
+                "-falign-loops")
+          maybe-sanitize-thread))
+        (ldflags (list "-Llib" rpath))
+        (libs (list "-pthread"))
+        (output
+         (string-append "tests/natives/" (basename source ".c")))))
+     '("stress.c"
+       "tail-call.c"))))
 
 (define every-outputs
   (append
@@ -289,9 +296,11 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
         "test-natives.scm"
         "test-op.scm"))))
 
-  (define test-driver (string-append conf:srcdir "/scripts/test-driver"))
+  (define test-driver
+    (string-append conf:srcdir "/scripts/test-driver"))
 
   (define (run-test name)
+    (ld-preload-asan)
     (mkdir-p (string-append conf:builddir "/tests"))
     (format #t ">>>>> Begin test-suite: ~a\n~!" name)
     (let ((ret

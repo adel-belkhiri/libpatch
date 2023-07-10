@@ -46,18 +46,38 @@
   (package/inherit libpatch/latest
     (name "libpatch-asan")
     (arguments
-     (append
-      `(#:phases
-       (modify-phases %standard-phases
-         (add-before 'configure 'configure-environment
-           (lambda _ (setenv "ASAN_OPTIONS" "verify_asan_link_order=0")))))
-      (substitute-keyword-arguments (package-arguments libpatch/latest)
-        ((#:configure-flags flags)
-         `(,@flags "CFLAGS=-O0 -ggdb3 -DDEBUG -fsanitize=address,alignment,bounds,bounds-strict,leak,null,signed-integer-overflow,undefined,vla-bound -ftrapv")))))
+     (substitute-keyword-arguments
+      (package-arguments libpatch/latest)
+      ((#:configure-flags flags)
+       `(,@flags "CFLAGS=-O2 -ggdb3 -DDEBUG -fsanitize=address,alignment,bounds,bounds-strict,leak,null,signed-integer-overflow,undefined,vla-bound -ftrapv"))))
+    (native-inputs
+     (modify-inputs (package-native-inputs libpatch/latest)
+       (prepend lcov tar guile-quickcheck)))))
+
+(define-public libpatch/ubsan
+  (package/inherit libpatch/latest
+    (name "libpatch-ubsan")
+    (arguments
+     (substitute-keyword-arguments
+      (package-arguments libpatch/latest)
+      ((#:configure-flags flags)
+       `(,@flags "CFLAGS=-fsanitize=undefined -fsanitize=shift-exponent -fsanitize=shift-base -fsanitize=integer-divide-by-zero -fsanitize=unreachable -fsanitize=vla-bound -fsanitize=null -fsanitize=return -fsanitize=signed-integer-overflow -fsanitize=bounds -fsanitize=bounds-strict -fsanitize=alignment -fsanitize=object-size -fsanitize=float-divide-by-zero -fsanitize=float-cast-overflow -fsanitize=nonnull-attribute -fsanitize=returns-nonnull-attribute -fsanitize=bool -fsanitize=enum -fsanitize=vptr -fsanitize=pointer-overflow -fsanitize=builtin -O2 -ggdb3 -DDEBUG"))))
+    (native-inputs
+     (modify-inputs (package-native-inputs libpatch/latest)
+       (prepend lcov tar guile-quickcheck)))))
+
+(define-public libpatch/tsan
+  (package/inherit libpatch/latest
+    (name "libpatch-tsan")
+    (arguments
+     (substitute-keyword-arguments
+      (package-arguments libpatch/latest)
+      ((#:configure-flags flags)
+       `(,@flags "--enable-tsan-on-native-benchmarks -O2 -ggdb3"))))
     (native-inputs
      (modify-inputs (package-native-inputs libpatch/latest)
        (prepend lcov tar guile-quickcheck)))))
 
 (define-public libpatch/test
   (package/inherit libpatch
-    (name "libpatch-test")))
+                   (name "libpatch-test")))

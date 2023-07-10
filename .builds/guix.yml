@@ -9,6 +9,14 @@ tasks:
         guix build
         --with-source=libpatch-asan=libpatch
         libpatch-asan
+    - libpatch-ubsan: >
+        guix build
+        --with-source=libpatch-ubsan=libpatch
+        libpatch-ubsan
+    - libpatch-tsan: >
+        guix build
+        --with-source=libpatch-tsan=libpatch
+        libpatch-tsan
     - libpatch-gcc-12: >
         guix build
         --with-source=libpatch-latest=libpatch

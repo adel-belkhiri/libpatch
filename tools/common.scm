@@ -1,4 +1,5 @@
 (define-module (tools common)
+  #:use-module ((config) #:prefix conf:)
   #:use-module (ice-9 popen)
   #:use-module (ice-9 textual-ports)
   #:export (setenv*
@@ -15,17 +16,23 @@
       (status:term-sig status)))
 
 (define (get-libasan-path)
-  (let* ((port (open-input-pipe "ldd libpatch.so | grep libasan | cut -d ' ' -f 3"))
-         (libasan-path (get-line port)))
-    (close-port port)
-    (if (eof-object? libasan-path)
-        #f
-        libasan-path)))
+  (call-with-values
+      (lambda ()
+        (pipeline `(("ldd" ,(string-append conf:builddir "/lib/libpatch.so" ))
+                    ("grep" "libasan")
+                    ("cut" "-d" " " "-f" "3"))))
+    (lambda (input output pids)
+      (let ((asan-path (get-line input)))
+        (close input)
+        (close output)
+        (if (eof-object? asan-path)
+            #f
+            asan-path)))))
 
 (define (ld-preload-asan)
   (let ((path (get-libasan-path)))
     (when path
       (setenv*
-       ("LD_PRELOAD" path)
-       ("LSAN_OPTIONS" (format #f "suppressions=~a/.lsan-suppress.txt"
-                               (getcwd)))))))
+       ("LIBPATCH_PRELOAD" path)
+       ("LSAN_OPTIONS"
+        (string-append "suppressions=" conf:srcdir "/.lsan-suppress.txt"))))))

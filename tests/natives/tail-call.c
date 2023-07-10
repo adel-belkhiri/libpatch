@@ -69,7 +69,7 @@ static void nothing(void)
 
 }
 
-__attribute__((optimize("O2")))
+__attribute__((optimize("O0")))
 __attribute__((noreturn))
 static void f5(void)
 {
@@ -78,7 +78,7 @@ static void f5(void)
 	exit(EXIT_SUCCESS);
 }
 
-__attribute__((optimize("O2")))
+__attribute__((optimize("O0")))
 static void f4(void)
 {
 	nothing();
@@ -87,28 +87,28 @@ static void f4(void)
 	nothing();
 }
 
-__attribute__((optimize("O2")))
+__attribute__((optimize("O0")))
 static int f3(void)
 {
 	nothing();
 	return 0;
 }
 
-__attribute__((optimize("O2")))
+__attribute__((optimize("O0")))
 static int f2(void)
 {
 	nothing();
 	return f3();
 }
 
-__attribute__((optimize("O2")))
+__attribute__((optimize("O0")))
 static int f1(void)
 {
 	nothing();
 	return f2();
 }
 
-__attribute__((optimize("O2")))
+__attribute__((optimize("O0")))
 static int f0(void)
 {
 	nothing();

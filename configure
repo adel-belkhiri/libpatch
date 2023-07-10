@@ -109,6 +109,9 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
        (name "build-benchmarks")
        (value #t))
       (variable
+       (name "tsan-native-benchmarks")
+       (value #f))
+      (variable
        (name "build-libftrace")
        (value has-lttng-ust?))
       (variable
@@ -146,6 +149,10 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
        (switch "disable-patch-coverage-build")
        (synopsis "do not build libpatch-coverage.so")
        (action (make-simple-action "build-libcoverage" #f)))
+      (option
+       (switch "enable-tsan-on-native-benchmarks")
+       (synopsis "enable TSAN for native benchmarks")
+       (action (make-simple-action "tsan-native-benchmarks" #t)))
       (option
        (switch "with-coverage")
        (synopsis "enable coverage of libpatch.so")
@@ -228,10 +235,10 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
                        (make-exception-with-irritants feature-name)
                        (make-exception-with-message
                         "Unknown feature")))))))
-            '(("build-libftrace" . "compile libftace.so")
+            '(("build-libftrace"   . "compile libftace.so")
               ("build-libcoverage" . "compile libpatch-coverage.so")
-              ("with-coverage" . "compile libpatch.so with -fprofile-arch")
-              ("with-tracepoints" . "compile libpatch.so with lttng-ust tracepoints"))))
+              ("with-coverage"     . "compile libpatch.so with -fprofile-arch")
+              ("with-tracepoints"  . "compile libpatch.so with lttng-ust tracepoints"))))
           (exit (if (null? errors)
                     EXIT_SUCCESS
                     EXIT_FAILURE)))))))

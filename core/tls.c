@@ -35,10 +35,13 @@ static void drop_tls_infos(struct tls_infos *infos, bool protect_list)
 	cds_list_for_each_entry_safe(co, tmp, &infos->coroutines, node) {
 		cds_list_del(&co->node);
 		if (infos->pcurrent != &co->ret_stack) {
-			xfree(co->ret_stack.infos);
+			drop_ret_infos(co->ret_stack.infos,
+				       co->ret_stack.len);
 		}
+
 		xfree(co);
 	}
+
 	if (protect_list) {
 		pthread_mutex_lock(&tls_infos_list_mutex);
 		cds_list_del(&infos->node);
@@ -48,10 +51,14 @@ static void drop_tls_infos(struct tls_infos *infos, bool protect_list)
 	}
 
 	if (infos->pcurrent != &(infos->default_ret_stack)) {
-		xfree(infos->default_ret_stack.infos);
+		drop_ret_infos(infos->default_ret_stack.infos,
+			       infos->default_ret_stack.len);
 	}
-	xfree(infos->current_ret_stack.infos);
-	xfree(infos);
+
+	drop_ret_infos(infos->current_ret_stack.infos,
+		       infos->current_ret_stack.len);
+
+	munmap(infos, system_page_size);
 }
 
 static void drop_tls_infos_when_thread_die(void *infos_raw)
@@ -66,9 +73,12 @@ static struct tls_infos *make_tls_infos(void)
 
 	size = sizeof(*infos);
 
-	size += pow2_padding(size, cache_l1_size);
+	size += pow2_padding(size, system_page_size);
 
-	infos = xmemalign(cache_l1_size, size);
+	infos = mmap(NULL, size,
+		     PROT_READ | PROT_WRITE,
+		     MAP_ANONYMOUS | MAP_PRIVATE,
+		     -1, 0);
 
 	infos->default_ret_stack.cnt   = 0;
 	infos->default_ret_stack.len   = 16;
@@ -131,7 +141,7 @@ void fini_tls(void)
 	pthread_key_delete(tls_infos_key);
 
 	/* Coupled with thread fence in core/tls.h */
-	__atomic_thread_fence(__ATOMIC_ACQUIRE);
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);
 	cds_list_for_each_entry_safe(infos, tmp, &tls_infos_list, node) {
 		drop_tls_infos(infos, false);
 	}

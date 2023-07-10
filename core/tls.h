@@ -7,6 +7,8 @@
 #ifndef LIBPATCH_CORE_TLS_H
 #define LIBPATCH_CORE_TLS_H
 
+#include <sys/mman.h>
+
 #include "libpatch/patch.h"
 
 #include "mem/alloc.h"
@@ -56,9 +58,20 @@ static inline struct ret_handler_info *make_ret_infos(size_t N)
 
 	size = N * sizeof(struct ret_handler_info);
 
-	size += pow2_padding(size, cache_l1_size);
+	size += pow2_padding(size, system_page_size);
 
-	return xmemalign(cache_l1_size, size);
+	return mmap(NULL, size,
+		    PROT_READ | PROT_WRITE,
+		    MAP_ANONYMOUS | MAP_PRIVATE,
+		    -1, 0);
+}
+
+static inline void drop_ret_infos(struct ret_handler_info *infos,
+				  size_t N)
+{
+	munmap(infos,
+	       pow2_padding(N * sizeof(struct ret_handler_info),
+			    system_page_size));
 }
 
 static inline void push_onto_ret_stack(struct ret_handler_stack *stack,
@@ -67,8 +80,10 @@ static inline void push_onto_ret_stack(struct ret_handler_stack *stack,
 	if (stack->cnt == stack->len) {
 
 		struct ret_handler_info *new_infos, *old_infos;
+		size_t old_len;
 
-		stack->len *= 2;
+		old_len    = stack->len;
+		stack->len = 2 * old_len;
 
 		new_infos = make_ret_infos(stack->len);
 		old_infos = stack->infos;
@@ -76,12 +91,12 @@ static inline void push_onto_ret_stack(struct ret_handler_stack *stack,
 		memcpy(new_infos, old_infos,
 		       stack->cnt * sizeof(struct ret_handler_info));
 
-		stack->infos= new_infos;
+		stack->infos = new_infos;
 
 		/* Coupled with thread fence in core/tls.c  */
-		__atomic_thread_fence(__ATOMIC_RELEASE);
+		__atomic_thread_fence(__ATOMIC_SEQ_CST);
 
-		xfree(old_infos);
+		drop_ret_infos(old_infos, old_len);
 	}
 
 	stack->infos[stack->cnt++] = *info;

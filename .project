@@ -269,7 +269,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
                libpatch))
         (cflags
          (append
-          (list "-O2 -g"
+          (list "-O2 -ggdb3"
                 "-falign-functions"
                 "-falign-jumps"
                 "-falign-labels"

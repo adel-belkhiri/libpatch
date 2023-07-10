@@ -305,7 +305,14 @@ static void drop_module_symbols_table(struct mod_sym_table *table)
 
 static char *get_exe(void)
 {
-	return realpath("/proc/self/exe", NULL);
+	char *exe = xmalloc(PATH_MAX);
+	exe = realpath("/proc/self/exe", exe);
+
+	if (!exe) {
+		panic("get_exe() - %m");
+	}
+
+	return exe;
 }
 
 static void reclaim_holes(struct mod_region *regions, size_t regions_cnt)
@@ -363,7 +370,7 @@ patch_err init_dwarf(char **dpaths, const char *filter_module)
 
 		regcomp(&preg, path, REG_NOSUB);
 
-		free(exe);
+		xfree(exe);
 	}
 
 	dwfl_getmodules(handle, make_module_symbols_table, &preg, 0);

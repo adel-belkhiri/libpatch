@@ -19,8 +19,6 @@
 
 #include <libpatch/patch.h>
 
-#include "dummy.h"
-
 #define die(FMT, ARGS...)				\
 	({						\
 		fprintf(stderr, FMT "\n", ##ARGS);	\
@@ -177,7 +175,6 @@ static void *spam_libpatch(void *nil)
 		patch_drop_results(results, results_cnt);
 		patch_uninstall_all();
 		patch_gc(PATCH_GC_ALL, PATCH_GC_PFLOW_SYNC);
-
 		sleep_for(delay_s, delay_ns);
 	}
 

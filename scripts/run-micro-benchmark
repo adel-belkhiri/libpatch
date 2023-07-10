@@ -32,8 +32,11 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 (define micro-benchmark-program
   (find-binary "micro"))
 
-(define micro-benchmark-no-patch-program
-  (find-binary "micro-no-patch"))
+(define micro-benchmark-for-dyninst
+  (find-binary "micro-for-dyninst"))
+
+(define micro-benchmark-for-gdb
+  (find-binary "micro-for-dyninst"))
 
 (define dyninst-wrapper
   (find-binary "dyninst"))
@@ -138,14 +141,14 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
     ((or "dyninst" "dyninst-ret")
      (run-benchmark% (list dyninst-wrapper
                            name
-                           micro-benchmark-no-patch-program
+                           micro-benchmark-for-dyninst
                            "base" loop thread)))
     ("gdb"
      (let ((gdbserver:port 55555))
        (run-benchmark%
         (list "gdbserver"
               (format #f ":~a" gdbserver:port)
-              micro-benchmark-program
+              micro-benchmark-for-gdb
               "base"
               loop thread)
         #:before-wait

@@ -216,8 +216,10 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
              now-count
              (cons
               (cons n
-                    (/ (- now-count last-count)
-                       (tick->ns (- now-tick last-tick))))
+                    (if (> now-count last-count)
+                        (/ (- now-count last-count)
+                           (tick->ns (- now-tick last-tick)))
+                        0))
               samples)))))))
 
 (define (run-benchmark patches threads spamming stack-depth duration frequency)
@@ -274,12 +276,15 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 
    `(("base" .
       ,(run-benchmark% "base" "base" "throughput"))
-
      ("dyninst" .
       ,(run-benchmark% "base" "dyninst"
                        "dyninst"
                        "dyninst-toggle"
-                       (find-binary "throughput-no-patch")))
+                       (find-binary "throughput-for-dyninst")))
+     ("gdb" .
+      ,(run-benchmark% "base" "gdb"
+                       "gdb-throughput"
+                       (find-binary "throughput-for-gdb")))
      ("libpatch" .
       ,(run-benchmark% "libpatch" "libpatch" "throughput")))))
 

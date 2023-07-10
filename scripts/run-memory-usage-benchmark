@@ -34,9 +34,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   (string-append cgroup-prefix "/" (current-cgroup)))
 
 (define (setup-cgroup)
-  (mkdir (cgroup-root))
-  (call-with-output-file (cgroup-file "memory.move_charge_at_immigrate")
-    (cut write #b11 <>)))
+  (mkdir (cgroup-root)))
 
 (define (%teardown-cgroup port)
   (let ((pid (get-line port)))
@@ -110,6 +108,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 
 (define MIN_DUMMY 1)
 (define MAX_DUMMY 32768)
+;(define MAX_DUMMY (* 2 4096))
 
 (define* (forward-usage in+out #:optional (sample? #t))
   (put-u8 (cdr in+out) 0)
@@ -135,13 +134,6 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 (define (run-benchmark)
   (letrec* ((min-dummy (number->string MIN_DUMMY))
             (max-dummy (number->string MAX_DUMMY))
-            (libpatch
-             (with-cgroup
-              "libpatch"
-              (lambda ()
-                (printf "Running Libpatch benchmark ..\n")
-                (monitor-command-rss-usage
-                 "memory-usage" min-dummy max-dummy))))
             (dyninst
              (with-cgroup
               "dyninst"
@@ -149,27 +141,25 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                 (printf "Running Dyninst benchmark ..\n")
                 (monitor-command-rss-usage
                  "dyninst-memory-usage" min-dummy max-dummy
-                 (find-binary "memory-usage-no-patch")))))
-            (diff (map
-                   (lambda (d l)
-                     (let ((dx (car d))
-                           (dy (cdr d))
-                           (lx (car l))
-                           (ly (cdr l)))
-                       (if (not (= dx lx))
-                           (raise-exception
-                            (make-exception
-                             (make-programming-error)
-                             (make-exception-with-irritants
-                              (list dx ll))
-                             (make-exception-with-message
-                              "X axis differ.")))
-                           (cons dx (- dy ly)))))
-                   dyninst
-                   libpatch)))
-    `(("libpatch" . ,libpatch)
-      ("dyninst" . ,dyninst)
-      ("difference" . ,diff))))
+                 (find-binary "memory-usage-for-dyninst")))))
+            (gdb
+             (with-cgroup
+              "gdb"
+              (lambda ()
+                (printf "Running GDB benchmark ..\n")
+                (monitor-command-rss-usage
+                 "gdb-memory-usage" min-dummy max-dummy
+                 (find-binary "memory-usage-for-gdb")))))
+            (libpatch
+             (with-cgroup
+              "libpatch"
+              (lambda ()
+                (printf "Running Libpatch benchmark ..\n")
+                (monitor-command-rss-usage
+                 "memory-usage" min-dummy max-dummy)))))
+    `(("dyninst" . ,dyninst)
+      ("gdb" . ,gdb)
+      ("libpatch" . ,libpatch))))
 
 (define (make-plot-script output series)
   (let ((script (make-tmpfile)))

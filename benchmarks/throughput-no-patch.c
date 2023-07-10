@@ -141,5 +141,3 @@ int main(int argc, char *argv[])
 
 	return do_main(argv[1], argv[2], argv[3]);
 }
-
-#include "dummy.h"

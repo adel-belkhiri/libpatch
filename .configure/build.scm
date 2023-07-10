@@ -27,6 +27,7 @@
             c-binary
             c-toolchain
             clean!
+            generate-file
             guile-module
             install!
             parallel-build?
@@ -36,7 +37,8 @@
 
 ;;; Configurations.
 (define base-cppflags (make-parameter '()))
-(define base-cflags (make-parameter '("-O2" "-g" "-Wall" "-Wextra" "-Werror")))
+(define base-cflags (make-parameter
+                     '("-O2" "-g" "-Wall" "-Wextra" "-Werror")))
 (define base-ldflags (make-parameter '()))
 (define base-libs (make-parameter '()))
 
@@ -174,6 +176,26 @@
   (lock
    #:getter lock-of
    #:init-thunk make-mutex))
+
+(define-configure-class <generate-file> (<buildable>))
+
+(define-method (build (this <generate-file>)
+                      (inputs <list>)
+                      (output <string>))
+  (system* (car inputs) output))
+
+(define-method (initialize (this <generate-file>) initargs)
+  (next-method)
+  (set! (inputs-of this)
+        (map
+         (lambda (input)
+           (cond
+            ((string? input)
+             (string-append (srcdir) "/" input))
+            (else input)))
+         (inputs-of this)))
+  (set! (output-of this)
+        (string-append (builddir) "/" (output-of this))))
 
 (define-configure-class <guile-module> (<buildable>)
   (load-paths
@@ -453,41 +475,53 @@
                       (inputs <list>)
                       (output <string>))
   (mkdir-p (dirname output))
-  (cond
-   ((c-binary-shared? this)
-    (invoke
-     (format #f "LINK\t~a" output)
-     (list (toolchain-of this)
-           (c-binary-cppflags this)
-           diagnostics-color
-           (c-binary-cflags this)
-           (c-binary-ldflags this)
-           (if (c-binary-library? this)
-               (list "-shared")
-               '())
-           "-o" output
-           (map (lambda (input)
-                  (match-glob input
-                    (("*.o") input)
-                    (("*.so")
-                     (string-replace-substring
-                      (basename input ".so")
-                      "lib" "-l"))
-                    (else
-                     (raise-exception
-                      (make-exception
-                       (make-external-error)
-                       (make-exception-with-irritants input)
-                       (make-exception-with-message
-                        "Unsupported input for C binary"))))))
-                inputs)
-           (c-binary-libs this))))
-   (else
-    (raise-exception
-     (make-exception
-      (make-programming-error)
-      (make-exception-with-message
-       "Static C binary is not currently supported"))))))
+  (invoke
+   (format #f "LINK\t~a" output)
+   (if (c-binary-shared? this)
+       (list (toolchain-of this)
+             (c-binary-cppflags this)
+             diagnostics-color
+             (c-binary-cflags this)
+             (c-binary-ldflags this)
+             (if (c-binary-library? this)
+                 (list "-shared")
+                 '())
+             "-o" output
+             (map (lambda (input)
+                    (match-glob input
+                      (("*.o" "*.s" "*.S") input)
+                      (("*.so")
+                       (string-replace-substring
+                        (basename input ".so")
+                        "lib" "-l"))
+                      (else
+                       (raise-exception
+                        (make-exception
+                         (make-external-error)
+                         (make-exception-with-irritants input)
+                         (make-exception-with-message
+                          "Unsupported input for C binary"))))))
+                  inputs)
+             (c-binary-libs this))
+       (list (toolchain-of this)
+             (c-binary-cppflags this)
+             diagnostics-color
+             (c-binary-cflags this)
+             (c-binary-ldflags this)
+             "-static"
+             "-o" output
+             (map (lambda (input)
+                    (match-glob input
+                      (("*.o" "*.s" "*.S") input)
+                      (else
+                       (raise-exception
+                        (make-exception
+                         (make-external-error)
+                         (make-exception-with-irritants input)
+                         (make-exception-with-message
+                          "Unsupported input for C binary"))))))
+                  inputs)
+             (c-binary-libs this)))))
 
 (define-method (require (this <buildable>))
 
@@ -565,7 +599,7 @@
   (let ((file (output-of this)))
     (when (file-exists? file)
       (format (current-output-port)
-        "\tRM\t~a\n" file)
+              "\tRM\t~a\n" file)
       (false-if-exception (delete-file file)))))
 
 (define-method (clean! (stuffs <list>))

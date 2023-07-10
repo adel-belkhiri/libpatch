@@ -1,0 +1,86 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+;; SPDX-License-Identifier: GPL-3.0-or-later
+;;
+;; Copyright (c) 2023 Olivier Dion <odion@efficios.com>
+;;
+;; Commentary:
+;;
+;;
+;;
+;; Code:
+
+(use-modules
+ (ice-9 binary-ports)
+ (ice-9 match)
+ (ice-9 textual-ports)
+ (srfi srfi-1)
+ (srfi srfi-26))
+
+(define (main args)
+  (match args
+    ((_ min-dummy max-dummy prog-name)
+     (let* ((min-dummy (string->number min-dummy))
+            (max-dummy (string->number max-dummy))
+            (commands
+             (list->vector
+              (unfold
+               (cut = <> max-dummy)
+               (cut format #f "ftrace dummy_~a" <>)
+               1+
+               0))))
+       (match (pipe)
+         ((gdb-input . our-output)
+          (letrec* ((null-dev (open-output-file "/dev/null"))
+                    (gdbserver:port 55555)
+                    (prog-pid (spawn "gdbserver"
+                                     (list "gdbserver"
+                                           (format #f ":~a" gdbserver:port)
+                                           prog-name)
+                                     #:input (open-input-file "/dev/null")
+                                     #:output null-dev
+                                     #:error null-dev))
+                    (gdb-pid (spawn "gdb" (list
+                                           "gdb"
+                                           prog-name
+                                           "--init-eval-command=set non-stop on"
+                                           "--init-eval-command=set sysroot"
+                                           (format #f "--eval-command=target remote :~a" gdbserver:port))
+                                    #:input gdb-input
+                                    #:output  null-dev
+                                    #:error null-dev))
+                    (ask-gdb (lambda (something)
+                               (put-string our-output something)
+                               (put-char our-output #\newline)
+                               (force-output our-output)))
+                    (teardown (lambda ()
+                                (kill prog-pid SIGTERM)
+                                (kill gdb-pid SIGTERM)
+                                (waitpid prog-pid)
+                                (waitpid gdb-pid)
+                                (exit 0))))
+            (sigaction SIGTERM
+              (lambda _
+                (teardown)))
+
+            (ask-gdb "break main")
+            (ask-gdb "continue")
+;            (ask-gdb "tstart")
+
+            (define (patch! from to)
+              (get-u8 (current-input-port))
+              (let lp ((k from))
+                (unless (= k to)
+                  (ask-gdb (vector-ref commands k))
+                  (lp (1+ k))))
+              (put-u8 (current-output-port) 0)
+              (force-output (current-output-port))
+              to)
+
+            (let lp ((k (patch! 0 min-dummy)))
+              (unless (= k max-dummy)
+                (lp (patch! k (* 2 k)))))
+            (teardown))))))))

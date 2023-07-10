@@ -164,7 +164,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
   (let ((dummy
          (generate-file
           (enabled? #t)
-          (inputs (list "build-aux/gen-dummy"))
+          (inputs (list "scripts/gen-dummy"))
           (output "benchmarks/dummy.s"))))
     (append-map
      (lambda (source+libs)

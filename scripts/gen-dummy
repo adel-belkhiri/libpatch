@@ -1,0 +1,29 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+(use-modules
+ (ice-9 format))
+
+(define (main args)
+  (call-with-output-file (cadr args)
+    (lambda (port)
+      (format port "\t.text\n")
+      (let lp ((i 0))
+        (unless (= i 32768)
+          (format port "\
+~/.global dummy_~a
+~/.type dummy_~a, %function
+" i i)
+          (lp (1+ i))))
+      (let lp ((i 0))
+        (unless (= i 32768)
+          (format port "\
+dummy_~a:
+~/call main
+~/ret
+~/.size dummy_~a, .-dummy_~a
+"
+                  i i i)
+          (lp (1+ i)))))))

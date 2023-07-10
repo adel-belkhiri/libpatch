@@ -182,7 +182,8 @@
 (define-method (build (this <generate-file>)
                       (inputs <list>)
                       (output <string>))
-  (system* (car inputs) output))
+  (invoke (format #f "GEN\t~a" output)
+          (append inputs (list output))))
 
 (define-method (initialize (this <generate-file>) initargs)
   (next-method)

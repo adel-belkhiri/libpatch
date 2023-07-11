@@ -18,4 +18,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   (prepend-to-env "C_INCLUDE_PATH" "@srcdir@/include")
   (prepend-to-env "CC" "@CC@")
   (setenv "GUILE_AUTO_COMPILE" "0")
+  (setenv "LSAN_OPTIONS"
+          "suppressions=@srcdir@/.lsan-suppress.txt")
+  (setenv "ASAN_OPTIONS"
+          "verify_asan_link_order=false")
   (exit (status:exit-val (apply system* (cdr args)))))

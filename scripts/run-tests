@@ -27,7 +27,6 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                  "yes")))))
 
 (define (main args)
-  (ld-preload-asan)
   (exit
    (fold logior 0
          (map (cut run-test <>)

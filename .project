@@ -321,7 +321,6 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
     (string-append conf:srcdir "/scripts/test-driver"))
 
   (define (run-test name)
-    (ld-preload-asan)
     (mkdir-p (string-append conf:builddir "/tests"))
     (format #t ">>>>> Begin test-suite: ~a\n~!" name)
     (let ((ret

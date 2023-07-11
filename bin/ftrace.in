@@ -30,15 +30,10 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
    ":" 'infix))
 
 (define (get-ldpreload)
-  (let ((ld-preload (getenv "LD_PRELOAD"))
-        (prepend-preload (getenv "LIBPATCH_PRELOAD")))
-    (let ((preload-ftrace
-           (if prepend-preload
-               (string-append prepend-preload ":" "libpatch-ftrace.so")
-               "libpatch-ftrace.so")))
-      (if ld-preload
-          (string-append "LD_PRELOAD=" preload ":" preload-ftrace)
-          (string-append "LD_PRELOAD=" preload-ftrace)))))
+  (let ((ld-preload (getenv "LD_PRELOAD")))
+    (if ld-preload
+        (string-append "LD_PRELOAD=" ld-preload ":" "libpatch-ftrace.so")
+        (string-append "LD_PRELOAD=" "libpatch-ftrace.so"))))
 
 (define* (run-command cmd args #:key debug? perf?)
   (maybe-setenv "FTRACE_SYMBOLS" "symbols.txt")

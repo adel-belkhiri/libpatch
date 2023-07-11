@@ -179,7 +179,7 @@ int main(void)
 	if (max_loop_env) {
 		max_loop = atoll(max_loop_env);
 	} else {
-		max_loop = 50;
+		max_loop = 5000;
 	}
 
 	setup_signal();

@@ -24,6 +24,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
 (environ
  (cons*
   "GUILE_AUTO_COMPILE=0"
+  "ASAN_OPTIONS=verify_asan_link_order=false"
   (string-append "GUILE_EXTENSIONS_PATH=" conf:builddir "/lib")
   conf:environ))
 

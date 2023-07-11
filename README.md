@@ -23,6 +23,9 @@ usage.  However, if you are using Guix, simply do:
 
 to have a shell setup for development.
 
+For other distros, check under `.builds` to see if there is a list of package to
+install for it.
+
 ### Runtime
 
 - capstone
@@ -44,7 +47,6 @@ to have a shell setup for development.
 - git
 - guix
 - lcov
-- guile-quickcheck (test fuzzing)
 - lttng-ust
 - perf
 
@@ -52,47 +54,8 @@ to have a shell setup for development.
 
 ### Build system
 
-Keep it simple by using a single Makefile.  Architecture dependent sources
-should be set under `arch/ARCH` and `include/libpatch/ARCH`.
-
-Here's the workflow for hacking
-
-```sh
-# Configure
-./configure [OPTION]... [VAR=VALUE]...
-
-# User configuration
-cat -> .local.mk
-
-# Compile
-make
-
-# Test
-make check
-make check-nocolor
-make check-fuzz
-
-# Reproducible build with Guix
-make guix-build
-
-# Coverage
-make coverage-html
-make coverage-summary.txt
-
-# Clean whole project
-make clean
-
-# Installation
-make install
-
-# Documentation
-make pdf
-make html
-make info
-```
-
-You can customize the build using `.local.mk`. `.config.mk` is reserved for the
-configuration script.
+Custom build system written in Guile.  The build system mimics GNU auto-tools with
+the classic `configure`, `make`, `make install`.
 
 ### Emacs
 

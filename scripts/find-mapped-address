@@ -1,0 +1,53 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+(use-modules
+ (ice-9 format)
+ (ice-9 match)
+ (ice-9 rdelim))
+
+(define (address-in-map? address candidate)
+  (call-with-input-string candidate
+    (lambda (port)
+      (let ((addresses (read-delimited " " port)))
+        (match (string-split addresses #\-)
+          ((lower upper)
+           (let ((lower (string->number lower 16))
+                 (upper (string->number upper 16)))
+             (and
+              (<= lower address)
+              (< address upper)))))))))
+
+(define (found-mapped-address address candidate)
+  (format (current-output-port)
+          "Address 0x~x is mapped at: ~a\n" address candidate)
+  (exit #t))
+
+(define (find-mapped-address address pid)
+  (call-with-input-file (format #f "/proc/~a/maps" pid)
+    (lambda (maps)
+      (let lp ()
+        (let ((candidate (read-line maps)))
+          (unless (eof-object? candidate)
+            (if (address-in-map? address candidate)
+                (found-mapped-address address candidate)
+                (lp))))))))
+
+(define (usage exit-value)
+  (format (current-error-port) "\
+Usage: ~a ADDRESS PID
+Find which mapping is ADDRESS in for process PID.
+"
+          (car (program-arguments)))
+  (exit exit-value))
+
+(define (main args)
+  (match args
+    ((_ ... (or "-h" "--help"))
+     (usage #t))
+    ((_ address pid)
+     (find-mapped-address (string->number address) pid))
+    (_ (usage #f)))
+  (exit #f))

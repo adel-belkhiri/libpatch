@@ -20,12 +20,6 @@
 
 using namespace std;
 
-static void usage(const char *prog)
-{
-    fprintf(stderr, "Usage: %s HOW PATH [ARGS...]\n", prog);
-    exit(EXIT_FAILURE);
-}
-
 static BPatch_funcCallExpr make_snippet(BPatch_process *process,
                                         const char *probe)
 {

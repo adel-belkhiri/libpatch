@@ -95,7 +95,7 @@ static std::vector<BPatch_point*> get_spam_points(BPatch_image *image)
     return points;
 }
 
-static void instrument_simple(BPatch &bpatch, BPatch_process *process)
+static void instrument_simple(BPatch_process *process)
 {
     std::vector<BPatch_function*> targets;
 
@@ -109,7 +109,7 @@ static void instrument_simple(BPatch &bpatch, BPatch_process *process)
     process->insertSnippet(snippet, *points, BPatch_callBefore);
 }
 
-static void instrument_ret(BPatch &bpatch, BPatch_process *process)
+static void instrument_ret(BPatch_process *process)
 {
     std::vector<BPatch_function*> targets;
 
@@ -184,9 +184,9 @@ static int instrument(const char *how, const char *path, char **argv)
     }
 
     if (0 == strcmp(how, "dyninst")) {
-        instrument_simple(bpatch, process);
+        instrument_simple(process);
     } else if (0 == strcmp(how, "dyninst-ret")) {
-        instrument_ret(bpatch, process);
+        instrument_ret(process);
     } else if (0 == strcmp(how, "dyninst-toggle")) {
 
 	struct sigaction act;

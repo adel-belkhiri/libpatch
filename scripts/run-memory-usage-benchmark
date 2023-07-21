@@ -15,7 +15,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (srfi srfi-26)
  (srfi srfi-37)
  (tools benchmark-utils)
- (tools utils))
+ (tools fs))
 
 ;;; cgroup utilities.
 (define cgroup-prefix

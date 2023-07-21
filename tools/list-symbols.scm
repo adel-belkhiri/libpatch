@@ -42,7 +42,7 @@ END {
 
 (define (debuginfod-find/fallback path)
   (let ((commands `(("find" "-L" ,@(get-lib-debug-paths)
-                     "-iname" ,(string-append path "*.debug"))
+                     "-name" ,(string-append path "*.debug"))
                     ("head" "-1"))))
     (call-with-values
         (lambda () (pipeline commands))
@@ -70,7 +70,12 @@ END {
           (cond
            ((list-index (negate success?) (reverse pids)) =>
             (lambda (failed-at)
-              (&command-error! (list-ref commands failed-at))))
+              (raise-exception
+               (make-exception
+                (make-external-error)
+                (make-exception-with-irritants
+                 (list-ref commands failed-at))
+                (make-exception-with-message "Command failed")))))
            ((string-null? symbols)
             (raise-exception
              (make-exception
@@ -83,7 +88,7 @@ END {
 
 (define (list-symbols path)
   (let ((path (or (debuginfod-find path)
-                  (debuginfod-find/fallback path))))
+                  (debuginfod-find/fallback (basename path)))))
     (if path
         (list-symbols% path)
         (raise-exception

@@ -17,7 +17,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (system foreign)
  (system foreign-library)
  (tools benchmark-utils)
- (tools utils))
+ (tools fs))
 
 (define PROT_READ #x01)
 (define PROT_WRITE #x02)

@@ -278,27 +278,28 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
              '("-fsanitize=thread")
              '())))
     (map
-     (lambda (source)
-       (c-binary
-        (enabled? conf:toolchain-support-falign)
-        (inputs
-         (list (string-append "tests/natives/" source)
-               libpatch))
-        (cflags
-         (append
-          (list "-O3 -ggdb3"
-                "-falign-functions"
-                "-falign-jumps"
-                "-falign-labels"
-                "-falign-loops")
-          maybe-sanitize-thread))
-        (ldflags (list "-Llib" "-rdynamic" rpath))
-        (libs (list "-pthread"))
-        (output
-         (string-append "tests/natives/" (basename source ".c")))))
-     '("stress.c"
-       "stress-gc.c"
-       "tail-call.c"))))
+     (match-lambda
+       ((source extra-cflags)
+        (c-binary
+         (enabled? conf:toolchain-support-falign)
+         (inputs
+          (list (string-append "tests/natives/" source)
+                libpatch))
+         (cflags
+          (append
+           (list "-O3 -ggdb3"
+                 "-falign-functions"
+                 "-falign-jumps"
+                 "-falign-labels"
+                 "-falign-loops")
+           extra-cflags))
+         (ldflags (list "-Llib" "-rdynamic" rpath))
+         (libs (list "-pthread"))
+         (output
+          (string-append "tests/natives/" (basename source ".c"))))))
+     `(("stress.c" ,maybe-sanitize-thread)
+        ("stress-gc.c" ,maybe-sanitize-thread)
+        ("tail-call.c" ())))))
 
 (define manpages
   (map

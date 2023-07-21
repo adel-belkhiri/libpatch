@@ -5,27 +5,10 @@
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
   #:use-module (srfi srfi-64)
-  #:use-module (tools list-symbols))
+  #:use-module (tools list-symbols)
+  #:use-module (tools fs))
 
-;; These coreutils commands do not require stdin.
-(define coreutils-binaries
-  '("date"
-    "df"
-    "dir"
-    "env"
-    "hostid"
-    "id"
-    "ls"
-    "nproc"
-    "printenv"
-    "sync"
-    ("uname" "--all")
-    "users"
-    "vdir"
-    "who"
-    "whoami"))
-
-(define* (ftrace name
+(define* (ftrace name path
                  #:key
                  (command name)
                  (symbol-of name))
@@ -42,7 +25,7 @@
                            "/tmp/libpatch-test-ftrace-" name "-XXXXXX")))
       (chmod symbols-file (logand #o660 (lognot (umask))))
       (parameterize ((current-output-port symbols-file))
-        (list-symbols name))
+        (list-symbols path))
       (seek symbols-file 0 SEEK_SET)
       (setenv "FTRACE_SYMBOLS" (port-filename symbols-file)))
     (lambda ()
@@ -55,30 +38,41 @@
 
 (when (getenv "LIBPATCH_SKIP_INTEGRATION_TESTS")
   (test-skip "ftrace"))
-(test-begin "ftrace" (+ 2 (length coreutils-binaries)))
+(test-begin "ftrace" 17)
 
 (define-syntax-rule (test-ftrace name rest ...)
   (test-eq name
     0 (ftrace name rest ...)))
 
-(test-ftrace "make"
+(test-ftrace "make" (find-binary "make")
              #:command '("make" "--always-make" "--dry-run"))
 
-(test-ftrace "libguile"
+(test-ftrace "guile" (find-library "libguile-3.0.so")
              #:symbol-of "libguile*"
              #:command '("guile" "--no-auto-compile" "-c"
                          "(map 1+ (iota 1000000)) (display \"finish\") (newline)"))
 
-(test-begin "coreutils" (length coreutils-binaries))
+(test-begin "coreutils" 15)
 
-(for-each
- (lambda (cmd)
-   (if (list? cmd)
-       (test-ftrace (car cmd)
-                    #:command cmd)
-       (test-ftrace cmd
-                    #:command (list cmd))))
- coreutils-binaries)
+(define-syntax-rule (test-coreutils command args ...)
+  (test-ftrace command (find-binary command)
+               #:command (list command args ...)))
+
+(test-coreutils "date")
+(test-coreutils "df")
+(test-coreutils "dir")
+(test-coreutils "env")
+(test-coreutils "hostid")
+(test-coreutils "id")
+(test-coreutils "ls")
+(test-coreutils "nproc")
+(test-coreutils "printenv")
+(test-coreutils "sync")
+(test-coreutils "uname" "--all")
+(test-coreutils "users")
+(test-coreutils "vdir")
+(test-coreutils "who")
+(test-coreutils "whoami")
 
 (test-end "coreutils")
 

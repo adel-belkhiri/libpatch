@@ -38,10 +38,14 @@ void fini_global(void)
 {
 	char **path;
 
-	assert(cds_hlist_empty(all_patches));
+	for (size_t k=0; k<hash_table_bucket_count; ++k) {
+		assert(cds_hlist_head_empty(&all_patches[k]));
+	}
 	xfree(all_patches);
 
-	assert(cds_hlist_empty(patches_addresses_lookup));
+	for (size_t k=0; k<hash_table_bucket_count; ++k) {
+		assert(cds_hlist_head_empty(&patches_addresses_lookup[k]));
+	}
 	xfree(patches_addresses_lookup);
 
 	buf_for_each(path, debuginfo_paths) {

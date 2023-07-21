@@ -615,8 +615,8 @@ static bool acquire_pool_trampoline(size_t padding,
 			target = pool->exec + (i * system_page_size) + 64ul * (k + rest - 1ul);
 			offset = target - base;
 
-			assert(offset >= MAX_NEG_JMP_REL);
-			assert(offset <= MAX_POS_JMP_REL);
+			assert(offset >= ARCH_MAX_NEG_JMP_REL);
+			assert(offset <= ARCH_MAX_POS_JMP_REL);
 
 			if (!match_uptocache(pat, offset)) {
 				goto next;

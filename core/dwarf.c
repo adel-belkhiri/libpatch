@@ -105,12 +105,6 @@ static void drop_module(struct dw_module *mod)
 	xfree(mod);
 }
 
-static bool address_in_function(uptr addr, const struct dw_function *func)
-{
-	return ((func->addr <= addr) &&
-		(addr < (func->addr + func->size)));
-}
-
 static bool address_in_module(uptr addr, const struct dw_module *mod)
 {
 	return (mod->begin <= addr) && (addr < mod->end);
@@ -258,6 +252,8 @@ static int add_module(Dwfl_Module *dwfl_mod, void **userdata,
 		      const char *modname, Dwarf_Addr start,
 		      void *count_raw)
 {
+	(void) userdata;
+
 	Dwarf_Addr end;
 	struct dw_module *mod;
 	size_t symbols_cnt;

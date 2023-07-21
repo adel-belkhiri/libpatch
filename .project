@@ -258,15 +258,11 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
   (map
    (lambda (source)
      (c-binary
-      (enabled? conf:toolchain-support-falign)
+      (enabled? #t)
       (inputs
        (list (string-append "examples/" source)
              libpatch))
-      (cflags (list "-O0" "-g"
-                    "-falign-functions"
-                    "-falign-jumps"
-                    "-falign-labels"
-                    "-falign-loops"))
+      (cflags (list "-O3" "-g"))
       (ldflags (list "-Llib" "-rdynamic" rpath))
       (output
        (string-append "examples/" (basename source ".c")))))
@@ -281,17 +277,13 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
      (match-lambda
        ((source extra-cflags)
         (c-binary
-         (enabled? conf:toolchain-support-falign)
+         (enabled? #t)
          (inputs
           (list (string-append "tests/natives/" source)
                 libpatch))
          (cflags
           (append
-           (list "-O3 -ggdb3"
-                 "-falign-functions"
-                 "-falign-jumps"
-                 "-falign-labels"
-                 "-falign-loops")
+           (list "-O3 -ggdb3")
            extra-cflags))
          (ldflags (list "-Llib" "-rdynamic" rpath))
          (libs (list "-pthread"))

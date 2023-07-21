@@ -70,6 +70,11 @@ static void ensure_values(int expected[2 * COUNT])
 	}
 }
 
+void nothing(void)
+{
+
+}
+
 __attribute__((noreturn))
 void f5(void)
 {
@@ -87,21 +92,25 @@ void f4(void)
 
 int f3(void)
 {
+	nothing();
 	return 0;
 }
 
 int f2(void)
 {
+	nothing();
 	return f3();
 }
 
 int f1(void)
 {
+	nothing();
 	return f2();
 }
 
 int f0(void)
 {
+	nothing();
 	return f1();
 }
 

@@ -39,6 +39,10 @@ void make_module_arch(struct dw_module *mod)
 void drop_module_arch(struct dw_module *mod)
 {
 	(void) mod;
+
+	if (mod->arch.holes) {
+		buf_del(mod->arch.holes);
+	}
 }
 
 static struct region *find_module_hole(struct dw_module *mod, uptr target)

@@ -1,13 +1,15 @@
 image: debian/sid
 packages:
     - coreutils
+    - debuginfod
+    - elfutils
     - findutils
+    - gawk
     - gcc
-    - gdb
-    - gdbserver
     - guile-3.0-dev
     - libcapstone-dev
     - libdw-dev
+    - liblttng-ust-dev
     - libunwind-dev
     - liburcu-dev
     - make
@@ -15,7 +17,7 @@ packages:
 sources:
     - https://git.sr.ht/~old/libpatch
 environment:
-    LIBPATCH_SKIP_INTEGRATION_TESTS: true
+    DEBUGINFOD_URLS: "https://debuginfod.debian.net"
     LIBPATCH_STRESS_MAX_LOOP: 50
 tasks:
     - configure: |

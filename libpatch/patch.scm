@@ -541,7 +541,7 @@
 (define* (resolve success failure function #:key module (address? #t) (size? #t))
   (letrec* ((module* (or (and=> module string->pointer) %null-pointer))
             (function* (string->pointer function))
-            (function-address (and (make-bytevector (sizeof uintptr_t))))
+            (function-address (and address? (make-bytevector (sizeof uintptr_t))))
             (function-address*  (or (and=> function-address bytevector->pointer)
                                     %null-pointer))
             (function-size (and size? (make-bytevector (sizeof size_t))))
@@ -552,6 +552,6 @@
                         function-address*
                         function-size*)
      (success
-      (and=> function-address bytevector->uintptr_t)
-      (and=> function-size bytevector->size_t))
+      (and address? (bytevector->uintptr_t function-address))
+      (and size?  (bytevector->size_t function-size)))
      (failure))))

@@ -30,9 +30,13 @@
       (lambda (patch)
         (patch:address
          (lambda (address)
-           (let ((scm-gc (foreign-library-pointer #f "scm_gc")))
-             (and (= address (pointer-address scm-gc))
-                  'success)))
+           (let ((scm-gc (pointer-address
+                          (foreign-library-pointer #f "scm_gc"))))
+             (and
+              (= scm-gc function-address)
+              (<= scm-gc address)
+              (< address (+ scm-gc function-size))
+              'success)))
          (lambda (errors)
            (patch:print-errors "canon" errors))
          patch))

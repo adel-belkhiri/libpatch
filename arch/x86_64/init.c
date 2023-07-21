@@ -233,7 +233,7 @@ out:
 	return ret;
 }
 
-patch_status patch_init_arch(const struct patch_option *opts, size_t opts_cnt)
+patch_status patch_init_arch(void)
 {
 	patch_status ret = PATCH_BUG;
 
@@ -241,13 +241,6 @@ patch_status patch_init_arch(const struct patch_option *opts, size_t opts_cnt)
 
 	if (PATCH_OK != ret) {
 		goto out;
-	}
-
-	for (size_t i=0; i<opts_cnt; ++i) {
-		switch (opts[i].type) {
-		default:
-			break;
-		}
 	}
 
 	ret = init_sigtrap();

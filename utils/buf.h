@@ -203,11 +203,17 @@ static inline void buf_truncate(struct buf *container, size_t at)
 __no_profile
 static inline void *buf_fit(struct buf *container, size_t esize, size_t padding)
 {
+	if (0 == esize) {
+		BUF_FREE(container);
+		return NULL;
+	}
+
 	container->len = container->count;
 	container = BUF_REALLOC(container,
 				sizeof(struct buf) +
 				padding +
 				container->len * esize);
+
 	return container->blob + padding;
 }
 #define buf_fit(buf) buf = buf_fit(buf_container(buf), buf_sizeof(buf), buf_padding(buf))

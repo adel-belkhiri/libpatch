@@ -151,8 +151,10 @@ static void setup_signal()
 static pthread_t *threads;
 static size_t threads_cnt;
 
-static void *do_spammer(void *barrier)
+static void *do_spammer(void *nil)
 {
+	(void) nil;
+
 	printf("spammer: %d\n", gettid());
 
 	while (__atomic_load_n(&run, __ATOMIC_RELAXED)) {

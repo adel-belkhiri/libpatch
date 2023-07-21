@@ -36,7 +36,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   (find-binary "micro-for-dyninst"))
 
 (define micro-benchmark-for-gdb
-  (find-binary "micro-for-dyninst"))
+  (find-binary "micro-for-gdb"))
 
 (define dyninst-wrapper
   (find-binary "dyninst"))
@@ -160,10 +160,10 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
            (format #f "--eval-command=target remote :~a" gdbserver:port)
            "--eval-command=break main" ; Need libinproctrace.so to be loaded
            "--eval-command=continue"
-           "--eval-command=ftrace 54"
+           "--eval-command=ftrace target_for_gdb"
            "--eval-command=tstart"
            "--eval-command=continue"
-           benchmark-program)))))))
+           micro-benchmark-for-gdb)))))))
 
 (define* (run-benchmarks benchmarks #:key loops threads)
   (map

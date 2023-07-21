@@ -34,6 +34,8 @@ static uint64_t powmod(uint64_t b, uint64_t e, uint64_t m)
 {
 	uint64_t c;
 
+	asm volatile (".global target_for_gdb\n\t"
+		      "target_for_gdb=.");
 	c = 1;
 	for(size_t i=0; i<e; ++i) {
 		c = (c * b) % m;

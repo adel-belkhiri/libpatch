@@ -422,14 +422,8 @@ static void ensure_at_least_free(const free_set regs_free, size_t cnt)
 
 static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 		   u16 *offsets,
-		   bv_t **pdisps, bv_t **pilist, bv_t **pdlist)
+		   bv_t *disps, bv_t *ilist, bv_t *dlist)
 {
-	bv_t *disps, *ilist, *dlist;
-
-	disps = make_bytevector(16 * sizeof(size_t));
-	ilist = make_bytevector(16);
-	dlist = make_bytevector(16);
-
 	for (size_t i=0; i<insns_cnt; ++i) {
 
 		cs_insn   *insn;
@@ -694,10 +688,6 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 	}
 
 	push_abs_jump(disps, ilist, dlist, k);
-
-	*pdisps = disps;
-	*pilist = ilist;
-	*pdlist = dlist;
 }
 
 static void phase2(bv_t *dispsbv, bv_t *ilist)
@@ -760,9 +750,9 @@ void make_olx(cs_insn *insns, size_t insns_cnt,
 
 	phase1(insns, insns_cnt, k,
 	       offsets,
-	       &displacements,
-	       &instruction_list,
-	       &data_list);
+	       displacements,
+	       instruction_list,
+	       data_list);
 
 	phase2(displacements, instruction_list);
 

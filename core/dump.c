@@ -17,20 +17,6 @@
 #include "core/patch.h"
 #include "core/trampoline.h"
 
-static patch_status dump_everything(FILE *fp)
-{
-	dump_const(fp);
-	dump_disasm(fp);
-	dump_dwarf(fp);
-	dump_global(fp);
-	dump_olx(fp);
-	dump_wxe(fp);
-	dump_patch(fp);
-	dump_trampoline(fp);
-
-	return PATCH_OK;
-}
-
 __public
 patch_status patch_dump(u64 systems, int fd)
 {

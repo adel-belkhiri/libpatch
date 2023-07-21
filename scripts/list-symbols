@@ -1,0 +1,55 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+(use-modules
+ (srfi srfi-37)
+ (tools list-symbols))
+
+(define (usage exit-status)
+  (format (current-output-port) "\
+Usage: list-symbols [OPTIONS] FILE
+List symbols from FILE.
+
+OPTIONS:
+  -h, --help             display this message
+")
+  (exit exit-status))
+
+(define (main args)
+
+  (define options-desc
+    (list
+     (option '(#\h "help") #f #f
+             (lambda _
+               (usage EXIT_SUCCESS)))
+     (option '(#\o "output") #t #f
+             (lambda (option name value options path)
+               (values
+                (acons
+                 'output
+                 value
+                 options)
+                path)))))
+
+  (call-with-values
+      (lambda ()
+        (args-fold (cdr args)
+                   options-desc
+                   (lambda (_ name . rest)
+                     (format (current-error-port)
+                             "Unknown option `~a'.\n" name)
+                     (usage EXIT_FAILURE))
+                   (lambda (operand options path)
+                     (values options operand))
+                   '((output . #f))
+                   #f))
+    (lambda (options path)
+      (let ((output (assq-ref options 'output)))
+        (if path
+            (begin
+              (when output
+                (current-output-port (open-output-file output)))
+              (list-symbols path))
+            (usage EXIT_FAILURE))))))

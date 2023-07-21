@@ -5,7 +5,7 @@
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
   #:use-module (srfi srfi-64)
-  #:use-module (tools packages))
+  #:use-module (tools list-symbols))
 
 ;; These coreutils commands do not require stdin.
 (define coreutils-binaries
@@ -28,8 +28,7 @@
 (define* (ftrace name
                  #:key
                  (command name)
-                 (debuginfo (string-append name ".debug"))
-                 (symbol-of (basename (package-debuginfo debuginfo) ".debug")))
+                 (symbol-of name))
 
   (define symbols-file #f)
 
@@ -42,7 +41,9 @@
                           (string-append
                            "/tmp/libpatch-test-ftrace-" name "-XXXXXX")))
       (chmod symbols-file (logand #o660 (lognot (umask))))
-      (package-symbols debuginfo (port-filename symbols-file))
+      (parameterize ((current-output-port symbols-file))
+        (list-symbols name))
+      (seek symbols-file 0 SEEK_SET)
       (setenv "FTRACE_SYMBOLS" (port-filename symbols-file)))
     (lambda ()
       (with-output-to-file (string-append "./tests/test-ftrace-" name ".out")
@@ -63,8 +64,8 @@
 (test-ftrace "make"
              #:command '("make" "--always-make" "--dry-run"))
 
-(test-ftrace "guile"
-             #:debuginfo "libguile-3.0.so*.debug"
+(test-ftrace "libguile"
+             #:symbol-of "libguile*"
              #:command '("guile" "--no-auto-compile" "-c"
                          "(map 1+ (iota 1000000)) (display \"finish\") (newline)"))
 
@@ -74,10 +75,8 @@
  (lambda (cmd)
    (if (list? cmd)
        (test-ftrace (car cmd)
-                    #:debuginfo (string-append (car cmd) ".debug")
                     #:command cmd)
        (test-ftrace cmd
-                    #:debuginfo (string-append cmd ".debug")
                     #:command (list cmd))))
  coreutils-binaries)
 

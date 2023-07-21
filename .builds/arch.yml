@@ -2,19 +2,20 @@ image: archlinux
 packages:
     - capstone
     - coreutils
+    - debuginfod
     - elfutils
     - findutils
     - gcc
-    - gdb
     - guile
     - libunwind
     - liburcu
+    - lttng-ust
     - make
     - pkgconf
 sources:
     - https://git.sr.ht/~old/libpatch
 environment:
-    LIBPATCH_SKIP_INTEGRATION_TESTS: true
+    DEBUGINFOD_URLS: "https://debuginfod.archlinux.org/"
     LIBPATCH_STRESS_MAX_LOOP: 50
 tasks:
     - configure: |

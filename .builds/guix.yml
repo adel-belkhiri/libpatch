@@ -41,6 +41,8 @@ tasks:
         guix build 
         --with-source=libpatch-latest=libpatch 
         --with-c-toolchain=libpatch-latest=gcc-toolchain@8
+        --with-configure-flag=libpatch-latest=--without-benchmarks
+        --with-configure-flag=libpatch-latest=--without-dyninst
         libpatch-latest
     - libpatch-clang-14: >
        guix build 

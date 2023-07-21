@@ -75,6 +75,7 @@ void f5(void)
 {
 	int expected[2 * COUNT] = { 4, 5, 0, 0, 0, 0, 0};
 	ensure_values(expected);
+	ensure_patch(patch_fini);
 	exit(EXIT_SUCCESS);
 }
 
@@ -147,11 +148,6 @@ static void install_probes(void)
 	(void) patch_dump(PATCH_DUMP_PATCH, STDOUT_FILENO);
 }
 
-static void uninstall_probes(void)
-{
-	ensure_patch(patch_fini);
-}
-
 static void probe(struct patch_exec_context *ctx, u8 ret)
 {
 	(void)ret;
@@ -175,8 +171,6 @@ int main(void)
 
 	reset_values();
 	f4();
-
-	uninstall_probes();
 
 	return 0;
 }

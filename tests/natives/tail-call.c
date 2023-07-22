@@ -114,7 +114,6 @@ int f0(void)
 	return f1();
 }
 
-__attribute__((optimize("O0")))
 static void install_probes(void)
 {
 	void *functions[] = { f0, f1, f2, f3, f4, f5 };

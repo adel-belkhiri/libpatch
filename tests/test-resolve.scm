@@ -31,7 +31,7 @@
      ((error)
       (if (= (patch:error-code error) ffi:PATCH_ERR_LOCATION)
           'success
-          (patch:print-errors (list error)))))
+          (patch:print-errors "resolve" (list error)))))
    "not-a-symbol-in-libguile-hopefully"
    #:module "libguile*"))
 
@@ -43,7 +43,7 @@
      ((error)
       (if (= (patch:error-code error) ffi:PATCH_ERR_LOCATION)
           'success
-          (patch:print-errors (list error)))))
+          (patch:print-errors "resolve" (list error)))))
    "scm_gc"
    #:module "*-not-a-module-hopefully"))
 

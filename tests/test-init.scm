@@ -45,7 +45,7 @@
           (if (= (patch:error-code error) ffi:PATCH_NOP)
               #t
               (begin
-                (patch:print-errors (list error))
+                (patch:print-errors "init" (list error))
                 #f))))))
     (lambda (errors)
       (patch:print-errors "first-init" errors)

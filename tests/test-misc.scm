@@ -11,7 +11,7 @@
 (patch:init
  (const #f)
  (lambda (errors)
-   (patch:print-errors errors)
+   (patch:print-errors "init" errors)
    (exit #f)))
 
 ;;; This test failed right now because of execution model violation.

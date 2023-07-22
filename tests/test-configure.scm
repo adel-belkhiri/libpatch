@@ -51,7 +51,7 @@
   (patch:configure
    (const 'success)
    (lambda (errors)
-     (patch:print-errors errors))
+     (patch:print-errors "configure " errors))
    'panic-hook
    panic-hook))
 
@@ -60,7 +60,7 @@
   (patch:configure
    (const 'success)
    (lambda (errors)
-     (patch:print-errors errors))
+     (patch:print-errors "configure" errors))
    'debuginfo-paths
    "some-debuginfo-path"))
 

@@ -64,9 +64,9 @@
                          ((error)
                           (if (= (patch:error-code error) ffi:PATCH_ERR_BAD_REF)
                               'success
-                              (patch:print-errors (list error)))))
+                              (patch:print-errors "drop" (list error)))))
                        patch-2)
-                      (patch:print-errors (list error)))))
+                      (patch:print-errors "drop" (list error)))))
                patch-1))
             (const #f)))
          (lambda (errors results)

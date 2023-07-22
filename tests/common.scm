@@ -107,6 +107,6 @@
          (make-exception-with-message
           "Patch is not in wanted states")))))
    (lambda (errors)
-     (patch:print-errors errors)
+     (patch:print-errors "states" errors)
      (exit #f))
    patch))

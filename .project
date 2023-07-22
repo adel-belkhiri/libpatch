@@ -369,7 +369,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
         "test-enable.scm"
         "test-examples.scm"
         "test-fini.scm"
-        ,(when conf:build-libftrace "test-ftrace.scm")
+        "test-ftrace.scm"
         "test-init.scm"
         "test-linkage.scm"
         "test-misc.scm"

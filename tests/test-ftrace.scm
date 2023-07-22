@@ -1,4 +1,5 @@
 (define-module (tests test-ftrace)
+  #:use-module ((config) #:prefix conf:)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 popen)
   #:use-module (ice-9 textual-ports)
@@ -36,9 +37,10 @@
       (delete-file (port-filename symbols-file))
       (close-port symbols-file))))
 
-(when (getenv "LIBPATCH_SKIP_INTEGRATION_TESTS")
-  (test-skip "ftrace"))
-(test-begin "ftrace" 17)
+(let ((test-count 17))
+  (unless conf:build-libftrace
+    (test-skip test-count))
+  (test-begin "ftrace" test-count))
 
 (define-syntax-rule (test-ftrace name rest ...)
   (test-eq name

@@ -146,6 +146,7 @@ static void init_libpatch(bool ret)
 	(void) patch_commit();
 }
 
+__noreturn
 static void usage(const char *prog)
 {
 	printf("Usage: %s TYPE LOOP THREAD\n", prog);

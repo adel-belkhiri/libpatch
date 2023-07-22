@@ -44,8 +44,6 @@ extern bool dwarf_resolve_symbol(const char *module, const char *symbol,
 
 extern bool dwarf_module_at(uptr addr, struct dw_module **mod);
 
-extern size_t dwarf_refresh_modules_table(void);
-
 extern void dump_dwarf(FILE *fp);
 
 #endif

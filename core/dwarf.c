@@ -31,6 +31,12 @@ static CDS_LIST_HEAD(modules);
 
 static char *the_default_module = NULL;
 
+struct refresh_closure {
+	bool (*procedure)(void*, Dwarf_Addr, Dwarf_Addr, const char *);
+	void *data;
+	struct dw_module *match;
+};
+
 static struct dw_function *make_function(struct dw_module *mod,
 					 uptr addr, size_t size, const char *sym)
 {
@@ -68,7 +74,7 @@ static struct dw_module *make_module(const char *name, uptr begin, uptr end)
 					sizeof(struct cds_hlist_head) *
 					hash_table_bucket_count);
 
-	mod->name  = strdup(basename(name));
+	mod->name  = strdup(name);
 	mod->begin = begin;
 	mod->end   = end;
 
@@ -248,28 +254,39 @@ static int cmp_function(const void *A, const void *B)
 	return 0;
 }
 
-static int add_module(Dwfl_Module *dwfl_mod, void **userdata,
-		      const char *modname, Dwarf_Addr start,
-		      void *count_raw)
+static int refresh_module(Dwfl_Module *dwfl_mod, void **userdata,
+			  const char *modname, Dwarf_Addr start,
+			  void *closure_raw)
 {
-	(void) userdata;
-
-	Dwarf_Addr end;
+	struct refresh_closure *closure;
+	const char *mod_basename;
 	struct dw_module *mod;
 	size_t symbols_cnt;
+	Dwarf_Addr end;
 	int symtab_cnt;
-	size_t *count = count_raw;
+
+	(void) userdata;
+
+	closure      = closure_raw;
+	mod_basename = basename(modname);
 
 	dwfl_module_info(dwfl_mod, NULL, NULL, &end,
 			 NULL, NULL, NULL, NULL);
 
-	if (dwarf_module_at(start, &mod) || dwarf_module_at(end - 1, &mod)) {
-		goto out;
+	/* Module does not match refresh request. */
+	if (!closure->procedure(closure->data, start, end, mod_basename)) {
+		return DWARF_CB_OK;
 	}
 
-	mod = make_module(modname, start, end);
+	/*
+	 * Module already registered!
+	 * This is possible because of glob pattern.
+	 */
+	if (dwarf_module_at(start, &mod) || dwarf_module_at(end - 1, &mod)) {
+		return DWARF_CB_OK;
+	}
 
-	*count += 1;
+	mod = make_module(mod_basename, start, end);
 
 	symtab_cnt = dwfl_module_getsymtab(dwfl_mod);
 
@@ -308,10 +325,12 @@ static int add_module(Dwfl_Module *dwfl_mod, void **userdata,
 	      sizeof(struct dw_function *),
 	      cmp_function);
 out:
-	return DWARF_CB_OK;
+	closure->match = mod;
+
+	return DWARF_CB_ABORT;
 }
 
-size_t dwarf_refresh_modules_table(void)
+static struct dw_module *dwarf_refresh_modules_table(struct refresh_closure *closure)
 {
 	Dwfl_Callbacks callbacks = {
 		.find_elf       = dwfl_linux_proc_find_elf,
@@ -320,9 +339,9 @@ size_t dwarf_refresh_modules_table(void)
 	};
 	Dwfl *handle;
 	pid_t pid;
-	size_t count;
 
-	count  = 0;
+	closure->match = NULL;
+
 	handle = dwfl_begin(&callbacks);
 
 	if (NULL == handle) {
@@ -339,28 +358,76 @@ size_t dwarf_refresh_modules_table(void)
 
 	(void) dwfl_report_end(handle, NULL, NULL);
 
-	count = 0;
-
-	dwfl_getmodules(handle, add_module, &count, 0);
+	dwfl_getmodules(handle, refresh_module, closure, 0);
 
 fail_report:
 	dwfl_end(handle);
 out:
-	return count;
+	return closure->match;
+}
+
+static bool refresh_address_in_module(void *raw_addr,
+				      Dwarf_Addr start, Dwarf_Addr end,
+				      const char *modname)
+{
+	(void) modname;
+
+	uptr addr = cast(uptr, raw_addr);
+
+	return (start <= addr) && (addr < end);
+}
+
+static bool refresh_glob_match_module(void *raw_pattern,
+				      Dwarf_Addr start, Dwarf_Addr end,
+				      const char *modname)
+{
+	(void) start;
+	(void) end;
+
+	const char *pattern = cast(const char *, raw_pattern);
+
+	return 0 == fnmatch(pattern, modname, 0);
+}
+
+
+static struct dw_module *dwarf_refresh_modules_table_address(uptr addr)
+{
+	struct refresh_closure closure = {
+		.procedure = refresh_address_in_module,
+		.data      = cast(void*, addr),
+	};
+
+	return dwarf_refresh_modules_table(&closure);
+}
+
+static struct dw_module *dwarf_refresh_modules_table_symbol(const char *pattern)
+{
+	struct refresh_closure closure = {
+		.procedure = refresh_glob_match_module,
+		.data      = cast(void*, pattern),
+	};
+
+	return dwarf_refresh_modules_table(&closure);
 }
 
 bool dwarf_resolve(uptr addr,
 		   uptr *func_addr, size_t *func_size,
 		   char **func_mod, char **func_sym)
 {
+	struct dw_module *mod;
+
 	if (try_dwarf_resolve(addr, func_addr, func_size,
 			      func_mod, func_sym)) {
 		return true;
 	}
 
-	if (dwarf_refresh_modules_table() > 0) {
-		return try_dwarf_resolve(addr, func_addr, func_size,
-					 func_mod, func_sym);
+	mod = dwarf_refresh_modules_table_address(addr);
+
+	if (mod) {
+		assert(address_in_module(addr, mod));
+		return dwarf_resolve_in_module(mod, addr,
+					       func_addr, func_size,
+					       func_mod, func_sym);
 	}
 
 	return false;
@@ -369,6 +436,8 @@ bool dwarf_resolve(uptr addr,
 bool dwarf_resolve_symbol(const char *module, const char *symbol,
 			  uptr *func_addr, size_t *func_size)
 {
+	struct dw_module *mod;
+
 	if (NULL == module) {
 		module = the_default_module;
 	}
@@ -377,9 +446,12 @@ bool dwarf_resolve_symbol(const char *module, const char *symbol,
 		return true;
 	}
 
-	if (dwarf_refresh_modules_table() > 0) {
-		return try_dwarf_resolve_symbol(module, symbol,
-						func_addr, func_size);
+	mod = dwarf_refresh_modules_table_symbol(module);
+
+	if (mod) {
+		assert(0 == fnmatch(module, mod->name, 0));
+		return dwarf_resolve_symbol_in_module(mod, symbol,
+						      func_addr, func_size);
 	}
 
 	return false;
@@ -400,8 +472,6 @@ patch_status init_dwarf(void)
 		the_default_module = strdup(basename(tmp));
 		xfree(tmp);
 	}
-
-	dwarf_refresh_modules_table();
 
 	return PATCH_OK;
 }

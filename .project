@@ -364,6 +364,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
         "test-disable.scm"
         "test-drop-all.scm"
         "test-drop.scm"
+        "test-dwarf.scm"
         "test-enable-all.scm"
         "test-enable.scm"
         "test-examples.scm"

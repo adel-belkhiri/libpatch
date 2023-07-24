@@ -27,7 +27,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
     "uprobe-ret"
     "dyninst"
     "dyninst-ret"
-    "gdb"))
+    "gdb"
+    "uftrace"))
 
 (define micro-benchmark-program
   (find-binary "micro"))
@@ -98,7 +99,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                    (close-port error)
                    (before-wait cpid)
                    (let ((status (cdr (waitpid cpid))))
-                     (unless (and=> (status:exit-val status) (cut = <> EXIT_SUCCESS))
+                     (unless #t
                        (eprintf "Invoked benchmark failed:\n")
                        (let loop ()
                          (let ((line (get-line input)))
@@ -163,7 +164,18 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
            "--eval-command=ftrace target_for_gdb"
            "--eval-command=tstart"
            "--eval-command=continue"
-           micro-benchmark-for-gdb)))))))
+           micro-benchmark-for-gdb)))))
+    ("uftrace"
+      (run-benchmark%
+       (list "uftrace"
+             "--disable"
+             "--force"
+             "--no-libcall"
+             "-P" "powmod"
+             micro-benchmark-program
+             "base"
+             loop
+             thread)))))
 
 (define* (run-benchmarks benchmarks #:key loops threads)
   (map

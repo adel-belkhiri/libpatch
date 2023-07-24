@@ -20,6 +20,7 @@ struct post_handler_info {
 	uptr               k;
 	uptr               real_pc;
 	void              *user_data;
+	bool               restore_extended_states;
 };
 
 struct ret_handler_info {
@@ -52,8 +53,21 @@ struct tls_infos {
 
 extern patch_status init_tls(void);
 extern void fini_tls(void);
-extern struct tls_infos *get_tls_infos(void);
+extern struct tls_infos *make_tls_infos(void);
 extern bool migrate_stack(struct stack *stack, struct tls_infos *infos);
+
+extern __thread struct tls_infos *tls_infos;
+
+static inline struct tls_infos *get_tls_infos(void)
+{
+	struct tls_infos *infos = tls_infos;
+
+	if (likely(infos)) {
+		return infos;
+	}
+
+	return tls_infos = make_tls_infos();
+}
 
 static inline struct ret_handler_info *make_ret_infos(size_t N)
 {

@@ -25,6 +25,33 @@
 #define PATCH_X86_64_R14 13
 #define PATCH_X86_64_R15 14
 
+/* Used for read/write/clobber of probe. */
+#define PATCH_REGS_X86_64_RAX                  (1 << 0)
+#define PATCH_REGS_X86_64_RBX                  (1 << 1)
+#define PATCH_REGS_X86_64_RCX                  (1 << 2)
+#define PATCH_REGS_X86_64_RDX                  (1 << 3)
+#define PATCH_REGS_X86_64_RSI                  (1 << 4)
+#define PATCH_REGS_X86_64_RDI                  (1 << 5)
+#define PATCH_REGS_X86_64_RBP                  (1 << 6)
+#define PATCH_REGS_X86_64_R8                   (1 << 7)
+#define PATCH_REGS_X86_64_R9                   (1 << 8)
+#define PATCH_REGS_X86_64_R10                  (1 << 9)
+#define PATCH_REGS_X86_64_R11                  (1 << 10)
+#define PATCH_REGS_X86_64_R12                  (1 << 11)
+#define PATCH_REGS_X86_64_R13                  (1 << 12)
+#define PATCH_REGS_X86_64_R14                  (1 << 13)
+#define PATCH_REGS_X86_64_R15                  (1 << 14)
+#define PATCH_REGS_X86_64_X87                  (1 << 15)
+#define PATCH_REGS_X86_64_SSE                  (1 << 15)
+#define PATCH_REGS_X86_64_AVX                  (1 << 15)
+#define PATCH_REGS_X86_64_MPX_BNDREGS          (1 << 16)
+#define PATCH_REGS_X86_64_MPX_BNDCSR           (1 << 17)
+#define PATCH_REGS_X86_64_AVX512_OPMASK        (1 << 18)
+#define PATCH_REGS_X86_64_AVX512_ZMM_HI256     (1 << 19)
+#define PATCH_REGS_X86_64_AVX512_HI16_ZMM      (1 << 20)
+#define PATCH_REGS_X86_64_PKRU                 (1 << 21)
+#define PATCH_REGS_X86_64_EXTENDED             0xffffffffffff0000
+
 /*
  * Extended states.  See MANAGING STATE USING THE XSAVE FEATURE SET in Intel® 64
  * and IA-32 Architectures Software Developer's Manual Volume 1: Basic

@@ -4,8 +4,6 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
-#include <errno.h>
-
 #include <pthread.h>
 
 #include <libpatch/patch.h>
@@ -13,58 +11,54 @@
 #include "arch/dynamic.h"
 #include "core/api.h"
 #include "core/const.h"
+#include "core/dynamic.h"
 #include "core/tls.h"
 #include "core/trampoline.h"
 #include "utils/buf.h"
 #include "utils/list.h"
 
-uptr dynamic_tp_entry(struct trampoline_info *tinfo,
-		      struct patch_exec_context *ctx)
+uptr dynamic_tp_entry_pre(struct trampoline_info *tinfo,
+			  struct patch_exec_context *ctx)
 {
-	struct tls_infos *infos;
+	ctx->program_counter = tinfo->real_pc;
+	ctx->user_data       = tinfo->user_data;
+
+	tinfo->probe(ctx, 0);
+
+	return tinfo->olx_addr;
+}
+
+uptr dynamic_tp_entry_pre_with_post(struct tls_infos *infos,
+				    struct trampoline_info *tinfo,
+				    struct patch_exec_context *ctx)
+{
 	struct post_handler_info *pinfo;
-	int saved_errno;
 	uptr ret;
 
-	saved_errno = errno;
+	ret = dynamic_tp_entry_pre(tinfo, ctx);
 
-	if (tinfo) {
+	pinfo = &infos->post_info;
 
-		ctx->program_counter = tinfo->real_pc;
-		ctx->user_data       = tinfo->user_data;
-
-		tinfo->probe(ctx, 0);
-
-		if (tinfo->has_post_probe) {
-
-			infos = get_tls_infos();
-
-			pinfo = &infos->post_info;
-
-			pinfo->probe      = tinfo->probe;
-			pinfo->real_pc    = tinfo->real_pc;
-			pinfo->k          = tinfo->real_pc + tinfo->k;
-			pinfo->user_data  = ctx->user_data;
-		}
-
-		ret =  tinfo->olx_addr;
-
-	} else {
-		infos                = get_tls_infos();
-		pinfo                = &infos->post_info;
-		ctx->program_counter = pinfo->real_pc;
-		ctx->user_data       = pinfo->user_data;
-
-		pinfo->probe(ctx, 1);
-
-		ret = pinfo->k;
-	}
-
-	if (errno != saved_errno) {
-		errno = saved_errno;
-	}
+	pinfo->probe      = tinfo->probe;
+	pinfo->real_pc    = tinfo->real_pc;
+	pinfo->k          = tinfo->real_pc + tinfo->k;
+	pinfo->user_data  = ctx->user_data;
 
 	return ret;
+}
+
+uptr dynamic_tp_entry_post(struct tls_infos *infos,
+			   struct patch_exec_context *ctx)
+{
+	struct post_handler_info *pinfo;
+
+	pinfo                = &infos->post_info;
+	ctx->program_counter = pinfo->real_pc;
+	ctx->user_data       = pinfo->user_data;
+
+	pinfo->probe(ctx, 1);
+
+	return pinfo->k;
 }
 
 static inline void push_ret_info(struct tls_infos *infos,
@@ -102,16 +96,11 @@ static uptr dynamic_tp_fentry_exit(struct patch_exec_context *ctx,
 	return ret;
 }
 
-uptr dynamic_tp_fentry(struct trampoline_info *tinfo,
+uptr dynamic_tp_fentry(struct tls_infos *infos,
+		       struct trampoline_info *tinfo,
 		       struct patch_exec_context *ctx)
 {
-	struct tls_infos *infos;
-	int saved_errno;
 	uptr ret;
-
-	saved_errno = errno;
-
-	infos = get_tls_infos();
 
 	if (!tinfo) {
 		ret = dynamic_tp_fentry_exit(ctx, infos);
@@ -129,10 +118,6 @@ uptr dynamic_tp_fentry(struct trampoline_info *tinfo,
 
 	tinfo->probe(ctx, 0);
 out:
-	if (errno != saved_errno) {
-		errno = saved_errno;
-	}
-
 	return ret;
 }
 

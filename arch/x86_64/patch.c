@@ -765,6 +765,32 @@ static void fill_trampoline_probe(struct patch_struct *patch, uint handler_tag)
 		break;
 
 	}
+
+	switch (patch->exec_model.type) {
+	case PATCH_EXEC_MODEL_PROBE:             /* fall through */
+	case PATCH_EXEC_MODEL_PROBE_AROUND:      /* fall through */
+	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP: /* fall through */
+	case PATCH_EXEC_MODEL_PROBE_RETURN:
+		if ((patch->exec_model.probe.read_registers & PATCH_REGS_X86_64_EXTENDED)) {
+			info->read_extended_states = 1;
+		}
+
+		if (patch->exec_model.probe.write_registers & PATCH_REGS_X86_64_EXTENDED) {
+			info->write_extended_states = 1;
+		}
+
+		if (patch->exec_model.probe.clobber_registers & PATCH_REGS_X86_64_EXTENDED) {
+			info->clobber_extended_states = 1;
+		}
+
+		if (patch->dfunc->arch.touch_extended_states) {
+			info->touch_extended_states = 1;
+		}
+		break;
+	default:
+		break;
+
+	}
 }
 
 static void fill_trampoline_divert(struct patch_struct *patch)

@@ -22,7 +22,10 @@
             (emit-success-result
              (cdr (waitpid cpid))))))))))
 
-(test-begin "natives" 3)
+(test-begin "natives" 4)
+
+(test-assert "float"
+  (run-native-test "float"))
 
 (test-assert "tail-call"
   (run-native-test "tail-call"))

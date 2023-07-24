@@ -27,6 +27,10 @@ struct jmp_pattern {
  */
 struct trampoline_info {
 	u8            has_post_probe:1;
+	u8            read_extended_states:1;
+	u8            write_extended_states:1;
+	u8            clobber_extended_states:1;
+	u8            touch_extended_states:1;
 	u8            k;
 	void         (*probe)(struct patch_exec_context *, u8);
 	void         *user_data;

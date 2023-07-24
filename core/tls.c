@@ -67,7 +67,7 @@ static void drop_tls_infos(struct tls_infos *infos)
 	munmap(infos, system_page_size);
 }
 
-static struct tls_infos *make_tls_infos(void)
+struct tls_infos *make_tls_infos(void)
 {
 	struct tls_infos *infos;
 	size_t size;
@@ -105,20 +105,7 @@ static struct tls_infos *make_tls_infos(void)
 	return infos;
 }
 
-static __thread struct tls_infos *tls_infos = NULL;
-
-struct tls_infos *get_tls_infos(void)
-{
-	struct tls_infos *infos;
-
-	infos = tls_infos;
-
-	if (unlikely(NULL == infos)) {
-		tls_infos = infos = make_tls_infos();
-	}
-
-	return infos;
-}
+__thread struct tls_infos *tls_infos = NULL;
 
 static void drop_tls_infos_when_thread_dies(void *infos)
 {

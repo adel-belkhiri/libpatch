@@ -291,7 +291,8 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
           (string-append "tests/natives/" (basename source ".c"))))))
      `(("stress.c" ,maybe-sanitize-thread)
         ("stress-gc.c" ,maybe-sanitize-thread)
-        ("tail-call.c" ())))))
+        ("tail-call.c" ())
+        ("float.c" ())))))
 
 (define manpages
   (map

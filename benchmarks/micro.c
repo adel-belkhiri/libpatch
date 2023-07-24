@@ -119,7 +119,7 @@ static void init_libpatch(bool ret)
 		.type                    = PATCH_EXEC_MODEL_PROBE_RETURN,
 		.probe.read_registers    = 0,
 		.probe.write_registers   = 0,
-		.probe.clobber_registers = PATCH_REGS_ALL,
+		.probe.clobber_registers = 0,
 	};
 
 	patch_t patch;
@@ -212,26 +212,24 @@ int main (int argc, char *argv[])
 
 	quick_gdb_collect_return();
 
+	/* Start base */
+	if (streq("base", type)) {
+	} else if (streq("libpatch", type)) {
+		init_libpatch(false);
+	} else if (streq("libpatch-ret", type)) {
+		init_libpatch(true);
+	} else {
+		fprintf(stderr, "Unknown type %s\n", type);
+		return EXIT_FAILURE;
+	}
+
 	threads = calloc(sizeof(pthread_t), N_thread);
 
 	pthread_barrier_init(&barrier, NULL, N_thread + 1);
 	for (long i=0; i<N_thread; ++i) {
 		pthread_create(&threads[i], NULL, do_benchmark, &barrier);
 	}
-
-	/* Start base */
-	if (streq("base", type)) {
-		pthread_barrier_wait(&barrier);
-	} else if (streq("libpatch", type)) {
-		init_libpatch(false);
-		pthread_barrier_wait(&barrier);
-	} else if (streq("libpatch-ret", type)) {
-		init_libpatch(true);
-		pthread_barrier_wait(&barrier);
-	} else {
-		fprintf(stderr, "Unknown type %s\n", type);
-		return EXIT_FAILURE;
-	}
+	pthread_barrier_wait(&barrier);
 
 	avg = 0.0f;
 	for (long i=0; i<N_thread; ++i) {

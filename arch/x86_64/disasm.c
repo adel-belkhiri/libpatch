@@ -64,7 +64,8 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 	buf_new(bb_entries);
 	buf_push(bb_entries, &zero);
 
-	dfunca->has_indirect_jump = 0;
+	dfunca->has_indirect_jump     = 0;
+	dfunca->touch_extended_states = 0;
 
 	for (size_t i=0; i<dfunc->insns_cnt; ++i) {
 
@@ -102,6 +103,37 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 				bb_entries = annotate_bb(bb_entries,
 							 insn->address +
 							 insn->size);
+				break;
+			case X86_GRP_3DNOW:  /* fall through */
+			case X86_GRP_AES:    /* fall through */
+			case X86_GRP_ADX:    /* fall through */
+			case X86_GRP_AVX:    /* fall through */
+			case X86_GRP_AVX2:   /* fall through */
+			case X86_GRP_AVX512: /* fall through */
+			case X86_GRP_F16C:   /* fall through */
+			case X86_GRP_FMA:    /* fall through */
+			case X86_GRP_FMA4:   /* fall through */
+			case X86_GRP_MMX:    /* fall through */
+			case X86_GRP_SHA:    /* fall through */
+			case X86_GRP_SSE1:   /* fall through */
+			case X86_GRP_SSE2:   /* fall through */
+			case X86_GRP_SSE3:   /* fall through */
+			case X86_GRP_SSE41:  /* fall through */
+			case X86_GRP_SSE42:  /* fall through */
+			case X86_GRP_SSE4A:  /* fall through */
+			case X86_GRP_SSSE3:  /* fall through */
+			case X86_GRP_PCLMUL: /* fall through */
+			case X86_GRP_XOP:    /* fall through */
+			case X86_GRP_CDI:    /* fall through */
+			case X86_GRP_ERI:    /* fall through */
+			case X86_GRP_TBM:    /* fall through */
+			case X86_GRP_DQI:    /* fall through */
+			case X86_GRP_BWI:    /* fall through */
+			case X86_GRP_PFI:    /* fall through */
+			case X86_GRP_VLX:    /* fall through */
+			case X86_GRP_NOVLX:  /* fall through */
+			case X86_GRP_FPU:
+				dfunca->touch_extended_states = 1;
 				break;
 			}
 		}

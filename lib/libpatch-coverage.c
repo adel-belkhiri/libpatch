@@ -104,6 +104,8 @@ static enum patch_iterate coverage(void *nil,
 		}
 	}
 
+	cs_free(insns, insns_cnt);
+
 	fprintf(results_file,
 		"%s\t%lx\t%zu\t%zu\t%zu\n",
 		func,

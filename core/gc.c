@@ -21,7 +21,6 @@
 #include "core/common.h"
 #include "core/gc.h"
 #include "core/last-error.h"
-#include "core/log.h"
 #include "core/olx.h"
 #include "core/thread.h"
 #include "sys/io.h"
@@ -235,8 +234,6 @@ static struct pflow *bsearch_module_pflow(struct mod *mod, uptr ip)
 	size_t lo, hi;
 	struct mod_region *regions;
 
-	tracef("searching pflow in module %s", mod->name);
-
 	regions = mod->to_reclaim;
 	lo      = 0;
 	hi      = buf_cnt(regions);
@@ -275,9 +272,6 @@ static struct pflow *find_pflow(uptr ip)
 	if (!mod) {
 		goto out;
 	}
-
-	tracef("patch flow for %p in module %s",
-	       cast(void*, ip), mod->name);
 
 	pflow = bsearch_module_pflow(mod, ip);
 out:
@@ -323,9 +317,6 @@ static void wait_for_thread_pflow_entry(struct pflow_entry *entry, pid_t tid)
 	start = entry->region.begin;
 	end   = start + entry->region.size;
 
-	tracef("checking critical region: %p-%p",
-	       cast(void*, start), cast(void*, end));
-
 	wait = true;
 	while (wait) {
 
@@ -354,7 +345,6 @@ static void wait_for_thread_pflow_entry(struct pflow_entry *entry, pid_t tid)
 			unw_get_reg(&cur, UNW_REG_IP, &ip);
 
 			if (start <= ip && ip < end) {
-				tracef("frame # %zu is in critical region", frame++);
 				wait = true;
 				break;
 			}
@@ -370,11 +360,9 @@ static void wait_for_thread_pflow(struct pflow *pflow, pid_t tid)
 {
 	struct pflow_entry *entry;
 
-	tracef("thread %d is in a critical region", tid);
 	cds_list_for_each_entry(entry, &pflow->head, node) {
 		wait_for_thread_pflow_entry(entry, tid);
 	}
-	tracef("thread %d is now out of all critical regions", tid);
 }
 
 struct closure {
@@ -397,7 +385,6 @@ static int check_pflows(void *closure_raw, pid_t tid)
 
 	unw_init_remote(&cur, as, handle);
 
-	tracef("gc: unwinding thread %d stack", tid);
 	do {
 		unw_word_t ip;
 

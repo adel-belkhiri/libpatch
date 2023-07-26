@@ -10,12 +10,10 @@
 
 #include "core/global.h"
 #include "core/last-error.h"
-#include "core/log.h"
 #include "core/patch.h"
 
 #define API_ENTRY(var)						\
 	reset_error();						\
-	tracef("entry: %s()", __func__);			\
 	patch_status var = PATCH_BUG;				\
 	if (!library_initialized) {				\
 		var = push_error(PATCH_ERR_INIT,		\
@@ -26,9 +24,6 @@
 
 #define	API_EXIT(var)				\
 	({					\
-		tracef("exit: %s() -> %d",	\
-		       __func__,		\
-		       var);			\
 		assert(var > PATCH_BUG);	\
 		return var;			\
 	})

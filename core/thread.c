@@ -20,7 +20,6 @@
 #include "core/const.h"
 #include "core/last-error.h"
 #include "core/thread.h"
-#include "core/log.h"
 #include "sys/sleep.h"
 
 static pid_t current_tracee = -1;
@@ -28,8 +27,6 @@ static pid_t current_tracee = -1;
 static int wait_until_event_stop(pid_t tid)
 {
 	int err;
-
-	tracef("start waiting for event stop for %d", tid);
 
 	while (1) {
 
@@ -60,8 +57,6 @@ static int wait_until_event_stop(pid_t tid)
 		}
 	}
 
-	tracef("stop waiting for event stop for %d: %d", tid, err);
-
 	return err;
 }
 
@@ -74,7 +69,6 @@ static void apply_to_thread(pid_t tid, int task_dir_fd, const char *pathname,
 	err = ptrace(PTRACE_SEIZE, tid, NULL, 0);
 
 	if (err < 0) {
-		tracef("failed to seize %d", tid);
 		return;
 	}
 
@@ -87,25 +81,20 @@ static void apply_to_thread(pid_t tid, int task_dir_fd, const char *pathname,
 		 * from reaping it.  Anyway, the call will simply fail if it's
 		 * the wrong thread.
 		 */
-		tracef("couldn't open task inode %d", tid);
 		goto detach;
 	}
 
 	err = ptrace(PTRACE_INTERRUPT, tid, NULL);
 
 	if (err < 0){
-		tracef("failed to interrupt %d", tid);
 		goto out;
 	}
 
 	err = wait_until_event_stop(tid);
 
 	if (err < 0) {
-		tracef("error while waiting for interrupt event of %d", tid);
 		return;
 	}
-
-	tracef("applying procedure %p to %d", proc, tid);
 
 	current_tracee =  tid;
 
@@ -131,7 +120,6 @@ static patch_status do_apply_to_all_threads(pid_t skip, int task_dir_fd,
 		goto out;
 	}
 
-	tracef("applying procedure %p to all thread", proc);
 	while (NULL != (dirent = readdir(dirp))) {
 
 		pid_t tid;
@@ -302,8 +290,6 @@ int resume_thread_computation_for(pid_t tid, time_t sec, long nsec)
 {
 	int err;
 
-	tracef("restarting thread %d for sec=%zu; nsec=%zu", tid, sec, nsec);
-
 	err = ptrace(PTRACE_DETACH, tid, NULL, 0);
 
 	if (err < 0) {
@@ -312,12 +298,10 @@ int resume_thread_computation_for(pid_t tid, time_t sec, long nsec)
 
 	sleep_for(sec, nsec);
 
-	tracef("interrupting thread %d", tid);
-
 	err = ptrace(PTRACE_SEIZE, tid, NULL, 0);
 
 	if (err < 0) {
-		tracef("failed to seize %d", tid);
+		goto out;
 	}
 
 	err = ptrace(PTRACE_INTERRUPT, tid, NULL, 0);

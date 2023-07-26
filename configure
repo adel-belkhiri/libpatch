@@ -103,9 +103,6 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
        (name "arch")
        (value (delay (target-cpu))))
       (variable
-       (name "with-tracepoints")
-       (value has-lttng-ust?))
-      (variable
        (name "build-benchmarks")
        (value #t))
       (variable
@@ -138,10 +135,6 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
    (options
     (append
      (list
-      (option
-       (switch "disable-tracepoints")
-       (synopsis "disable static tracepoints")
-       (action (make-simple-action "with-tracepoints" #f)))
       (option
        (switch "disable-ftrace-build")
        (synopsis "do no build libftrace.so")
@@ -247,8 +240,7 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
               ("build-libftrace" . "compile libftace.so")
               ("build-libcoverage" . "compile libpatch-coverage.so")
               ("build-manpages" . "generate man pages")
-              ("with-coverage" . "compile libpatch.so with -fprofile-arch")
-              ("with-tracepoints" . "compile libpatch.so with lttng-ust tracepoints"))))
+              ("with-coverage" . "compile libpatch.so with -fprofile-arch"))))
           (exit (if (null? errors)
                     EXIT_SUCCESS
                     EXIT_FAILURE)))))))

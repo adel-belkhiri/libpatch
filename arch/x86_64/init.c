@@ -14,7 +14,6 @@
 #include "arch/internal.h"
 #include "arch/dynamic.h"
 #include "core/last-error.h"
-#include "core/log.h"
 #include "core/trampoline.h"
 #include "sys/membarrier.h"
 

@@ -37,21 +37,23 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
  `(,(string-append "-I" conf:builddir)
    ,(string-append "-I" conf:srcdir)
    ,(string-append "-I" conf:srcdir "/include")
-                                        ;   "-iprefix" ,(string-append conf:srcdir "/include/libpatch")
    "-include" ,(string-append conf:srcdir "/include/.libpatch/def.h")))
 
 (base-cflags
- (or (false-if-exception
-      (string-split
-       (variable-ref
-        (module-variable (resolve-interface '(config))
-                         'CFLAGS))
-       #\space))
-     '("-O2"
-       "-g"
-       "-Wall" "-Wextra" "-Werror"
-       "-Wno-unused-parameter"
-       "-Wno-unused-function")))
+ (append
+  '("-O2"
+    "-g"
+    "-Wall" "-Wextra" "-Werror"
+    "-Wno-unused-parameter"
+    "-Wno-unused-function"
+    "-fvisibility=hidden")
+  (or (false-if-exception
+       (string-split
+        (variable-ref
+         (module-variable (resolve-interface '(config))
+                          'CFLAGS))
+        #\space))
+      '())))
 
 ;;; Helpers.
 (define-syntax-rule (with-working-directory new-dir body ...)
@@ -143,7 +145,6 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
           conf:liburcu-bp))
    (cppflags (list arch-include
                    "-DLIBPATCH_CORE"))
-   (cflags (list "-fvisibility=hidden"))
    (libs (list "-pthread"))
    (library? #t)
    (output "lib/libpatch.so")
@@ -172,7 +173,9 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
   (c-binary
    (enabled? conf:build-libpatch-coverage)
    (inputs
-    (list "lib/libpatch-coverage.c" libpatch))
+    (list
+     "lib/libpatch-coverage.c"
+     libpatch))
    (external-dependencies
     (list conf:capstone))
    (ldflags (list "-Llib" rpath))
@@ -290,9 +293,9 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
          (output
           (string-append "tests/natives/" (basename source ".c"))))))
      `(("stress.c" ,maybe-sanitize-thread)
-        ("stress-gc.c" ,maybe-sanitize-thread)
-        ("tail-call.c" ())
-        ("float.c" ())))))
+       ("stress-gc.c" ,maybe-sanitize-thread)
+       ("tail-call.c" ())
+       ("float.c" ())))))
 
 (define manpages
   (map

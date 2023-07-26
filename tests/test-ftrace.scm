@@ -38,7 +38,7 @@
       (close-port symbols-file))))
 
 (let ((test-count 17))
-  (unless conf:build-libftrace
+  (unless conf:build-libpatch-ftrace
     (test-skip test-count))
   (test-begin "ftrace" test-count))
 

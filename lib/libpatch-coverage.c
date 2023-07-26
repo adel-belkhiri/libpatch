@@ -45,15 +45,18 @@ static void dummy_probe(struct patch_exec_context *ctx, u8 post_or_ret)
 static FILE *results_file;
 static csh disassembler;
 
-static enum patch_iterate coverage(void *nil,
+static enum patch_iterate coverage(void *count_raw,
 				   const char *func,
 				   uptr func_addr, size_t func_size)
 {
-	(void) nil;
-
+	size_t failed_cnt;
 	size_t insns_cnt;
-	size_t success;
+	size_t *failed;
 	cs_insn *insns;
+	size_t *count;
+	size_t k;
+
+	count = count_raw;
 
 	insns_cnt = cs_disasm(disassembler,
 			      cast(const u8 *, func_addr),
@@ -67,8 +70,9 @@ static enum patch_iterate coverage(void *nil,
 		    func, cs_strerror(cs_errno(disassembler)));
 	}
 
-	success = 0;
-	for (size_t k=0; k<insns_cnt; ++k) {
+	failed     = malloc(sizeof(size_t) * insns_cnt);
+	failed_cnt = 0;
+	for (k=0; k<insns_cnt; ++k) {
 
 		patch_t patch;
 
@@ -93,37 +97,68 @@ static enum patch_iterate coverage(void *nil,
 				   &patch,
 				   NULL)) {
 		case PATCH_OK:
-			++success;
 			ensure_patch(patch_drop, patch);
 			break;
 		case PATCH_ERR_LOCATION:
 			die("could not locate function: %s", func);
 			break;
 		default:
+			failed[failed_cnt++] = k;
 			break;
 		}
 	}
 
-	cs_free(insns, insns_cnt);
+	if (*count) {
+		fputc(',', results_file);
+	}
 
 	fprintf(results_file,
-		"%s\t%lx\t%zu\t%zu\t%zu\n",
-		func,
-		func_addr,
-		func_size,
-		insns_cnt,
-		success);
+		"{\n"
+		"  \"symbol\": \"%s\",\n"
+		"  \"address\": %lu,\n"
+		"  \"size\": %zu,\n"
+		"  \"instructions\": [\n",
+		func, func_addr, func_size);
+
+	for (k=0; k<insns_cnt - 1; ++k) {
+		fprintf(results_file,
+			"    \"%s %s\",\n", insns[k].mnemonic, insns[k].op_str);
+	}
+
+	fprintf(results_file,
+		"    \"%s %s\"\n", insns[k].mnemonic, insns[k].op_str);
+
+	fprintf(results_file,
+		"   ],\n"
+		"  \"failed\": [");
+
+	if (failed_cnt) {
+		for (k=0; k<failed_cnt - 1; ++k) {
+			fprintf(results_file, " %zu,", failed[k]);
+		}
+
+		fprintf(results_file, " %zu ]\n", failed[k]);
+	} else {
+		fprintf(results_file, "]\n");
+	}
+
+	fprintf(results_file, "}\n");
+
+	cs_free(insns, insns_cnt);
+	free(failed);
+
+	(*count) += 1;
 
 	return PATCH_ITERATE_CONTINUE;
 }
 
-
 __attribute__((constructor))
 static void init(void)
 {
-	cs_err disasm_err;
 	const char *symbol_of;
 	const char *output;
+	cs_err disasm_err;
+	size_t count;
 	struct patch_option options[] = {
 		{
 			.type    = PATCH_OPT_DEBUG_PATH_STRING,
@@ -152,15 +187,21 @@ static void init(void)
 		    cs_strerror(disasm_err));
 	}
 
+	cs_option(disassembler, CS_OPT_SYNTAX, CS_OPT_SYNTAX_ATT);
+
+	fprintf(results_file, "[\n");
+	count = 0;
 	patch_module_iterate(symbol_of,
-			     cast(void*, disassembler),
+			     &count,
 			     coverage);
+	fprintf(results_file, "]\n");
 
 	ensure_patch(patch_fini);
 
 	cs_close(&disassembler);
 
 	fflush(results_file);
+	fflush(stdout);
 	fflush(stderr);
 
 	_Exit(EXIT_SUCCESS);

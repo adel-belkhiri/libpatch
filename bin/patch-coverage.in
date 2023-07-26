@@ -4,6 +4,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
+ (ice-9 control)
+ (ice-9 exceptions)
  (ice-9 format)
  (ice-9 match)
  (ice-9 popen)
@@ -18,8 +20,25 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   (unless (getenv name)
     (setenv name form)))
 
-(define (mkfifo path perms)
-  (mknod path 'fifo perms 0))
+(define (find-binary name)
+  (let ((paths (string-split (getenv "PATH") #\:)))
+    (let/ec return
+      (for-each (lambda (path)
+                  (let ((try (string-append path "/" name)))
+                    (when (file-exists? try)
+                      (return try))))
+                paths)
+      (raise-exception
+       (make-exception
+        (make-external-error)
+        (make-exception-with-irritants name)
+        (make-exception-with-message
+         "Could not find binary in PATH"))))))
+
+(define (resolve-path path)
+  (or
+   (false-if-exception (canonicalize-path path))
+   (find-binary path)))
 
 (define (get-lib-debug-paths)
   (string-join
@@ -251,7 +270,7 @@ OPTIONS:
       (let ((results
              (match (reverse arguments)
                ((path module)
-                (coverage path module
+                (coverage (resolve-path path) module
                           #:debug? (assq-ref options 'debug)
                           #:perf? (assq-ref options 'perf)))
                (_ (usage EXIT_FAILURE)))))

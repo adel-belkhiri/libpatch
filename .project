@@ -110,6 +110,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
    "core/gc.c"
    "core/global.c"
    "core/init.c"
+   "core/iterate.c"
    "core/last-error.c"
    "core/make.c"
    "core/olx.c"

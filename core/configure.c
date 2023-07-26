@@ -28,8 +28,10 @@ patch_status patch_configure(const struct patch_option *option)
 		panic_hook = option->pointer;
 		break;
 	case PATCH_OPT_DEBUG_PATH_STRING:
-		new_path = strdup(option->string);
-		buf_push(debuginfo_paths, &new_path);
+		if (option->string) {
+			new_path = strdup(option->string);
+			buf_push(debuginfo_paths, &new_path);
+		}
 		break;
 	default:
 		api_ret = push_error(PATCH_ERR_NOT_SUP, NULL, NULL);

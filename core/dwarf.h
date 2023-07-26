@@ -10,6 +10,7 @@
 #include <stdio.h>
 
 #include <libpatch/patch.h>
+#include <libpatch/tools.h>
 
 #include "arch/dwarf.h"
 #include "utils/list.h"
@@ -45,5 +46,13 @@ extern bool dwarf_resolve_symbol(const char *module, const char *symbol,
 extern bool dwarf_module_at(uptr addr, struct dw_module **mod);
 
 extern void dump_dwarf(FILE *fp);
+
+extern bool dwarf_module_iterate(const char *module,
+				 void *state,
+				 enum patch_iterate
+				 (*iterator)(void *,
+					     const char *,
+					     uintptr_t,
+					     uintptr_t));
 
 #endif

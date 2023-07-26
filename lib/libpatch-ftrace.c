@@ -20,6 +20,7 @@
 #include <dlfcn.h>
 
 #include <libpatch/patch.h>
+#include <libpatch/tools.h>
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Winline"

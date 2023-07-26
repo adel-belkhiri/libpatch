@@ -269,9 +269,4 @@ extern patch_status patch_migrate_stack(patch_stack_t stack, patch_task_t to);
 /* Introspection. */
 extern patch_status patch_dump(uint64_t systems, int fd);
 
-/* Utilities. */
-extern patch_status patch_resolve(const char *module, const char *function,
-				  uintptr_t *function_address,
-				  size_t *function_size);
-
 #endif

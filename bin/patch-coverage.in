@@ -4,16 +4,22 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
+ (ice-9 format)
  (ice-9 match)
  (ice-9 popen)
  (ice-9 receive)
  (ice-9 textual-ports)
  (srfi srfi-1)
- (srfi srfi-26))
+ (srfi srfi-9)
+ (srfi srfi-26)
+ (srfi srfi-37))
 
 (define-syntax-rule (maybe-setenv name form)
   (unless (getenv name)
     (setenv name form)))
+
+(define (mkfifo path perms)
+  (mknod path 'fifo perms 0))
 
 (define (get-lib-debug-paths)
   (string-join
@@ -31,19 +37,9 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
         (string-append "LD_PRELOAD=" ld-preload ":" "libpatch-coverage.so")
         (string-append "LD_PRELOAD=" "libpatch-coverage.so"))))
 
-(define* (run-command cmd args #:key debug? perf? fentry?)
-
-  (maybe-setenv "COV_INPUT" "symbols.txt")
-  (maybe-setenv "COV_DEBUG_PATH" (get-lib-debug-paths))
-  (maybe-setenv "COV_SYMBOL_OF" cmd)
-  (maybe-setenv "COV_RESULTS" "results.txt")
-  (maybe-setenv "COV_ERROR" "error.txt")
-
-  (when fentry?
-    (setenv "COV_FENTRY" "1"))
-
-  (define ldpreload (get-ldpreload))
-
+(define (coverage% path debug? perf?)
+  (define ldpreload
+    (get-ldpreload))
   (cond
    (debug?
     (system*
@@ -51,29 +47,214 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
      "--eval-command" "handle SIGPWR noprint pass"
      "--eval-command" "handle SIGXCPU noprint pass"
      "--eval-command" "handle SIGILL noprint pass"
-     "--eval-command"  (format #f "set exec-wrapper env '~a'" ldpreload)
-     cmd))
+     "--eval-command" (format #f "set exec-wrapper env '~a'" ldpreload)
+     path))
    (perf?
-    (apply
-     system*
+    (system*
      "perf"
      "record"
      "--"
      "env"
      ldpreload
-     cmd
-     args))
+     path))
    (else
-    (apply
-     system*
+    (system*
      "env"
      ldpreload
-     cmd
-     args))))
+     path))))
+
+(define* (coverage path module #:key debug? perf?)
+  (maybe-setenv "LIBPATCH_COVERAGE_DEBUG_PATH" (get-lib-debug-paths))
+  (maybe-setenv "LIBPATCH_COVERAGE_MODULE" module)
+  (let ((file-results (mkstemp "/tmp/libpatch-coverage-XXXXXX")))
+    (setenv "LIBPATCH_COVERAGE_OUTPUT" (port-filename file-results))
+    (coverage% path debug? perf?)
+    (let ((results (parse-results file-results '())))
+      (delete-file (port-filename file-results))
+      results)))
+
+(define-record-type <result>
+  (make-result% function address size instructions-count success)
+  result?
+  (function result-function)
+  (address result-address)
+  (size result-size)
+  (instructions-count result-instructions-count)
+  (success result-success))
+
+(define (make-result line)
+  (match (string-split line #\tab)
+    ((function address size instructions-count success)
+     (make-result%
+      function
+      (string->number address 16)
+      (string->number size)
+      (string->number instructions-count)
+      (string->number success)))))
+
+(define (parse-results pipe results)
+  (let ((line (get-line pipe)))
+    (cond
+     ((eof-object? line)
+      results)
+     (else
+      (parse-results
+       pipe
+       (cons (make-result line) results))))))
+
+(define (print-results/text output results)
+  (call-with-output-file output
+    (lambda (port)
+      (display
+       "Function\tAddress\tSize (bytes)\tInstructions count\tSuccess"
+       port)
+      (newline port)
+      (for-each
+       (match-lambda
+         (($ <result> name address size insns-cnt success)
+          (format port
+                  "~a\t~x\t~a\t~a\t~a\n"
+                  name
+                  address
+                  size
+                  insns-cnt
+                  success)))
+       results))))
+
+(define (print-results/json output results)
+  (use-modules (json))
+  (let ((json-results
+         (list->vector
+          (map
+           (match-lambda
+             (($ <result> name address size insns-cnt success)
+              `(("function"           . ,name)
+                ("address"            . ,address)
+                ("size"               . ,size)
+                ("instructions-count" . ,insns-cnt)
+                ("success"            . ,success))))
+           results))))
+    (call-with-output-file output
+      (cut scm->json json-results <> #:pretty #t))))
+
+(define (print-results/scm output results)
+  (with-output-to-file output
+    (lambda ()
+      (display "'(")
+      (newline)
+      (for-each
+       (match-lambda
+         (($ <result> name address size insns-cnt success)
+          (format (current-output-port)
+                  "\
+  ((function . ~s)
+   (address . ~a)
+   (size . ~a)
+   (instructions-count . ~a)
+   (success . ~a))
+" name address size insns-cnt success)))
+       results)
+      (display ")")
+      (newline))))
+
+(define (print-results results outputs)
+  (for-each
+   (lambda (output)
+     (output results))
+   outputs))
+
+(define (print-summary results)
+  (match
+      (fold
+       (match-lambda*
+         ((($ <result> name address size insns-cnt success)
+           (total-functions total-instructions total-success))
+          (list (1+ total-functions)
+                (+ total-instructions insns-cnt)
+                (+ total-success success))))
+       (list 0 0 0)
+       results)
+    ((functions instructions success)
+     (format (current-output-port)
+             "\
+Functions:    ~a
+Instructions: ~a
+Success rate: ~,2f%
+" functions instructions (exact->inexact
+                          (* 100 (/ success instructions)))))))
+
+(define (usage exit-value)
+  (format (current-output-port) "\
+Usage: patch-coverage [OPTIONS] PATH MODULE
+Generate coverage metrics for MODULE in PATH
+
+Options taking an OUTPUT parameter are cumulative.  By default if no output are
+provided, then the metrics are printed on stdout.
+
+OPTIONS:
+      --debug              run PATH under gdb
+  -h, --help               display this message
+      --perf               run PATH under perf
+      --json=OUTPUT        emit JSON metrics in OUTPUT
+      --scm=OUTPUT         emit Scheme metrics in OUTPUT
+  -s, --summary            print a summary
+      --text=OUTPUT        emit text metrics in OUTPUT
+")
+  (exit exit-value))
 
 (define (main args)
-  (match (cdr args)
-    (("debug!" cmd) (run-command cmd '() #:debug? #t))
-    (("perf!" cmd rest ...) (run-command cmd rest #:perf? #t))
-    (("fentry" cmd rest ...) (run-command cmd rest #:fentry? #t))
-    ((cmd rest ...) (run-command cmd rest))))
+
+  (define (make-output-option switch procedure)
+    (option (list switch) #t #f
+            (lambda (option name value options outputs args)
+              (values
+               options
+               (cons (cut procedure value <>) outputs)
+               args))))
+
+  (define (make-enable-option switches symbol)
+    (option switches #f #f
+            (lambda (option name value options outputs args)
+              (values
+               (acons symbol #t options)
+               outputs
+               args))))
+
+  (define options
+    (list
+     (option '(#\h "help") #f #f
+             (lambda _
+               (usage EXIT_SUCCESS)))
+     (make-enable-option '("debug") 'debug)
+     (make-enable-option '("perf") 'perf)
+     (make-enable-option '(#\s "summary") 'summary)
+     (make-output-option "json" print-results/json)
+     (make-output-option "scm" print-results/scm)
+     (make-output-option "text" print-results/text)))
+
+  (call-with-values
+      (lambda ()
+        (args-fold (cdr args)
+                   options
+                   (lambda (_ name . rest)
+                     (format (current-error-port)
+                             "Unknown option `~a'.\n" name)
+                     (usage EXIT_FAILURE))
+                   (lambda (operand options outputs args)
+                     (values options outputs (cons operand args)))
+                   '((debug   . #f)
+                     (perf    . #f)
+                     (summary . #f))
+                   '()
+                   '()))
+    (lambda (options outputs arguments)
+      (let ((results
+             (match (reverse arguments)
+               ((path module)
+                (coverage path module
+                          #:debug? (assq-ref options 'debug)
+                          #:perf? (assq-ref options 'perf)))
+               (_ (usage EXIT_FAILURE)))))
+        (print-results results outputs)
+        (when (assq-ref options 'summary)
+          (print-summary results))))))

@@ -436,10 +436,15 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
 
   ;; Binaries.
   (when conf:build-libpatch-ftrace
+    (install! libpatch-ftrace)
     (install! "bin/patch-ftrace" conf:bindir))
 
+  (when conf:build-libpatch-coverage
+    (install! libpatch-coverage)
+    (install! "bin/patch-coverage" conf:bindir))
+
   ;; Libraries.
-  (install! (list libpatch libpatch-ftrace libpatch-coverage))
+  (install! libpatch)
 
   ;; pkg-config stuff.
   (install! "etc/libpatch.pc"
@@ -451,14 +456,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
 
   ;; Architecture dependant public header file.
   (install! (source-file "/include/libpatch/x86_64/patch.h")
-            libpatch-includedir/arch)
-
-  ;; Guile binding sources.
-  (install! (map (cut source-file <>) guile-sources)
-            guile-scm-dir)
-
-  ;; Guile compiled bindings.
-  (install! guile-modules))
+            libpatch-includedir/arch))
 
 (define (clean)
   (clean! every-outputs))

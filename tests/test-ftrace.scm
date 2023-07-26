@@ -32,7 +32,7 @@
     (lambda ()
       (with-output-to-file (string-append "./tests/test-ftrace-" name ".out")
         (lambda ()
-          (apply system* "ftrace" command))))
+          (apply system* "patch-ftrace" command))))
     (lambda ()
       (delete-file (port-filename symbols-file))
       (close-port symbols-file))))

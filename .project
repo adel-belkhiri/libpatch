@@ -156,9 +156,9 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
    (library? #t)
    (output "tests/libtest.so")))
 
-(define libftrace
+(define libpatch-ftrace
   (c-binary
-   (enabled? conf:build-libftrace)
+   (enabled? conf:build-libpatch-ftrace)
    (inputs
     (list "lib/libpatch-ftrace.c" libpatch))
    (external-dependencies
@@ -170,7 +170,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
 
 (define libpatch-coverage
   (c-binary
-   (enabled? conf:build-libcoverage)
+   (enabled? conf:build-libpatch-coverage)
    (inputs
     (list "lib/libpatch-coverage.c" libpatch))
    (external-dependencies
@@ -335,7 +335,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
    (list
     libpatch
     libtest
-    libftrace
+    libpatch-ftrace
     libpatch-coverage)
    benchmarks
    dyninst-wrappers
@@ -435,11 +435,11 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
     (string-append conf:datarootdir "/guile/site/3.0/libpatch"))
 
   ;; Binaries.
-  (when conf:build-libftrace
-    (install! "bin/ftrace" conf:bindir))
+  (when conf:build-libpatch-ftrace
+    (install! "bin/patch-ftrace" conf:bindir))
 
   ;; Libraries.
-  (install! (list libpatch libftrace libpatch-coverage))
+  (install! (list libpatch libpatch-ftrace libpatch-coverage))
 
   ;; pkg-config stuff.
   (install! "etc/libpatch.pc"

@@ -109,10 +109,10 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
        (name "tsan-native-benchmarks")
        (value #f))
       (variable
-       (name "build-libftrace")
+       (name "build-libpatch-ftrace")
        (value has-lttng-ust?))
       (variable
-       (name "build-libcoverage")
+       (name "build-libpatch-coverage")
        (value #t))
       (variable
        (name "build-manpages")
@@ -137,12 +137,12 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
      (list
       (option
        (switch "disable-ftrace-build")
-       (synopsis "do no build libftrace.so")
-       (action (make-simple-action "build-libftrace" #f)))
+       (synopsis "do no build libpatch-ftrace.so")
+       (action (make-simple-action "build-libpatch-ftrace" #f)))
       (option
        (switch "disable-patch-coverage-build")
        (synopsis "do not build libpatch-coverage.so")
-       (action (make-simple-action "build-libcoverage" #f)))
+       (action (make-simple-action "build-libpatch-coverage" #f)))
       (option
        (switch "enable-tsan-on-native-benchmarks")
        (synopsis "enable TSAN for native benchmarks")
@@ -175,7 +175,7 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
      (template-file
       (input "etc/libpatch.pc.in"))
      (template-file
-      (input "bin/ftrace.in")
+      (input "bin/patch-ftrace.in")
       (mode #o744))
      (template-file
       (input "bin/patch-coverage.in")
@@ -237,8 +237,8 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
                        (make-exception-with-message
                         "Unknown feature")))))))
             '(("build-benchmarks" . "compile benchmarks")
-              ("build-libftrace" . "compile libftace.so")
-              ("build-libcoverage" . "compile libpatch-coverage.so")
+              ("build-libpatch-ftrace" . "compile libpatch-ftace.so")
+              ("build-libpatch-coverage" . "compile libpatch-coverage.so")
               ("build-manpages" . "generate man pages")
               ("with-coverage" . "compile libpatch.so with -fprofile-arch"))))
           (exit (if (null? errors)

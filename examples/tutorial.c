@@ -119,6 +119,7 @@ static void probe(struct patch_exec_context *ctx, u8 ret)
 	(*e)++;
 }
 
+__attribute__((noinline))
 int func(int x)
 {
 	printf("func:\tx=%d\n", x);

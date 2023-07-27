@@ -1,27 +1,7 @@
 #!/bin/sh
-guix shell                        \
-     --pure                       \
-     --development libpatch       \
-     coreutils                    \
-     dyninst                      \
-     emacs-no-x                   \
-     gdb                          \
-     gdb:debug                    \
-     git                          \
-     gnuplot                      \
-     guile-colorized              \
-     guile-json                   \
-     guile-quickcheck             \
-     guile-readline               \
-     guix                         \
-     lcov                         \
-     less                         \
-     lttng-tools                  \
-     lttng-ust                    \
-     man-db                       \
-     perf                         \
-     procps                       \
-     source-highlight             \
-     strace                       \
-     uftrace                      \
+
+guix shell                          \
+     --pure                         \
+     --development libpatch         \
+     --manifest=.manifest.scm       \
      -- $@

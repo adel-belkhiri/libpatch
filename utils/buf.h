@@ -222,6 +222,9 @@ __pure
 __no_profile
 static inline size_t buf_cnt(struct buf *container)
 {
+	if (!container) {
+		panic("null buffer");
+	}
 	return container->count;
 }
 #define buf_cnt(buf) buf_cnt(buf_container(buf))

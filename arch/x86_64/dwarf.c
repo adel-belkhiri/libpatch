@@ -49,6 +49,10 @@ static struct region *find_module_hole(struct dw_module *mod, uptr target)
 {
 	size_t lo, hi;
 
+	if (!mod->arch.holes) {
+		return NULL;
+	}
+
 	lo = 0;
 	hi = buf_cnt(mod->arch.holes);
 

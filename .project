@@ -45,8 +45,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
     "-g"
     "-Wall" "-Wextra" "-Werror"
     "-Wno-unused-parameter"
-    "-Wno-unused-function"
-    "-fvisibility=hidden")
+    "-Wno-unused-function")
   (or (false-if-exception
        (string-split
         (variable-ref
@@ -145,6 +144,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
           conf:liburcu-bp))
    (cppflags (list arch-include
                    "-DLIBPATCH_CORE"))
+   (cflags (list "-fvisibility=hidden"))
    (libs (list "-pthread"))
    (library? #t)
    (output "lib/libpatch.so")
@@ -164,6 +164,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
     (list "lib/libpatch-ftrace.c" libpatch))
    (external-dependencies
     (list conf:lttng-ust))
+   (cflags (list "-fvisibility=hidden"))
    (ldflags (list "-Llib" rpath))
    (library? #t)
    (output "lib/libpatch-ftrace.so")
@@ -178,6 +179,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
      libpatch))
    (external-dependencies
     (list conf:capstone))
+   (cflags (list "-fvisibility=hidden"))
    (ldflags (list "-Llib" rpath))
    (library? #t)
    (output "lib/libpatch-coverage.so")

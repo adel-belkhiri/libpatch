@@ -513,6 +513,8 @@ void dump_dwarf(FILE *fp)
 
 static void do_dwarf_module_iterate(struct dw_module *mod,
 				    void *state,
+				    void (*module_info)(void *, const char*,
+							uptr, uptr),
 				    enum patch_iterate
 				    (*iterator)(void *,
 						const char *,
@@ -520,6 +522,8 @@ static void do_dwarf_module_iterate(struct dw_module *mod,
 						uintptr_t))
 {
 	struct dw_function **it;
+
+	module_info(state, mod->name, mod->begin, mod->end);
 
 	buf_for_each(it, mod->functions) {
 		switch (iterator(state,
@@ -538,6 +542,8 @@ static void do_dwarf_module_iterate(struct dw_module *mod,
 
 static bool try_dwarf_module_iterate(const char *module,
 				     void *state,
+				     void (*module_info)(void *, const char*,
+							 uptr, uptr),
 				     enum patch_iterate
 				     (*iterator)(void *,
 						 const char *,
@@ -548,7 +554,7 @@ static bool try_dwarf_module_iterate(const char *module,
 
 	cds_list_for_each_entry(mod, &modules, node) {
 		if (0 == fnmatch(module, mod->name, 0)) {
-			do_dwarf_module_iterate(mod, state, iterator);
+			do_dwarf_module_iterate(mod, state, module_info, iterator);
 			return true;
 		}
 	}
@@ -558,6 +564,8 @@ static bool try_dwarf_module_iterate(const char *module,
 
 bool dwarf_module_iterate(const char *module,
 			  void *state,
+			  void (*module_info)(void *, const char*,
+					      uptr, uptr),
 			  enum patch_iterate
 			  (*iterator)(void *,
 				      const char *,
@@ -570,14 +578,14 @@ bool dwarf_module_iterate(const char *module,
 		module = the_default_module;
 	}
 
-	if (try_dwarf_module_iterate(module, state, iterator)) {
+	if (try_dwarf_module_iterate(module, state, module_info, iterator)) {
 		return true;
 	}
 
 	mod = dwarf_refresh_modules_table_symbol(module);
 
 	if (mod) {
-		do_dwarf_module_iterate(mod, state, iterator);
+		do_dwarf_module_iterate(mod, state, module_info, iterator);
 		return true;
 	}
 

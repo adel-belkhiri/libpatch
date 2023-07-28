@@ -16,6 +16,8 @@
 __public
 patch_status patch_module_iterate(const char *module,
 				  void *state,
+				  void (*module_info)(void *, const char*,
+						      uptr, uptr),
 				  enum patch_iterate
 				  (*iterator)(void *,
 					      const char *,
@@ -29,7 +31,7 @@ patch_status patch_module_iterate(const char *module,
 			PATCH_ERR_INVAL,
 			null_iterator);
 
-	if (dwarf_module_iterate(module, state, iterator)) {
+	if (dwarf_module_iterate(module, state, module_info, iterator)) {
 		api_ret = PATCH_OK;
 	} else {
 		api_ret = push_error(PATCH_NOP,

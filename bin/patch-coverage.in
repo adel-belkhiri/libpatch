@@ -82,7 +82,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   (setenv "LIBPATCH_COVERAGE_DEBUG_PATH" (get-lib-debug-paths))
   (setenv "LIBPATCH_COVERAGE_MODULE" module)
   (setenv "LIBPATCH_COVERAGE_OUTPUT" (or output "/dev/stdout"))
-  (coverage% path debug? perf?))
+  (or (status:exit-val (coverage% path debug? perf?))
+      EXIT_FAILURE))
 
 (define (usage exit-value)
   (format (current-output-port) "\
@@ -101,7 +102,6 @@ OPTIONS:
   (exit exit-value))
 
 (define (main args)
-
   (define (make-enable-option switches symbol)
     (option switches #f #f
             (lambda (option name value options outputs args)
@@ -145,7 +145,8 @@ OPTIONS:
     (lambda (options outputs arguments)
       (match (reverse arguments)
         ((path module)
-         (coverage (resolve-path path) module (assq-ref options 'output)
-                   #:debug? (assq-ref options 'debug)
-                   #:perf? (assq-ref options 'perf)))
+         (exit
+          (coverage (resolve-path path) module (assq-ref options 'output)
+                    #:debug? (assq-ref options 'debug)
+                    #:perf? (assq-ref options 'perf))))
         (_ (usage EXIT_FAILURE))))))

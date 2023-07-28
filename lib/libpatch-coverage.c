@@ -152,6 +152,18 @@ static enum patch_iterate coverage(void *count_raw,
 	return PATCH_ITERATE_CONTINUE;
 }
 
+static void module_info(void *nil, const char *name, uptr begin, uptr end)
+{
+	(void) nil;
+
+	fprintf(results_file,
+		"\"name\": \"%s\",\n"
+		"\"begin\": %lu,\n"
+		"\"end\": %lu,\n"
+		"\"functions\": [\n",
+		name, begin, end);
+}
+
 __attribute__((constructor))
 static void init(void)
 {
@@ -159,6 +171,7 @@ static void init(void)
 	const char *output;
 	cs_err disasm_err;
 	size_t count;
+	int ret;
 	struct patch_option options[] = {
 		{
 			.type    = PATCH_OPT_DEBUG_PATH_STRING,
@@ -189,12 +202,18 @@ static void init(void)
 
 	cs_option(disassembler, CS_OPT_SYNTAX, CS_OPT_SYNTAX_ATT);
 
-	fprintf(results_file, "[\n");
 	count = 0;
-	patch_module_iterate(symbol_of,
-			     &count,
-			     coverage);
-	fprintf(results_file, "]\n");
+	fprintf(results_file, "{\n");
+	if (PATCH_OK == patch_module_iterate(symbol_of,
+					     &count,
+					     module_info,
+					     coverage)){
+		ret = EXIT_SUCCESS;
+		fprintf(results_file, "]\n");
+	} else {
+		ret = EXIT_FAILURE;
+	}
+	fprintf(results_file, "}\n");
 
 	ensure_patch(patch_fini);
 
@@ -204,5 +223,5 @@ static void init(void)
 	fflush(stdout);
 	fflush(stderr);
 
-	_Exit(EXIT_SUCCESS);
+	_Exit(ret);
 }

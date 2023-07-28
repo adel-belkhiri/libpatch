@@ -1,0 +1,206 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+(use-modules
+ (ice-9 control)
+ (ice-9 exceptions)
+ (ice-9 format)
+ (ice-9 match)
+ (ice-9 popen)
+ (ice-9 rdelim)
+ (ice-9 regex)
+ (ice-9 textual-ports)
+ (ice-9 threads)
+ (json)
+ (srfi srfi-1)
+ (srfi srfi-9)
+ (srfi srfi-26)
+ (srfi srfi-37)
+ (tools benchmark-utils))
+
+(define-record-type <package>
+  (make-package name module command)
+  package?
+  (name package-name)
+  (module package-module)
+  (command package-command))
+
+(define* (package name #:key (command name) (module name))
+  (make-package name module command))
+
+(define-record-type <package-result>
+  (make-package-result name module size functions instructions success)
+  package-result?
+  (name package-result-name)
+  (module package-result-module)
+  (size package-result-size)
+  (functions package-result-functions)
+  (instructions package-results-instructions)
+  (success package-results-success))
+
+(define-json-mapping <function>
+  make-function
+  function?
+  json->function <=> function->json <=> scm->function <=> function->scm
+  (symbol function-symbol)
+  (address function-address)
+  (size function-size)
+  (instructions function-instructions)
+  (failed function-failed))
+
+(define-json-mapping <module>
+  make-module
+  module?
+  json->module <=> module->json <=> scm->module <=> module->scm
+  (name module-name)
+  (start module-start "begin")
+  (end module-end)
+  (functions module-functions
+             "functions"
+             (lambda (v) (map scm->function (vector->list v)))))
+
+(define *packages*
+  (list
+   ;; (package "ffmpeg" #:module "libavcodec*")
+   ;; (package "rpm"
+   ;;          #:module "librpm*")
+   ;; (package "python"
+   ;;          #:command "python3"
+   ;;          #:module "libpython*" )
+   ;; (package "openmpi"
+   ;;          #:command "ompi_info"
+   ;;          #:module "libmpi*")
+   ;; (package "git")
+   ;; (package "glibc"
+   ;;          #:command "getconf"
+   ;;          #:module "libc*")
+   ;; (package "gnutls"
+   ;;          #:command "psktool"
+   ;;          #:module "libgnutls*")
+   ;; (package "parted"
+   ;;          #:module "libparted*")
+   ;; (package "glibc"
+   ;;          #:command "getconf"
+   ;;          #:module "ld-linux*")
+   ;; (package "make")
+   ;; (package "qtbase"
+   ;;          #:command "qmake"
+   ;;          #:module "libQt*Core*")
+   ;;(package "xz")
+   ;; (package "wireshark")
+   ;; (package "wireshark"
+   ;;          #:module "libwireshark*")
+
+   ))
+
+(define (coverage-package p)
+  (let* ((pipe (open-pipe* OPEN_READ
+                           "patch-coverage"
+                           (package-command p)
+                           (package-module p)))
+         (raw-module (get-string-all pipe)))
+    (let ((status (close-pipe pipe)))
+      (cond
+       ((status:exit-val status) =>
+        (lambda (exit-value)
+          (if (= exit-value EXIT_SUCCESS)
+              (json->module raw-module)
+              (begin
+                (format (current-error-port)
+                        "Error on package ~a: exit-value=~a\n"
+                        (package-name p)
+                        exit-value)
+                #f))))
+       (else
+        (format (current-error-port)
+                "Error on package ~a"
+                (package-name p)))))))
+
+(define (run-benchmark output)
+  (display "Package\tModule\tSize\tFunctions\tInstructions\tSuccess-rate")
+  (newline)
+  (fold
+   (lambda (pkg module total-args)
+     (match
+         (fold
+          (lambda (function args)
+            (match args
+              ((total-functions total-instructions total-failed)
+               (list
+                (1+ total-functions)
+                (+ total-instructions
+                   (vector-length (function-instructions function)))
+                (+ total-failed
+                   (vector-length (function-failed function)))))))
+          (list 0 0 0)
+          (module-functions module))
+       ((functions instructions failed)
+        (let ((success-rate (- 1 (/ failed instructions))))
+          (format #t "~a\t~a\t~a\t~a\t~a\t~,4f\n"
+                  pkg
+                  (module-name module)
+                  (- (module-end module) (module-start module))
+                  functions
+                  instructions
+                  success-rate)
+          (match total-args
+            ((total-functions total-instructions total-success-rate)
+             (list
+              (+ total-functions functions)
+              (+ total-instructions instructions)
+              (+ total-success-rate success-rate))))))))
+   (list 0 0 0)
+   (map package-name *packages*)
+   (map coverage-package *packages*)))
+
+(define (main args)
+
+  (define* (usage #:optional (error-code EXIT_SUCCESS))
+    (printf "\
+Usage: run-coverage-benchmark [OPTIONS]
+Run coverage benchmark on packages.
+
+OPTIONS:
+  -h, --help                      display this message
+  -o, --output=OUTPUT             emitresults in OUTPUT
+" (car (program-arguments)))
+    (exit error-code))
+
+
+  (define (make-output-option switch procedure)
+    (option (list switch) #t #f
+            (lambda (option name value options outputs args)
+              (values
+               options
+               (cons (cut procedure value <>) outputs)
+               args))))
+
+  (define options
+    (list
+     (make-simple-option "format"
+                         #:short-name #\f
+                         #:require-arg? #t
+                         #:transform string->symbol)
+     (option '(#\h "help") #f #f
+             (lambda _ (usage)))))
+
+  (sigaction SIGINT
+    (lambda _
+      (when (abort?)
+        (exit EXIT_SUCCESS))))
+
+  (call-with-values
+      (lambda ()
+        (args-fold
+         (cdr args)
+         options
+         (lambda (_ name . rest)
+           (eprintf "Unknown option `~a'.\n" name)
+           (usage EXIT_FAILURE))
+         (lambda (operand options)
+           #f)
+         '()))
+    (lambda (options)
+      (run-benchmark #f))))

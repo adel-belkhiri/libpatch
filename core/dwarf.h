@@ -49,6 +49,8 @@ extern void dump_dwarf(FILE *fp);
 
 extern bool dwarf_module_iterate(const char *module,
 				 void *state,
+				 void (*module_info)(void *, const char*,
+						     uptr, uptr),
 				 enum patch_iterate
 				 (*iterator)(void *,
 					     const char *,

@@ -19,6 +19,8 @@ extern patch_status patch_resolve(const char *module, const char *function,
 
 extern patch_status patch_module_iterate(const char *module,
 					 void *state,
+					 void (*module_info)(void *, const char*,
+							     uintptr_t, uintptr_t),
 					 enum patch_iterate
 					 (*iterator)(void *state,
 						     const char *,

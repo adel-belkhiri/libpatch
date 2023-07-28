@@ -207,8 +207,10 @@ struct patch_option {
 		int64_t     integer;
 		double      real;
 		void       *pointer;
-		void       *hook;
 		const char *string;
+		void      (*panic_hook)(const char *file,
+					int linum,
+					const char *message);
 	};
 };
 

@@ -25,7 +25,7 @@ patch_status patch_configure(const struct patch_option *option)
 
 	switch (option->type) {
 	case PATCH_OPT_PANIC_HOOK:
-		panic_hook = option->pointer;
+		panic_hook = option->panic_hook;
 		break;
 	case PATCH_OPT_DEBUG_PATH_STRING:
 		if (option->string) {

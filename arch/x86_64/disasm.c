@@ -72,6 +72,7 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 		cs_x86    *x86;
 		cs_detail *detail;
 		cs_insn   *insn;
+		u8 endbr64[] = { 0xf3, 0x0f, 0x1e, 0xfa };
 
 		insn   = &dfunc->insns[i];
 		detail = insn->detail;
@@ -79,6 +80,15 @@ void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
 		assert(detail);
 
 		x86 = &detail->x86;
+
+		/*
+		 * endbr64 is for indirect jump.  Assume that it is a basic
+		 * block entry.
+		 */
+		if (insn->size == sizeof(endbr64) &&
+		    (0 == memcmp(insn->bytes, endbr64, sizeof(endbr64)))) {
+			bb_entries = annotate_bb(bb_entries, insn->address);
+		}
 
 		for (size_t gi=0; gi<detail->groups_count; ++gi) {
 			switch (detail->groups[gi]) {

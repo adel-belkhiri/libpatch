@@ -1051,6 +1051,10 @@ static bool try_nop_jmp(struct patch_struct *patch)
 		goto out;
 	}
 
+	if (!is_insn_patchable(patch_insn(patch, 1))) {
+		goto out;
+	}
+
 	region_insns_cnt = 2;
 
 	if (patch->dfunc->arch.has_indirect_jump ||
@@ -1298,6 +1302,15 @@ static bool check_head(const struct patch_struct *patch)
 	return is_insn_patchable(patch_insn(patch, 0));
 }
 
+static void ensure_correctness(struct patch_struct *patch)
+{
+	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
+		if (!is_insn_patchable(patch_insn(patch, k))) {
+			panic("patch include none patchable instruction");
+		}
+	}
+}
+
 patch_status make_patch_arch(struct patch_struct *patch)
 {
 	patch_status ret = PATCH_BUG;
@@ -1315,6 +1328,7 @@ patch_status make_patch_arch(struct patch_struct *patch)
 	success = do_make_patch_arch(patch);
 
 	if (success) {
+		ensure_correctness(patch);
 		make_patch_olx(patch);
 		fill_trampoline(patch);
 		ret = PATCH_OK;

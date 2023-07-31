@@ -122,8 +122,7 @@
   (system*
    "gnuplot"
    (port-filename script))
-  (when delete-file?
-    (delete-file (port-filename script))))
+  (delete-file (port-filename script)))
 
 ;;; Formatters.
 (define (print-benchmark/json path data)

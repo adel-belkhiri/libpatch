@@ -18,25 +18,26 @@
 #include "core/trampoline.h"
 
 __public
-patch_status patch_dump(u64 systems, int fd)
+patch_status patch_dump(u64 systems, int out)
 {
 	API_ENTRY(api_ret);
 	FILE *fp;
+	int fd;
 
-	if (fd < 0) {
+	if (out < 0) {
 		api_ret = push_error(PATCH_ERR_INVAL,
 				     "invalid file descriptor",
-				     "#:descriptor %d", fd);
+				     "#:descriptor %d", out);
 		goto out;
 	}
 
-	fd = dup(fd);
+	fd = dup(out);
 
 	if (fd < 0) {
 		api_ret = push_error(PATCH_ERR_SYS,
 				     "failed to dup file descriptor",
 				     "#:descriptor %d #:error %s",
-				     fd, strerror(errno));
+				     out, strerror(errno));
 		goto out;
 	}
 
@@ -48,7 +49,6 @@ patch_status patch_dump(u64 systems, int fd)
 				     "#:fd %d",
 				     fd);
 		goto out;
-
 	}
 
 #define MAYBE_DUMP(system, dump_system) if (system & systems) dump_system(fp)

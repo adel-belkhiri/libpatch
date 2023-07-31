@@ -4,187 +4,411 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
+ (ice-9 threads)
  (ice-9 control)
  (ice-9 exceptions)
  (ice-9 format)
  (ice-9 match)
  (ice-9 popen)
  (ice-9 rdelim)
- (ice-9 regex)
  (ice-9 textual-ports)
- (ice-9 threads)
- (json)
  (srfi srfi-1)
  (srfi srfi-9)
  (srfi srfi-26)
  (srfi srfi-37)
+ (srfi srfi-43)
  (tools benchmark-utils))
 
 (define-record-type <package>
-  (make-package name module command)
+  (make-package% name program module)
   package?
   (name package-name)
-  (module package-module)
-  (command package-command))
+  (program package-program)
+  (module package-module))
 
-(define* (package name #:key (command name) (module name))
-  (make-package name module command))
+(define-record-type <module>
+  (make-module name start end functions)
+  module?
+  (name module-name)
+  (start module-start)
+  (end module-end)
+  (functions module-functions))
 
-(define-record-type <package-result>
-  (make-package-result name module size functions instructions success)
-  package-result?
-  (name package-result-name)
-  (module package-result-module)
-  (size package-result-size)
-  (functions package-result-functions)
-  (instructions package-results-instructions)
-  (success package-results-success))
-
-(define-json-mapping <function>
-  make-function
+(define-record-type <function>
+  (make-function symbol address size has-indirect-jump? instructions)
   function?
-  json->function <=> function->json <=> scm->function <=> function->scm
   (symbol function-symbol)
   (address function-address)
   (size function-size)
-  (instructions function-instructions)
-  (failed function-failed))
+  (has-indirect-jump? function-has-indirect-jump?)
+  (instructions function-instructions))
 
-(define-json-mapping <module>
-  make-module
-  module?
-  json->module <=> module->json <=> scm->module <=> module->scm
-  (name module-name)
-  (start module-start "begin")
-  (end module-end)
-  (functions module-functions
-             "functions"
-             (lambda (v) (map scm->function (vector->list v)))))
+(define-record-type <instruction>
+  (make-instruction mnemonic operands bytes solution)
+  instruction?
+  (mnemonic instruction-mnemonic)
+  (operands instruction-operands)
+  (bytes instruction-bytes)
+  (solution instruction-solution))
 
-(define *packages*
-  (list
-   ;; (package "ffmpeg" #:module "libavcodec*")
-   ;; (package "rpm"
-   ;;          #:module "librpm*")
-   ;; (package "python"
-   ;;          #:command "python3"
-   ;;          #:module "libpython*" )
-   ;; (package "openmpi"
-   ;;          #:command "ompi_info"
-   ;;          #:module "libmpi*")
-   ;; (package "git")
-   ;; (package "glibc"
-   ;;          #:command "getconf"
-   ;;          #:module "libc*")
-   ;; (package "gnutls"
-   ;;          #:command "psktool"
-   ;;          #:module "libgnutls*")
-   ;; (package "parted"
-   ;;          #:module "libparted*")
-   ;; (package "glibc"
-   ;;          #:command "getconf"
-   ;;          #:module "ld-linux*")
-   ;; (package "make")
-   ;; (package "qtbase"
-   ;;          #:command "qmake"
-   ;;          #:module "libQt*Core*")
-   ;;(package "xz")
-   ;; (package "wireshark")
-   ;; (package "wireshark"
-   ;;          #:module "libwireshark*")
+(define* (module #:key name begin end functions)
+  (make-module name begin end functions))
 
-   ))
+(define* (function #:key symbol address size has-indirect-jump? instructions)
+  (make-function symbol address size has-indirect-jump? instructions))
 
-(define (coverage-package p)
-  (let* ((pipe (open-pipe* OPEN_READ
-                           "patch-coverage"
-                           (package-command p)
-                           (package-module p)))
-         (raw-module (get-string-all pipe)))
-    (let ((status (close-pipe pipe)))
+(define* (instruction #:key mnemonic operands bytes solution)
+  (make-instruction mnemonic operands bytes solution))
+
+(define* (make-package name #:key (command name) (module command))
+  (define (coverage)
+    (let* ((port (make-tmpfile))
+           (status (system* "patch-coverage"
+                            "--format=sexp"
+                            (string-append "--output=" (port-filename port))
+                            command module)))
       (cond
        ((status:exit-val status) =>
         (lambda (exit-value)
           (if (= exit-value EXIT_SUCCESS)
-              (json->module raw-module)
+              (eval (read port) (current-module))
               (begin
                 (format (current-error-port)
                         "Error on package ~a: exit-value=~a\n"
-                        (package-name p)
+                        name
                         exit-value)
                 #f))))
        (else
-        (format (current-error-port)
-                "Error on package ~a"
-                (package-name p)))))))
+        (format (current-error-port) "Error on package ~a" name)))))
 
-(define (run-benchmark output)
-  (display "Package\tModule\tSize\tFunctions\tInstructions\tSuccess-rate")
+  (make-package% name command (coverage)))
+
+(define (function-success-rate function)
+  (match (vector-fold
+          (match-lambda*
+            ((_ #(success N) instruction)
+             (vector
+              (if (eq? (instruction-solution instruction) 'none)
+                  success
+                  (1+ success))
+              (1+ N))))
+          #(0 0)
+          (function-instructions function))
+    (#(success N)
+     (/ success N))))
+
+(define (function-failure-rate function)
+  (- 1 (function-success-rate function)))
+
+(define (function-stats _ function)
+  (vector-fold
+   (match-lambda*
+     ((_ #(instructions failed) instruction)
+      (vector
+       (1+ instructions)
+       (if (eq? (instruction-solution instruction) 'none)
+           (1+ failed)
+           failed))))
+   #(0 0)
+   (function-instructions function)))
+
+(define (package-stats package)
+  (let ((module (package-module package)))
+    (cons (- (module-end module) (module-start module))
+          (match (vector-fold
+                  (match-lambda*
+                    ((_
+                      #(total-functions total-instructions total-failed)
+                      #(function-total-instructions function-total-failed))
+                     (vector
+                      (1+ total-functions)
+                      (+ total-instructions function-total-instructions)
+                      (+ total-failed function-total-failed))))
+                  #(0 0 0)
+                  (vector-map function-stats (module-functions module)))
+            (#(total-functions total-instructions total-failed)
+             (list total-functions
+                   total-instructions
+                   (if (zero? total-instructions)
+                       0
+                       (/ (- total-instructions total-failed)
+                          total-instructions))))))))
+
+(define (square x)
+  (* x x))
+
+(define* (arithmetic-average X #:optional (N (length X)))
+  (let* ((avg (/ (apply + X) N))
+         (sd (sqrt (/ (apply + (map (lambda (x) (square (- x avg))) X)) N))))
+    (values avg sd)))
+
+(define* (weighted-average W X #:optional (M (count (negate zero?) W)))
+  (let* ((W+ (apply + W))
+         (avg (/ (apply + (map * W X)) W+))
+         (sd (sqrt (/ (apply + (map (lambda (w x)
+                                      (* w (square (- avg x))))
+                                    W X))
+                      (* (/ (1- M) M) W+)))))
+    (values avg sd)))
+
+(define* (geometric-average X #:optional (N (length X)))
+  (let* ((avg (exp (/ (apply + (map log X)) N)))
+         (sd (exp
+              (sqrt
+               (/ (apply + (map
+                            (lambda (x)
+                              (square (log (/ x avg))))
+                            X))
+                  N)))))
+    (values avg sd)))
+
+(define (print-summary-stats/averages stats)
   (newline)
+  (display "Method\tAverage\tDeviation")
+  (newline)
+  (let* ((instructions (map (cut list-ref <> 2) stats))
+         (success-rates (map (cut list-ref <> 3) stats))
+         (N (length stats)))
+    (call-with-values
+        (lambda () (arithmetic-average success-rates N))
+      (lambda (avg sd)
+        (format #t "Arithmetic\t~,4f\t~,4f\n" avg sd)))
+    (call-with-values
+        (lambda () (weighted-average instructions success-rates))
+      (lambda (avg sd)
+        (format #t "Weighted\t~,4f\t~,4f\n" avg sd)))
+    (call-with-values
+        (lambda () (geometric-average success-rates))
+      (lambda (avg sd)
+        (format #t "Geometric\t~,4f\t~,4f\n" avg sd)))))
+
+(define (print-summary-stats output packages)
+  (let ((stats (par-map package-stats packages)))
+    (display "Package\tProgram\tModule\tSize\tFunctions\tInstructions\tSuccess-rate")
+    (newline)
+    (force-output)
+    (for-each
+     (lambda (pkg stats)
+       (format #t "~a\t~a\t~a\t~?"
+               (package-name pkg)
+               (package-program pkg)
+               (module-name (package-module pkg))
+               "~d\t~d\t~d\t~,4f\n"
+               stats))
+     packages
+     stats)
+    (print-summary-stats/averages stats)))
+
+(define (print-summary-solutions output packages)
+  (display "Algorithm\tProportion")
+  (newline)
+  (let ((table (make-hash-table)))
+    (for-each
+     (lambda (package)
+       (vector-for-each
+        (lambda (_ function)
+          (vector-for-each
+           (lambda (_ instruction)
+             (let ((key (instruction-solution instruction)))
+               (hashq-set! table key (1+ (hashq-ref table key 0)))))
+           (function-instructions function)))
+        (module-functions (package-module package))))
+     packages)
+    (let* ((table (reverse
+                   (sort
+                    (hash-map->list cons table)
+                    (lambda (a b)
+                      (< (cdr a) (cdr b))))))
+           (total (fold (lambda (x acc) (+ (cdr x) acc)) 0 table)))
+      (for-each
+       (lambda (solution+count)
+         (format #t "~a\t~,4f\n"
+                 (car solution+count)
+                 (/ (cdr solution+count) total)))
+       table))))
+
+(define (print-summary output packages)
+  (with-output-to-file output
+    (lambda ()
+      (print-summary-stats output packages)
+      (print-summary-solutions output packages))))
+
+(define (all-failed-instructions packages)
   (fold
-   (lambda (pkg module total-args)
-     (match
-         (fold
-          (lambda (function args)
-            (match args
-              ((total-functions total-instructions total-failed)
-               (list
-                (1+ total-functions)
-                (+ total-instructions
-                   (vector-length (function-instructions function)))
-                (+ total-failed
-                   (vector-length (function-failed function)))))))
-          (list 0 0 0)
-          (module-functions module))
-       ((functions instructions failed)
-        (let ((success-rate (- 1 (/ failed instructions))))
-          (format #t "~a\t~a\t~a\t~a\t~a\t~,4f\n"
-                  pkg
-                  (module-name module)
-                  (- (module-end module) (module-start module))
-                  functions
-                  instructions
-                  success-rate)
-          (match total-args
-            ((total-functions total-instructions total-success-rate)
-             (list
-              (+ total-functions functions)
-              (+ total-instructions instructions)
-              (+ total-success-rate success-rate))))))))
-   (list 0 0 0)
-   (map package-name *packages*)
-   (map coverage-package *packages*)))
+   (lambda (package instructions)
+     (vector-fold
+      (lambda (_ instructions function)
+        (vector-append
+         instructions
+         (list->vector
+          (vector-fold
+           (lambda (_ failed instruction)
+             (if (eq? 'none (instruction-solution instruction))
+                 (cons instruction failed)
+                 failed))
+           '()
+           (function-instructions function)))))
+      instructions
+      (module-functions (package-module package))))
+   #()
+   packages))
+
+(define (print-failure-by-mnemonic output packages)
+  (with-output-to-file output
+    (lambda ()
+      (display "Mnemonic\tProportion\n")
+      (let ((table (make-hash-table)))
+        (vector-for-each
+         (lambda (_ instruction)
+           (when (eq? (instruction-solution instruction) 'none)
+             (let ((key (instruction-mnemonic instruction)))
+               (hash-set! table key (1+ (hash-ref table key 0))))))
+         (all-failed-instructions packages))
+        (for-each
+         (match-lambda
+           ((key . count)
+            (format #t "~a\t~,4f\n" key count)))
+         (let* ((tmp (sort
+                      (hash-map->list cons table)
+                      (negate
+                       (lambda (a b)
+                         (< (cdr a)
+                            (cdr b))))))
+                (total (fold
+                        (match-lambda*
+                          (((key . count) sum)
+                           (+ count sum)))
+                        0
+                        tmp)))
+           (map
+            (match-lambda
+              ((key . count)
+               (cons key (/ count total))))
+            tmp)))))))
+
+(define (print-failure-by-position output packages)
+  (with-output-to-file output
+    (lambda ()
+      (display "Relative-Position\tProportion\n")
+      (let ((table (make-hash-table)))
+        (for-each
+         (lambda (package)
+           (vector-for-each
+            (lambda (_ function)
+              (let ((instructions (function-instructions function)))
+                (let lp ((k 0))
+                  (unless (= k (vector-length instructions))
+                    (let ((instruction (vector-ref instructions k)))
+                      (when (eq? (instruction-solution instruction) 'none)
+                        (let ((key (call-with-values
+                                       (lambda () (floor/ (/ k (vector-length instructions))
+                                                     0.1))
+                                     (lambda (Q R) (* 0.1 Q)))))
+                          (hash-set! table key (1+ (hash-ref table key 0))))))
+                    (lp (1+ k))))))
+            (module-functions (package-module package))))
+         packages)
+        (for-each
+         (match-lambda
+           ((key . count)
+            (format #t "~,4f\t~,4f\n" key count)))
+         (let* ((tmp (sort
+                      (hash-map->list cons table)
+                      (negate
+                       (lambda (a b)
+                         (< (car a)
+                            (car b))))))
+                (total (fold
+                        (match-lambda*
+                          (((key . count) sum)
+                           (+ count sum)))
+                        0
+                        tmp)))
+           (map
+            (match-lambda
+              ((key . count)
+               (cons key (/ count total))))
+            tmp)))))))
+
+(define (run-benchmark parallel? outputs)
+  ;; Disabling positions recording for readon
+  (read-disable 'positions)
+  (define packages
+    ((if parallel? par-map map)
+     (lambda (args)
+       (apply make-package args))
+     '(("curl" #:module "libcurl*")
+       ("dbus" #:command "dbus-test-tool" #:module "libdbus*")
+       ("ffmpeg" #:module "libavcodec*")
+       ("git")
+       ("glibc" #:command "getconf" #:module "ld-linux*")
+       ("glibc" #:command "getconf" #:module "libc.so*")
+       ("gnutls" #:command "psktool" #:module "libgnutls*")
+       ("httpd")
+       ("libpng" #:command "pngfix" #:module "libpng*.so*")
+       ("make")
+       ("mozjs" #:command "js102")
+       ("mysql")
+       ("nginx")
+       ("opencv" #:command "opencv_version" #:module "libopencv_core*")
+       ("openmpi" #:command "ompi_info" #:module "libmpi*")
+       ("parted" #:module "libparted*")
+       ("python" #:command "python3" #:module "libpython*")
+       ("qtbase" #:command "qmake" #:module "libQt*Core*")
+       ("rpm" #:module "librpm*")
+       ("sqlite" #:command "sqlite3")
+       ("wireshark")
+       ("xz"))))
+
+  (for-each
+   (match-lambda
+     ((path . procedure)
+      (procedure path packages)))
+   outputs))
 
 (define (main args)
 
   (define* (usage #:optional (error-code EXIT_SUCCESS))
     (printf "\
-Usage: run-coverage-benchmark [OPTIONS]
+Usage: run-coverage-benchmark [OPTIONS] [PACKAGES]
 Run coverage benchmark on packages.
 
 OPTIONS:
   -h, --help                      display this message
-  -o, --output=OUTPUT             emitresults in OUTPUT
+      --failure-function=PATH     emit failure rate by function size in PATH
+  -p, --parallel                  parallelize the benchmark (huge memory usage)
+      --summary=PATH              emit summary in PATH
 " (car (program-arguments)))
     (exit error-code))
 
 
-  (define (make-output-option switch procedure)
-    (option (list switch) #t #f
+  (define (make-output-option switches procedure)
+    (option switches #t #f
             (lambda (option name value options outputs args)
               (values
                options
-               (cons (cut procedure value <>) outputs)
+               (cons (cons value procedure) outputs)
+               args))))
+
+  (define (make-enable-option switches symbol)
+    (option switches #f #f
+            (lambda (option name value options outputs args)
+              (values
+               (acons symbol #t options)
+               outputs
                args))))
 
   (define options
     (list
-     (make-simple-option "format"
-                         #:short-name #\f
-                         #:require-arg? #t
-                         #:transform string->symbol)
      (option '(#\h "help") #f #f
-             (lambda _ (usage)))))
+             (lambda _ (usage)))
+     (make-enable-option '(#\p "parallel") 'parallel?)
+     (make-output-option '("failure-mnemonic")
+                         print-failure-by-mnemonic)
+     (make-output-option '("failure-position")
+                         print-failure-by-position)
+     (make-output-option '("summary")
+                         print-summary)))
 
   (sigaction SIGINT
     (lambda _
@@ -201,6 +425,12 @@ OPTIONS:
            (usage EXIT_FAILURE))
          (lambda (operand options)
            #f)
-         '()))
-    (lambda (options)
-      (run-benchmark #f))))
+         '((parallel? . #f))
+         '()
+         (const #t)))
+    (lambda (options outputs args)
+      (run-benchmark
+       (assq-ref options 'parallel?)
+       (if (null? outputs)
+           `(("/dev/stdout" . ,print-summary))
+           outputs)))))

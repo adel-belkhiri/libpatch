@@ -457,6 +457,19 @@ bool dwarf_resolve_symbol(const char *module, const char *symbol,
 	return false;
 }
 
+struct dw_module *dwarf_find_module(const char *module)
+{
+	struct dw_module *mod;
+
+	cds_list_for_each_entry(mod, &modules, node) {
+		if (0 == fnmatch(module, mod->name, 0)) {
+			return mod;
+		}
+	}
+
+	return dwarf_refresh_modules_table_symbol(module);
+}
+
 patch_status init_dwarf(void)
 {
 	init_dwarf_arch();
@@ -509,85 +522,4 @@ void dump_dwarf(FILE *fp)
 		dump_module(mod, fp);
 		fputc('\n', fp);
 	}
-}
-
-static void do_dwarf_module_iterate(struct dw_module *mod,
-				    void *state,
-				    void (*module_info)(void *, const char*,
-							uptr, uptr),
-				    enum patch_iterate
-				    (*iterator)(void *,
-						const char *,
-						uintptr_t,
-						uintptr_t))
-{
-	struct dw_function **it;
-
-	module_info(state, mod->name, mod->begin, mod->end);
-
-	buf_for_each(it, mod->functions) {
-		switch (iterator(state,
-				 (*it)->sym,
-				 (*it)->addr,
-				 (*it)->size)) {
-		case PATCH_ITERATE_CONTINUE:
-			break;
-		case PATCH_ITERATE_STOP:
-			return;
-		default:
-			panic("invalid iterator state");
-		}
-	}
-}
-
-static bool try_dwarf_module_iterate(const char *module,
-				     void *state,
-				     void (*module_info)(void *, const char*,
-							 uptr, uptr),
-				     enum patch_iterate
-				     (*iterator)(void *,
-						 const char *,
-						 uintptr_t,
-						 uintptr_t))
-{
-	struct dw_module *mod;
-
-	cds_list_for_each_entry(mod, &modules, node) {
-		if (0 == fnmatch(module, mod->name, 0)) {
-			do_dwarf_module_iterate(mod, state, module_info, iterator);
-			return true;
-		}
-	}
-
-	return false;
-}
-
-bool dwarf_module_iterate(const char *module,
-			  void *state,
-			  void (*module_info)(void *, const char*,
-					      uptr, uptr),
-			  enum patch_iterate
-			  (*iterator)(void *,
-				      const char *,
-				      uintptr_t,
-				      uintptr_t))
-{
-	struct dw_module *mod;
-
-	if (NULL == module) {
-		module = the_default_module;
-	}
-
-	if (try_dwarf_module_iterate(module, state, module_info, iterator)) {
-		return true;
-	}
-
-	mod = dwarf_refresh_modules_table_symbol(module);
-
-	if (mod) {
-		do_dwarf_module_iterate(mod, state, module_info, iterator);
-		return true;
-	}
-
-	return false;
 }

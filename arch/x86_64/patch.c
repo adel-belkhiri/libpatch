@@ -1431,3 +1431,8 @@ void dump_patch_struct_arch(const struct patch_struct *patch, FILE *fp)
 		"\t#:algorithm          %s\n",
 		algorithm_to_string(patch->arch.algo));
 }
+
+const char *arch_patch_algorithm(const struct patch_struct *patch)
+{
+	return algorithm_to_string(patch->arch.algo);
+}

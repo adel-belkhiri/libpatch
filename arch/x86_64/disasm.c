@@ -167,3 +167,7 @@ void drop_dfunc_arch(struct dfunc_arch *dfunca)
 	}
 }
 
+bool arch_dfunc_has_indirect_jump(struct dfunc *dfunc)
+{
+	return dfunc->arch.has_indirect_jump;
+}

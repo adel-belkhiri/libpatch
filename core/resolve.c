@@ -7,6 +7,7 @@
  */
 
 #include <libpatch/patch.h>
+#include <libpatch/tools.h>
 
 #include "core/api.h"
 #include "core/dwarf.h"

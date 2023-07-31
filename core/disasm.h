@@ -26,7 +26,7 @@ struct dfunc {
 	const char           *sym;
 	cs_insn              *insns;
 	union {
-		size_t                insns_cnt;
+		size_t insns_cnt;
 		size_t insns_count;
 	};
 	uptr                  addr;
@@ -71,6 +71,8 @@ static inline void dfunc_down_ref(struct dfunc *dfunc)
 	assert(dfunc->ref_cnt > 0);
 	--dfunc->ref_cnt;
 }
+
+extern struct dfunc *lookup_dfunc(uptr addr);
 
 /* Arch specific. */
 extern void make_dfunc_arch(struct dfunc *dfunc, struct dfunc_arch *dfunca);

@@ -78,12 +78,17 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
      ldpreload
      path))))
 
-(define* (coverage path module output #:key debug? perf?)
+(define* (coverage path module output fmt #:key debug? perf?)
   (setenv "LIBPATCH_COVERAGE_DEBUG_PATH" (get-lib-debug-paths))
   (setenv "LIBPATCH_COVERAGE_MODULE" module)
   (setenv "LIBPATCH_COVERAGE_OUTPUT" (or output "/dev/stdout"))
+  (setenv "LIBPATCH_COVERAGE_FORMAT" fmt)
   (or (status:exit-val (coverage% path debug? perf?))
       EXIT_FAILURE))
+
+(define *formats*
+  '("json"
+    "sexp"))
 
 (define (usage exit-value)
   (format (current-output-port) "\
@@ -95,7 +100,9 @@ provided, then the metrics are printed on stdout.
 
 OPTIONS:
       --debug              run PATH under gdb
+  -f, --format=FORMAT      emit result in FORMAT
   -h, --help               display this message
+  -l, --list-formats       list available formats
   -o, --output=PATH        emit result in PATH
       --perf               run PATH under perf
 ")
@@ -125,7 +132,29 @@ OPTIONS:
                (usage EXIT_SUCCESS)))
      (make-enable-option '("debug") 'debug)
      (make-enable-option '("perf") 'perf)
-     (make-simple-option '(#\o "output") 'output)))
+     (make-simple-option '(#\o "output") 'output)
+     (option '(#\f "format") #t #f
+             (lambda (option name value options outputs args)
+               (if (member value *formats*)
+                   (values
+                    (acons 'format value options)
+                    outputs
+                    args)
+                   (raise-exception
+                    (make-exception
+                     (make-exception-with-origin (program-arguments))
+                     (make-exception-with-irritants value)
+                     (make-exception-with-message
+                      "invalid format"))))))
+     (option '(#\l "list-formats") #f #f
+             (lambda _
+               (display "The available formats are:")
+               (newline)
+               (newline)
+               (for-each
+                (cut format #t "  - ~a\n" <>)
+                *formats*)
+               (exit EXIT_SUCCESS)))))
 
   (call-with-values
       (lambda ()
@@ -139,14 +168,18 @@ OPTIONS:
                      (values options outputs (cons operand args)))
                    '((debug   . #f)
                      (perf    . #f)
-                     (output  . #f))
+                     (output  . #f)
+                     (format  . "json"))
                    '()
                    '()))
     (lambda (options outputs arguments)
       (match (reverse arguments)
         ((path module)
          (exit
-          (coverage (resolve-path path) module (assq-ref options 'output)
+          (coverage (resolve-path path)
+                    module
+                    (assq-ref options 'output)
+                    (assq-ref options 'format)
                     #:debug? (assq-ref options 'debug)
                     #:perf? (assq-ref options 'perf))))
         (_ (usage EXIT_FAILURE))))))

@@ -82,7 +82,7 @@ static void drop_dfunc(struct dfunc *dfunc)
 
 }
 
-static struct dfunc *lookup_dfunc(uptr addr)
+struct dfunc *lookup_dfunc(uptr addr)
 {
 	size_t index;
 	struct dfunc *dfunc;

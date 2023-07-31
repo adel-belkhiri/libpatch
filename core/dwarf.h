@@ -43,18 +43,10 @@ extern bool dwarf_resolve(uptr addr,
 extern bool dwarf_resolve_symbol(const char *module, const char *symbol,
 				 uptr *func_addr, size_t *func_size);
 
+extern struct dw_module *dwarf_find_module(const char *module);
+
 extern bool dwarf_module_at(uptr addr, struct dw_module **mod);
 
 extern void dump_dwarf(FILE *fp);
-
-extern bool dwarf_module_iterate(const char *module,
-				 void *state,
-				 void (*module_info)(void *, const char*,
-						     uptr, uptr),
-				 enum patch_iterate
-				 (*iterator)(void *,
-					     const char *,
-					     uintptr_t,
-					     uintptr_t));
 
 #endif

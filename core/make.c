@@ -461,7 +461,7 @@ static patch_status find_solution(const uptr *const candidates,
 				  enum patch_location_algorithm algorithm,
 				  const struct patch_exec_model *execution_model,
 				  enum patch_abi abi,
-				  patch_t *patch,
+				  patch_t *patch_h,
 				  struct patch_location_results *results)
 {
 	struct patch_location_result *location_results = NULL;
@@ -476,6 +476,7 @@ static patch_status find_solution(const uptr *const candidates,
 
 			patch_status sub_ret;
 			size_t candidate;
+			struct patch_struct *patch;
 
 			reset_error();
 
@@ -484,16 +485,17 @@ static patch_status find_solution(const uptr *const candidates,
 					       dfunc,
 					       execution_model,
 					       abi,
-					       patch);
+					       &patch);
 
 			if (PATCH_OK == sub_ret) {
+
+				*patch_h = patch->id;
 
 				if (location_results) {
 					buf_del(location_results);
 				}
 
 				reset_error();
-
 
 				return PATCH_OK;
 			}

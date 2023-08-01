@@ -80,4 +80,61 @@
 
 (define-public libpatch/test
   (package/inherit libpatch
-                   (name "libpatch-test")))
+    (name "libpatch-test")))
+
+(define-public dyninst/latest
+  (package/inherit dyninst
+    (name "dyninst")
+    (version "12.3.0")
+    (source (origin
+              (method git-fetch)
+              (uri (git-reference
+                    (url "https://github.com/dyninst/dyninst")
+                    (commit "9696c64a3a1d6f41241d27c3c51820616490efa6")))
+              (file-name (git-file-name name version))
+              (sha256
+               (base32 "1x3y2aj6glfxjllsqai3y82mncgrgxwq168zkh1ylk0wrjq1sb4m"))))
+    (propagated-inputs
+     (list elfutils
+           (@ (gnu packages boost) boost)
+           (@ (gnu packages tbb) tbb)))
+    (native-inputs
+     (list (@ (gnu packages gcc) libiberty)))
+    (arguments
+     (substitute-keyword-arguments (package-arguments dyninst)
+       ((#:phases phases)
+        `(modify-phases ,phases
+           (add-after 'patch-bad-logic 'patch-demangle
+             (lambda _
+               (with-output-to-file "common/src/symbolDemangleWithCache.C"
+                 (lambda ()
+                   (display "\
+
+#include <string>
+#include <stdlib.h>
+#include \"symbolDemangle.h\"
+#include \"symbolDemangleWithCache.h\"
+
+// Returns a demangled symbol using symbol_demangle with a per thread,
+// single-entry cache of the previous demangling.
+//
+std::string const& symbol_demangle_with_cache(const std::string &symName, bool includeParams)
+{
+    (void) includeParams;
+
+    return symName;
+}
+")))
+               (with-output-to-file "common/src/symbolDemangle.c"
+                 (lambda ()
+                   (display "\
+#include <string.h>
+#include \"symbolDemangle.h\"
+
+char *symbol_demangle(const char *symName, int includeParams)
+{
+	(void) includeParams;
+
+	return strdup(symName);
+}
+")))))))))))

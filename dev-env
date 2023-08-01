@@ -1,7 +1,10 @@
 #!/bin/sh
 
-guix shell                          \
-     --pure                         \
-     --development libpatch         \
-     --manifest=.manifest.scm       \
+HERE="$(dirname $0)"
+
+GUIX_PACKAGE_PATH="$HERE/.guix"       \
+guix shell                            \
+     --pure                           \
+     --development libpatch           \
+     --manifest="$HERE/.manifest.scm" \
      -- $@

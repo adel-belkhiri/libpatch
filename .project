@@ -309,7 +309,8 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
        (list source))
       (output
        (string-replace-substring source ".org" ""))))
-   '("doc/man/man3/libpatch-x86-64.3.org"
+   '("doc/man/man1/patch-coverage.1.org"
+     "doc/man/man3/libpatch-x86-64.3.org"
      "doc/man/man3/libpatch.3.org"
      "doc/man/man3/patch_address.3.org"
      "doc/man/man3/patch_canon.3.org"

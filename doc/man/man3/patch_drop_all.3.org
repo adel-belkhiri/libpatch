@@ -23,13 +23,15 @@ o#+TITLE: patch_drop_all
   Threads can still enter patches.  A {{{REFMAN(patch_commit,3)}}} followed by a
   {{{REFMAN(patch_gc,3)}}} is in order to completely disable the patches and
   reclaim their associated memory.
-  
+
 * RETURN VALUE
 
 ** PATCH_OK
 
    This function always succeed.
-    
+
+#+INCLUDE: "footer.org" :minlevel 1
+
 * SEE ALSO
 
   {{{REFMAN(patch_make,3)}}}, {{{REFMAN(patch_drop,3)}}},

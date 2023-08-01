@@ -20,7 +20,7 @@
   The *patch_disable_all()* function disables all patches.  This has the same
   effect as of calling {{{REFMAN(patch_disable,3)}}} on all patches
   individually.  Thus, a call to {{{REFMAN(patch_commit,3)}}} must be made to
-  really disable all patches. 
+  really disable all patches.
 
 * RETURN VALUE
 
@@ -28,8 +28,10 @@
 
    This operation always succeed.
 
+#+INCLUDE: "footer.org" :minlevel 1
+
 * SEE ALSO
 
-  {{{REFMAN(patch_disable,3)}}}, 
+  {{{REFMAN(patch_disable,3)}}},
   {{{REFMAN(patch_commit,3)}}},
   {{{REFMAN(libpatch,3)}}}

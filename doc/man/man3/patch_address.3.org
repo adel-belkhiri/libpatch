@@ -34,7 +34,9 @@
 ** PATCH_NOP
 
    _address_ is *NULL*.
-    
+
+#+INCLUDE: "footer.org" :minlevel 1
+
 * SEE ALSO
 
   {{{REFMAN(patch_make,3)}}},

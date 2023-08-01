@@ -40,20 +40,22 @@
 
 * EXAMPLES
 
-#+begin_src c
-  #include <stdlib.h>
+   #+begin_src c
+     #include <stdlib.h>
 
-  #include <libpatch/patch.h>
+     #include <libpatch/patch.h>
 
-  int main(void)
-  {
-          patch_init();
-          /* Do patching in between. */
-          patch_fini();
+     int main(void)
+     {
+             patch_init();
+             /* Do patching in between. */
+             patch_fini();
 
-          return EXIT_SUCCESS;
-  }
-#+end_src
+             return EXIT_SUCCESS;
+     }
+   #+end_src
+
+#+INCLUDE: "footer.org" :minlevel 1
 
 * SEE ALSO
 

@@ -19,6 +19,9 @@
 
 * DESCRIPTION
 
+  Note that this function is *private*.  It is used by internal tools of
+  Libpatch and is not stable.
+
   The *patch_resolve()* function resolves the location of _function_ in
   _module_.  This is a utility function that aims to help user to resolve symbol
   by using the Libpatch internal table.  The resulting information can then be
@@ -36,7 +39,7 @@
 ** PATCH_OK
 
    _function_ was successfully resolved in _module_.
-   
+
 ** PATCH_NOP
 
    _function_address_ and _function_size_ are both *NULL*.  _function_ was not
@@ -45,7 +48,9 @@
 ** PATCH_ERR_LOCATION
 
    Could not resolve _function_ in _module_.
-    
+
+#+INCLUDE: "footer.org" :minlevel 1
+
 * SEE ALSO
 
   {{{REFMAN(patch_make,3)}}},

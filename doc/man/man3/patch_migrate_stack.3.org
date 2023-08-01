@@ -41,8 +41,10 @@
      not be migrated.  A switch of the current stack with
      {{{REFMAN(patch_switch_stack,3)}}} is necessary.
 
-   * _stack_ is the system stack.  The system stack can not be migrated.     
-   
+   * _stack_ is the system stack.  The system stack can not be migrated.
+
+#+INCLUDE: "footer.org" :minlevel 1
+
 * SEE ALSO
   {{{REFMAN(patch_switch_stack,3)}}}
   {{{REFMAN(libpatch,3)}}}

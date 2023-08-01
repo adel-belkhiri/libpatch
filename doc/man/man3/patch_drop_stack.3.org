@@ -31,7 +31,8 @@
 
    _stack_ is not a valid handle owned by the calling thread.
 
-   
+#+INCLUDE: "footer.org" :minlevel 1
+
 * SEE ALSO
   {{{REFMAN(patch_make_stack,3)}}}
   {{{REFMAN(libpatch,3)}}}

@@ -27,7 +27,9 @@
 ** PATCH_OK
 
    This operation always succeed.
-   
+
+#+INCLUDE: "footer.org" :minlevel 1
+
 * SEE ALSO
   {{{REFMAN(patch_make_stack,3)}}}
   {{{REFMAN(libpatch,3)}}}

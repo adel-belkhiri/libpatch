@@ -1,6 +1,5 @@
 #+TITLE: libpatch
 #+INCLUDE: "top.org"
-#+MAN_CLASS_OPTIONS: :section-id "3"
 
 * NAME
 
@@ -93,6 +92,3 @@
 
 * SEE ALSO
   {{{REFMAN(libpatch-x86-64,3)}}}
-  
-  
-  

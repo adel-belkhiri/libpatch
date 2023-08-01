@@ -176,7 +176,7 @@
                   .str  = "/usr/lib/debug"
           },
   };
-#+end_src   
+#+end_src
 
 #+INCLUDE: "footer.org" :minlevel 1
 

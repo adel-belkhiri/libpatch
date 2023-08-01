@@ -40,7 +40,9 @@
 ** PATCH_ERR_BAD_REF
 
    _patch_ is not a valid handle as returned by {{{REFMAN(patch_make,3)}}}.
-    
+
+#+INCLUDE: "footer.org" :minlevel 1
+
 * SEE ALSO
 
   {{{REFMAN(patch_make,3)}}}, {{{REFMAN(patch_drop_all,3)}}},

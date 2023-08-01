@@ -1,0 +1,68 @@
+#+TITLE: patch-coverage
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch-coverage - Generate coverage metrics with Libpatch
+
+* SYNOPSIS
+
+  *patch-coverage* [OPTIONS] PROG MODULE
+
+* DESCRIPTION
+
+  *patch-coverage* generates coverage metrics about _MODULE_ in _PROG_.  It
+  works by executing _PROG_ with a special library pre-loaded in it.  This
+  library generates coverage metrics in _MODULE_ of the program then exit.
+  Therefore, the program never enter the main procedure.
+
+* OPTIONS
+
+  --debug
+
+    Run _PROG_ under {{{REFMAN(gdb,1)}}}.  This is useful for debugging the
+    pre-loaded library.
+
+  -f, --format=FORMAT
+
+    Emit metrics in _FORMAT_.
+
+  -h, --help
+
+    Print a help message.
+
+  -l, --list-formats
+
+    List available formats.
+
+  -o, --output=OUTPUT
+
+    Write metrics in _OUTPUT_.
+
+  --perf
+
+    Run _PROG_ under {{{REFMAN(perf,1)}}}.  This is useful for benchmarking the
+    pre-loaded library.
+
+* ENVIRONMENT
+
+  * PATH
+    
+    _PROG_ can either be an absolute or relative to the current directory.  It
+    can also be the name of the program under one of the paths in the *PATH*
+    environment.
+
+  * LD_PRELOAD
+
+    Since *patch-coverage* pre-load a library itself in _PROG_, the environment
+    *LD_PRELOAD* is preserved and passed to _PROG_.
+
+  * LIBRARY_PATH
+
+    For debug symbols, a path in *LIBRARY_PATH* is added to the list of debug
+    paths if the *debug* directory exists under it.
+
+#+INCLUDE: "footer.org" :minlevel 1
+
+* SEE ALSO
+  {{{REFMAN(libpatch,3)}}}

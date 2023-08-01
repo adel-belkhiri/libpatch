@@ -37,8 +37,10 @@
 
    Next state of _patch_ is already set to *PATCH_DISABLED*.
 
+#+INCLUDE: "footer.org" :minlevel 1
+
 * SEE ALSO
 
-  {{{REFMAN(patch_disable_all,3)}}}, {{{REFMAN(patch_enable,3)}}}, 
+  {{{REFMAN(patch_disable_all,3)}}}, {{{REFMAN(patch_enable,3)}}},
   {{{REFMAN(patch_make,3)}}}, {{{REFMAN(patch_commit,3)}}},
   {{{REFMAN(libpatch,3)}}}

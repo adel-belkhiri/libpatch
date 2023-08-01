@@ -1,0 +1,4 @@
+#+OPTIONS: ^:nil
+#+MAN_CLASS_OPTIONS: :section-id "1"
+#+MACRO: REFMAN *$1*​($2)
+

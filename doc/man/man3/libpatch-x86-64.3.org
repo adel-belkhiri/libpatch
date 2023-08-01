@@ -4,7 +4,7 @@
 
 * NAME
 
-  Libpatch x86-64 - Architecture specific 
+  Libpatch x86-64 - Architecture specific
 
 #+INCLUDE: "header.org" :minlevel 1
 
@@ -255,7 +255,7 @@
   Accessing a register or an extended state in a way that was not specify in the
   execution model is a violation of the contract between the instrumenter and
   Libpatch.  The access is thus undefined behavior.
-  
+
 * EXAMPLE
 
 ** Reading a general purpose register
@@ -312,7 +312,7 @@
       }
    #+end_src
 
-   
+#+INCLUDE: "footer.org" :minlevel 1
+
 * SEE ALSO
   {{{REFMAN(libpatch,3)}}}
-  

@@ -92,19 +92,16 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 
 (define (usage exit-value)
   (format (current-output-port) "\
-Usage: patch-coverage [OPTIONS] PATH MODULE
-Generate coverage metrics for MODULE in PATH
-
-Options taking an OUTPUT parameter are cumulative.  By default if no output are
-provided, then the metrics are printed on stdout.
+Usage: patch-coverage [OPTIONS] PROG MODULE
+Generate coverage metrics for MODULE in PROG
 
 OPTIONS:
-      --debug              run PATH under gdb
+      --debug              run PROG under gdb
   -f, --format=FORMAT      emit result in FORMAT
   -h, --help               display this message
   -l, --list-formats       list available formats
-  -o, --output=PATH        emit result in PATH
-      --perf               run PATH under perf
+  -o, --output=OUTPUT      write result in OUTPUT
+      --perf               run PROG under perf
 ")
   (exit exit-value))
 

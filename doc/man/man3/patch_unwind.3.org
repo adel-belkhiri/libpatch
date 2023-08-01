@@ -37,7 +37,9 @@
 
    _index_ is too huge.  This is probably dues to a bad synchronization between
    the instrumenter and Libpatch.
-   
+
+#+INCLUDE: "footer.org" :minlevel 1
+
 * SEE ALSO
   {{{REFMAN(patch_make,3)}}}
   {{{REFMAN(libpatch,3)}}}

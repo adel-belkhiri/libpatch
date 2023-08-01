@@ -33,7 +33,9 @@
 
    This operation always succeed.
 
+#+INCLUDE: "footer.org" :minlevel 1
+
 * SEE ALSO
 
-  {{{REFMAN(patch_enable,3)}}}, {{{REFMAN(patch_disable,3)}}}, 
+  {{{REFMAN(patch_enable,3)}}}, {{{REFMAN(patch_disable,3)}}},
   {{{REFMAN(libpatch,3)}}}

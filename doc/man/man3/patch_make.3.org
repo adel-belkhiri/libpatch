@@ -124,11 +124,11 @@
   counter is zero.
 
 ** Location
-   
+
    A location determines where a patch should be made.  The location selected
    for the patch is called the patch origin.
 
-*** Location type   
+*** Location type
 
     _location->type_ selects the sub-member in the anonymous union of the structure.
 
@@ -148,7 +148,7 @@
      The location will be in epilogue of the function that contains the address
      _location->address_.  The epilogue of a function depends on the
      _abi_ and the architecture.
-    
+
 **** PATCH_LOCATION_RANGE
 
      The location will be determined between _location->range.lower_ and
@@ -170,7 +170,7 @@
     The location will be determined between _location->neighbourhood.lower_ and
     _location->neighbourhood.upper_ and around
     _location->neighhbourhood.around_.  The lower part must be lower and than
-    the upper part and the latter is excluded from the range.  
+    the upper part and the latter is excluded from the range.
 
     Candidates in the neighbourhood are sorted according to
     _location->direction_ using a zigzag topology starting from
@@ -191,7 +191,7 @@
     the first possible solution.
 
 ** Execution model
-   
+
    An execution model determines what to execute at a patch location.
    _execution_model->type_ selects the sub-member in the anonymous union of the
    structure.
@@ -234,9 +234,9 @@
     probe is done after the execution of the first instruction at the patch
     origin.  After this, the rest of the instructions after the patch origin are
     executed.
-    
+
 *** PATCH_EXEC_MODEL_PROBE_RETURN
-    
+
     Execute _execution_model->probe_ once at the patch origin and once after the
     function returns.  To distinguish between the two calls, the second
     parameter passed to the probe (*post_or_ret*) is set to *true* when
@@ -351,8 +351,12 @@
     Consider for example if there is a branching instruction in the OLX buffer
     that goes outside of it.  In that case, there would be a violation of the
     execution model.
-    
+
 * EXAMPLES
+
+  TODO
+
+#+INCLUDE: "footer.org" :minlevel 1
 
 * SEE ALSO
 

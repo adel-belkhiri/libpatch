@@ -33,7 +33,7 @@
 
    _canon_ was filled with the patch canonical location.  The strings in it are
    only valid until the next call to {{{REFMAN(patch_fini,3)}}}.
-   
+
 ** PATCH_ERR_BAD_REF
 
    _patch_ is not a valid handle as returned by {{{REFMAN(patch_make,3)}}}.
@@ -41,7 +41,9 @@
 ** PATCH_NOP
 
    _canon_ is *NULL*.
-    
+
+#+INCLUDE: "footer.org" :minlevel 1
+
 * SEE ALSO
 
   {{{REFMAN(patch_make,3)}}},

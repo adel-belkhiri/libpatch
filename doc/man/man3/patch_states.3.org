@@ -37,7 +37,7 @@
 ** PATCH_OK
 
    Desired states were filled.
-   
+
 ** PATCH_ERR_BAD_REF
 
    _patch_ is not a valid handle as returned by {{{REFMAN(patch_make,3)}}}.
@@ -45,7 +45,9 @@
 ** PATCH_NOP
 
    _current_state_, _next_state_ and _last_state_ are *NULL*.
-    
+
+#+INCLUDE: "footer.org" :minlevel 1
+
 * SEE ALSO
 
   {{{REFMAN(patch_make,3)}}}, {{{REFMAN(patch_commit,3)}}},

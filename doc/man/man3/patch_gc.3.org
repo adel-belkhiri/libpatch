@@ -84,6 +84,8 @@
     omitted.  In that case, it is possible that some reclamations are not
     completed but still marked for the next garbage collection call.
 
+#+INCLUDE: "footer.org" :minlevel 1
+
 * SEE ALSO
 
   {{{REFMAN(libpatch,3)}}}

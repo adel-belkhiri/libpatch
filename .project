@@ -73,20 +73,25 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
   (string-append "-Wl,-rpath=" conf:libdir))
 
 (define x86-64-sources
-  (list
-   "const.c"
-   "disasm.c"
-   "dwarf.c"
-   "dynamic.c"
-   "generic-handlers.S"
-   "init.c"
-   "olx.c"
-   "patch.c"
-   "ret-handlers.S"))
+  '("const.c"
+    "disasm.c"
+    "dwarf.c"
+    ("dynamic.c"
+     ("-mgeneral-regs-only"))
+    "generic-handlers.S"
+    "init.c"
+    "olx.c"
+    "patch.c"
+    "ret-handlers.S"))
 
 (define arch-sources
   (map
-   (cut string-append "arch/" conf:arch "/" <>)
+   (match-lambda
+     ((? string? input)
+      (string-append "arch/" conf:arch "/" input))
+     (((? string? input) cflags)
+      (list (string-append "arch/" conf:arch "/" input)
+            cflags)))
    (match conf:arch
      ("x86_64" x86-64-sources))))
 
@@ -94,42 +99,42 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
   (format #f "-I~a/arch/~a/include" conf:srcdir conf:arch))
 
 (define common-sources
-  (list
-   "core/address.c"
-   "core/canon.c"
-   "core/commit.c"
-   "core/configure.c"
-   "core/const.c"
-   "core/coverage.c"
-   "core/disable.c"
-   "core/disasm.c"
-   "core/drop.c"
-   "core/dump.c"
-   "core/dwarf.c"
-   "core/dynamic.c"
-   "core/enable.c"
-   "core/fini.c"
-   "core/gc.c"
-   "core/global.c"
-   "core/init.c"
-   "core/last-error.c"
-   "core/make.c"
-   "core/olx.c"
-   "core/panic.c"
-   "core/patch.c"
-   "core/resolve.c"
-   "core/states.c"
-   "core/thread.c"
-   "core/tls.c"
-   "core/trampoline.c"
-   "core/wxe.c"
-   "mem/alloc.c"
-   "mem/page-allocator.c"
-   "sys/fs.c"
-   "sys/io.c"
-   "sys/read.c"
-   "sys/sleep.c"
-   "sys/write.c"))
+  '("core/address.c"
+    "core/canon.c"
+    "core/commit.c"
+    "core/configure.c"
+    "core/const.c"
+    "core/coverage.c"
+    "core/disable.c"
+    "core/disasm.c"
+    "core/drop.c"
+    "core/dump.c"
+    "core/dwarf.c"
+    ("core/dynamic.c"
+     ("-mgeneral-regs-only"))
+    "core/enable.c"
+    "core/fini.c"
+    "core/gc.c"
+    "core/global.c"
+    "core/init.c"
+    "core/last-error.c"
+    "core/make.c"
+    "core/olx.c"
+    "core/panic.c"
+    "core/patch.c"
+    "core/resolve.c"
+    "core/states.c"
+    "core/thread.c"
+    "core/tls.c"
+    "core/trampoline.c"
+    "core/wxe.c"
+    "mem/alloc.c"
+    "mem/page-allocator.c"
+    "sys/fs.c"
+    "sys/io.c"
+    "sys/read.c"
+    "sys/sleep.c"
+    "sys/write.c"))
 
 (define libpatch
   (c-binary

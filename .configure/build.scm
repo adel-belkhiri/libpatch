@@ -428,16 +428,6 @@
    #:init-keyword #:shared?
    #:type boolean?))
 
-(define-method (input-transformer (bin <c-binary>)
-                                  (input <string>)
-                                  (output <string>))
-  (c-object
-   (inputs (list input))
-   (output output)
-   (cppflags (c-binary-cppflags bin))
-   (cflags (c-binary-cflags bin))
-   (pic? (c-binary-shared? bin))))
-
 (define (make-dependencies-flags-getter . types)
   (lambda (bin)
     (append-map
@@ -489,13 +479,28 @@
          (c-binary-libs bin)))
   (set! (inputs-of bin)
         (map
-         (lambda (input)
-           (if (string? input)
-               (let* ((input (string-append (srcdir) "/" input))
-                      (output (string-replace-substring
-                               (->.o input) (srcdir) (builddir))))
-                 (input-transformer bin input output))
-               input))
+         (match-lambda
+           ((? string? input)
+            (let* ((input (string-append (srcdir) "/" input))
+                   (output (string-replace-substring
+                            (->.o input) (srcdir) (builddir))))
+              (c-object
+               (inputs (list input))
+               (output output)
+               (cppflags (c-binary-cppflags bin))
+               (cflags (c-binary-cflags bin))
+               (pic? (c-binary-shared? bin)))))
+           (((? string? input) cflags)
+            (let* ((input (string-append (srcdir) "/" input))
+                   (output (string-replace-substring
+                            (->.o input) (srcdir) (builddir))))
+              (c-object
+               (inputs (list input))
+               (output output)
+               (cppflags (c-binary-cppflags bin))
+               (cflags (append (c-binary-cflags bin) cflags))
+               (pic? (c-binary-shared? bin)))))
+           (x x))
          (inputs-of bin)))
   (set! (output-of bin)
         (string-append (builddir) "/" (output-of bin))))

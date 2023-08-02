@@ -27,23 +27,29 @@ tasks:
         --with-source=libpatch-latest=libpatch
         --with-c-toolchain=libpatch-latest=gcc-toolchain@11
         libpatch-latest
-    - libpatch-gcc-10: >
-        guix build 
-        --with-source=libpatch-latest=libpatch 
-        --with-c-toolchain=libpatch-latest=gcc-toolchain@10
-        libpatch-latest
-    - libpatch-gcc-9: >
-        guix build 
-        --with-source=libpatch-latest=libpatch 
-        --with-c-toolchain=libpatch-latest=gcc-toolchain@9
-        libpatch-latest
-    - libpatch-gcc-8: >
-        guix build 
-        --with-source=libpatch-latest=libpatch 
-        --with-c-toolchain=libpatch-latest=gcc-toolchain@8
-        --with-configure-flag=libpatch-latest=--without-benchmarks
-        --with-configure-flag=libpatch-latest=--without-dyninst
-        libpatch-latest
+        
+    # Function attribute target((general-regs-only)) appears in version 11.
+    #
+    # Until we can find a workaround, version 11 of GCC is the minimal supported.
+    # 
+    # - libpatch-gcc-10: >
+    #     guix build 
+    #     --with-source=libpatch-latest=libpatch 
+    #     --with-c-toolchain=libpatch-latest=gcc-toolchain@10
+    #     libpatch-latest
+    # - libpatch-gcc-9: >
+    #     guix build 
+    #     --with-source=libpatch-latest=libpatch 
+    #     --with-c-toolchain=libpatch-latest=gcc-toolchain@9
+    #     libpatch-latest
+    # - libpatch-gcc-8: >
+    #     guix build 
+    #     --with-source=libpatch-latest=libpatch 
+    #     --with-c-toolchain=libpatch-latest=gcc-toolchain@8
+    #     --with-configure-flag=libpatch-latest=--without-benchmarks
+    #     --with-configure-flag=libpatch-latest=--without-dyninst
+    #     libpatch-latest
+    
     - libpatch-clang-14: >
        guix build 
        --with-source=libpatch-latest=libpatch 

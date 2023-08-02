@@ -103,6 +103,7 @@ void on_trap(int sig, siginfo_t *info, void *ucontext)
 	} rcu_read_unlock_bp();
 }
 
+__attribute__((target("general-regs-only")))
 uptr dynamic_tp_entry_x86(struct trampoline_info *tinfo,
 			  struct patch_exec_context *ctx)
 {
@@ -182,6 +183,7 @@ uptr dynamic_tp_entry_x86(struct trampoline_info *tinfo,
 	return ret;
 }
 
+__attribute__((target("general-regs-only")))
 uptr dynamic_tp_fentry_x86(struct trampoline_info *tinfo,
 			   struct patch_exec_context *ctx)
 {

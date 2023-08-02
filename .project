@@ -10,9 +10,10 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
  (.configure build)
  (.configure utils)
  (ice-9 exceptions)
- (ice-9 match)
  (ice-9 format)
+ (ice-9 match)
  (ice-9 string-fun)
+ (ice-9 threads)
  (srfi srfi-1)
  (srfi srfi-26)
  (tools common))
@@ -479,9 +480,82 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
   ;; Man pages.
   (install! manpages))
 
-
 (define (clean)
   (clean! every-outputs))
+
+(define (run-benchmarks results-directory)
+
+  (false-if-exception (mkdir results-directory))
+
+  (let ((pre-inst-env (canonicalize-path "./pre-inst-env")))
+    (with-working-directory results-directory
+
+      (display "Running memory usage benchmark.")
+      (newline)
+      (system* pre-inst-env "run-memory-usage-benchmark")
+
+      (display "Running throughput benchmarks.")
+      (newline)
+      (letrec ((threads (/ (current-processor-count) 2))
+               (patches 4096)
+               (spamming 1)
+               (depth 128)
+               (run-throughput-benchmark
+                (lambda* (#:key (threads* 1) (patches* 1) (spamming* 1) (depth* 1))
+                  (system
+                   (format #f
+                           "~a run-throughput-benchmark \
+--threads=~d --patches=~d --spamming=~a --depth=~a"
+                           pre-inst-env
+                           (* threads* threads)
+                           (* patches* patches)
+                           (* spamming* spamming)
+                           (* depth* depth))))))
+
+        (run-throughput-benchmark)
+        (run-throughput-benchmark #:threads* 2)
+        (run-throughput-benchmark #:patches* 4)
+        (run-throughput-benchmark #:spamming* (inf))
+        (run-throughput-benchmark #:depth* 8))
+
+      (display "Running micro benchmarks")
+      (newline)
+      (system* pre-inst-env
+               "run-micro-benchmark"
+               "--output=micro-benchmark.png"
+               "uprobe"
+               "gdb"
+               "base"
+               "libpatch"
+               "dyninst")
+      (system* pre-inst-env
+               "run-micro-benchmark"
+               "--output=micro-benchmark-lite.png"
+               "base"
+               "libpatch"
+               "dyninst")
+      (system* pre-inst-env
+               "run-micro-benchmark"
+               "--output=micro-benchmark-ret.png"
+               "uprobe-ret"
+               "uftrace"
+               "base"
+               "libpatch-ret"
+               "dyninst-ret")
+      (system* pre-inst-env
+               "run-micro-benchmark"
+               "--output=micro-benchmark-ret-lite.png"
+               "uftrace"
+               "base"
+               "libpatch-ret"
+               "dyninst-ret")
+
+      (display "Running coverage benchmarks")
+      (newline)
+      (system* pre-inst-env
+               "run-coverage-benchmark"
+               "--parallel"
+               "--summary=coverage-summary.txt"))))
 
 (define (repl)
   (use-modules
@@ -518,6 +592,7 @@ ACTION:
     (lambda ()
       (match (cadr args)
         ("all" (all #f))
+        ("run-benchmarks" (run-benchmarks "benchmarks-results"))
         ("clean" (clean))
         ("check" (check))
         ("dist" (dist))

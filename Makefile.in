@@ -3,6 +3,9 @@ PROJECT=@@srcdir@/.project
 all:
 	$(PROJECT) all
 
+run-benchmarks:
+	$(PROJECT) run-benchmarks
+
 check:
 	$(PROJECT) check
 

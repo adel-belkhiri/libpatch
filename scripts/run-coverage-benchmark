@@ -375,7 +375,7 @@ Run coverage benchmark on packages.
 
 OPTIONS:
   -h, --help                      display this message
-      --failure-function=PATH     emit failure rate by function size in PATH
+      --failure-position=PATH     emit failure by position in PATH
   -p, --parallel                  parallelize the benchmark (huge memory usage)
       --summary=PATH              emit summary in PATH
 " (car (program-arguments)))

@@ -26,64 +26,87 @@ tasks:
         guix build
         --with-source=libpatch-latest=libpatch
         --with-c-toolchain=libpatch-latest=gcc-toolchain@11
+        --with-configure-flag=libpatch-latest=--without-benchmarks
+        --with-configure-flag=libpatch-latest=--without-dyninst
+        --with-configure-flag=libpatch-latest=--without-manpages
         libpatch-latest
-        
-    # Function attribute target((general-regs-only)) appears in version 11.
-    #
-    # Until we can find a workaround, version 11 of GCC is the minimal supported.
-    # 
-    # - libpatch-gcc-10: >
-    #     guix build 
-    #     --with-source=libpatch-latest=libpatch 
-    #     --with-c-toolchain=libpatch-latest=gcc-toolchain@10
-    #     libpatch-latest
-    # - libpatch-gcc-9: >
-    #     guix build 
-    #     --with-source=libpatch-latest=libpatch 
-    #     --with-c-toolchain=libpatch-latest=gcc-toolchain@9
-    #     libpatch-latest
-    # - libpatch-gcc-8: >
-    #     guix build 
-    #     --with-source=libpatch-latest=libpatch 
-    #     --with-c-toolchain=libpatch-latest=gcc-toolchain@8
-    #     --with-configure-flag=libpatch-latest=--without-benchmarks
-    #     --with-configure-flag=libpatch-latest=--without-dyninst
-    #     libpatch-latest
-    
+    - libpatch-gcc-10: >
+        guix build
+        --with-source=libpatch-latest=libpatch
+        --with-c-toolchain=libpatch-latest=gcc-toolchain@10
+        --with-configure-flag=libpatch-latest=--without-benchmarks
+        --with-configure-flag=libpatch-latest=--without-dyninst
+        --with-configure-flag=libpatch-latest=--without-manpages
+        libpatch-latest
+    - libpatch-gcc-9: >
+        guix build
+        --with-source=libpatch-latest=libpatch
+        --with-c-toolchain=libpatch-latest=gcc-toolchain@9
+        --with-configure-flag=libpatch-latest=--without-benchmarks
+        --with-configure-flag=libpatch-latest=--without-dyninst
+        --with-configure-flag=libpatch-latest=--without-manpages
+        libpatch-latest
+    - libpatch-gcc-8: >
+        guix build
+        --with-source=libpatch-latest=libpatch
+        --with-c-toolchain=libpatch-latest=gcc-toolchain@8
+        --with-configure-flag=libpatch-latest=--without-benchmarks
+        --with-configure-flag=libpatch-latest=--without-dyninst
+        --with-configure-flag=libpatch-latest=--without-manpages
+        libpatch-latest
     - libpatch-clang-14: >
-       guix build 
-       --with-source=libpatch-latest=libpatch 
+       guix build
+       --with-source=libpatch-latest=libpatch
        --with-c-toolchain=libpatch-latest=clang-toolchain@14
+       --with-configure-flag=libpatch-latest=--without-benchmarks
+       --with-configure-flag=libpatch-latest=--without-dyninst
+       --with-configure-flag=libpatch-latest=--without-manpages
        libpatch-latest
     - libpatch-clang-13: >
-        guix build 
-        --with-source=libpatch-latest=libpatch 
+        guix build
+        --with-source=libpatch-latest=libpatch
         --with-c-toolchain=libpatch-latest=clang-toolchain@13
+        --with-configure-flag=libpatch-latest=--without-benchmarks
+        --with-configure-flag=libpatch-latest=--without-dyninst
+        --with-configure-flag=libpatch-latest=--without-manpages
         libpatch-latest
     - libpatch-clang-12: >
-        guix build 
-        --with-source=libpatch-latest=libpatch 
+        guix build
+        --with-source=libpatch-latest=libpatch
         --with-c-toolchain=libpatch-latest=clang-toolchain@12
+        --with-configure-flag=libpatch-latest=--without-benchmarks
+        --with-configure-flag=libpatch-latest=--without-dyninst
+        --with-configure-flag=libpatch-latest=--without-manpages
         libpatch-latest
     - libpatch-clang-11: >
-        guix build 
-        --with-source=libpatch-latest=libpatch 
+        guix build
+        --with-source=libpatch-latest=libpatch
         --with-c-toolchain=libpatch-latest=clang-toolchain@11
+        --with-configure-flag=libpatch-latest=--without-benchmarks
+        --with-configure-flag=libpatch-latest=--without-dyninst
+        --with-configure-flag=libpatch-latest=--without-manpages
         libpatch-latest
     - libpatch-clang-10: >
-        guix build 
-        --with-source=libpatch-latest=libpatch 
+        guix build
+        --with-source=libpatch-latest=libpatch
         --with-c-toolchain=libpatch-latest=clang-toolchain@10
+        --with-configure-flag=libpatch-latest=--without-benchmarks
+        --with-configure-flag=libpatch-latest=--without-dyninst
+        --with-configure-flag=libpatch-latest=--without-manpages
         libpatch-latest
     - libpatch-clang-9: >
-        guix build 
-        --with-source=libpatch-latest=libpatch 
+        guix build
+        --with-source=libpatch-latest=libpatch
         --with-c-toolchain=libpatch-latest=clang-toolchain@9
+        --with-configure-flag=libpatch-latest=--without-benchmarks
+        --with-configure-flag=libpatch-latest=--without-dyninst
+        --with-configure-flag=libpatch-latest=--without-manpages
         libpatch-latest
     - libpatch-clang-8: >
-        guix build 
-        --with-source=libpatch-latest=libpatch 
+        guix build
+        --with-source=libpatch-latest=libpatch
         --with-c-toolchain=libpatch-latest=clang-toolchain@8
+        --with-configure-flag=libpatch-latest=--without-benchmarks
+        --with-configure-flag=libpatch-latest=--without-dyninst
+        --with-configure-flag=libpatch-latest=--without-manpages
         libpatch-latest
-
-

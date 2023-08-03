@@ -17,50 +17,6 @@
 #include "utils/buf.h"
 #include "utils/list.h"
 
-uptr dynamic_tp_entry_pre(struct trampoline_info *tinfo,
-			  struct patch_exec_context *ctx)
-{
-	ctx->program_counter = tinfo->real_pc;
-	ctx->user_data       = tinfo->user_data;
-
-	tinfo->probe(ctx, 0);
-
-	return tinfo->olx_addr;
-}
-
-uptr dynamic_tp_entry_pre_with_post(struct tls_infos *infos,
-				    struct trampoline_info *tinfo,
-				    struct patch_exec_context *ctx)
-{
-	struct post_handler_info *pinfo;
-	uptr ret;
-
-	ret = dynamic_tp_entry_pre(tinfo, ctx);
-
-	pinfo = &infos->post_info;
-
-	pinfo->probe      = tinfo->probe;
-	pinfo->real_pc    = tinfo->real_pc;
-	pinfo->k          = tinfo->real_pc + tinfo->k;
-	pinfo->user_data  = ctx->user_data;
-
-	return ret;
-}
-
-uptr dynamic_tp_entry_post(struct tls_infos *infos,
-			   struct patch_exec_context *ctx)
-{
-	struct post_handler_info *pinfo;
-
-	pinfo                = &infos->post_info;
-	ctx->program_counter = pinfo->real_pc;
-	ctx->user_data       = pinfo->user_data;
-
-	pinfo->probe(ctx, 1);
-
-	return pinfo->k;
-}
-
 static inline void push_ret_info(struct tls_infos *infos,
 				 uptr *sp, void *user_data,
 				 void (*ret_probe)(struct patch_exec_context *, u8))
@@ -82,32 +38,29 @@ static inline struct ret_handler_info *pop_ret_info(struct tls_infos *infos)
 	return pop_from_ret_stack(&infos->current_ret_stack);
 }
 
-static uptr dynamic_tp_fentry_exit(struct patch_exec_context *ctx,
-				   struct tls_infos *infos)
-{
-	const struct ret_handler_info *info = pop_ret_info(infos);
-	uptr ret                            = info->original_pc;
-
-	ctx->program_counter = ret;
-	ctx->user_data       = info->user_data;
-
-	info->ret_probe(ctx, 1);
-
-	return ret;
-}
-
-uptr dynamic_tp_fentry(struct tls_infos *infos,
-		       struct trampoline_info *tinfo,
-		       struct patch_exec_context *ctx)
+uptr ret_handler_generic(struct patch_exec_context *ctx,
+			 struct trampoline_info *tinfo)
 {
 	uptr ret;
+	struct tls_infos *tls;
 
+	tls = get_tls_infos();
+
+	/* Coming from a return. */
 	if (!tinfo) {
-		ret = dynamic_tp_fentry_exit(ctx, infos);
+		const struct ret_handler_info *info = pop_ret_info(tls);
+
+		ret = info->original_pc;
+
+		ctx->program_counter = ret;
+		ctx->user_data       = info->user_data;
+
+		info->ret_probe(ctx, 1);
+
 		goto out;
 	}
 
-	push_ret_info(infos,
+	push_ret_info(tls,
 		      cast(uptr*, ctx->stack_pointer),
 		      tinfo->user_data,
 		      tinfo->probe);
@@ -121,7 +74,6 @@ out:
 	return ret;
 }
 
-
 static void restore_frame(const struct ret_handler_info *info)
 {
 	*(info->pc_origin) = info->original_pc;
@@ -131,7 +83,7 @@ __public
 patch_status patch_unwind(size_t index)
 {
 	API_ENTRY(api_ret);
-	struct tls_infos *infos = get_tls_infos();;
+	struct tls_infos *infos = get_tls_infos();
 	size_t current_cnt      = infos->current_ret_stack.cnt;
 
 	if (index < current_cnt) {

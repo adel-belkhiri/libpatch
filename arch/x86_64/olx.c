@@ -11,6 +11,7 @@
 #include <libpatch/patch.h>
 
 #include "arch/const.h"
+#include "arch/olx.h"
 #include "core/disasm.h"
 #include "core/olx.h"
 #include "mem/alloc.h"
@@ -21,20 +22,32 @@ typedef bool free_set[X86_REG_RDX - X86_REG_RAX + 1];
 
 struct resolve {
 	size_t at;
+	u32 disp;
 	u8 align;
 };
 
-static void push_abs_jump(bv_t *disps, bv_t *ilist, bv_t *dlist, uptr to)
+static void push_abs_call(bv_t *disps, bv_t *ilist, bv_t *dlist, uptr to)
 {
-	u8 jmp[] = { 0xff, 0x25, 0x00, 0x00, 0x00, 0x00 };
-	u32 disp;
+	u8 call[] = { 0xff, 0x15, -1, -1, -1, -1 };
 	struct resolve resolve;
 
-	disp          = dlist->cnt;
 	resolve.at    = ilist->cnt + 2;
+	resolve.disp  = dlist->cnt;
 	resolve.align = 4;
 
-	memcpy(jmp + 2, &disp, sizeof(disp));
+	push_bytevector(ilist, &call, sizeof(call));
+	push_bytevector(dlist, &to, sizeof(to));
+	push_bytevector(disps, &resolve, sizeof(resolve));
+}
+
+static void push_abs_jump(bv_t *disps, bv_t *ilist, bv_t *dlist, uptr to)
+{
+	u8 jmp[] = { 0xff, 0x25, -1, -1, -1, -1 };
+	struct resolve resolve;
+
+	resolve.at    = ilist->cnt + 2;
+	resolve.disp  = dlist->cnt;
+	resolve.align = 4;
 
 	push_bytevector(ilist, &jmp, sizeof(jmp));
 	push_bytevector(dlist, &to, sizeof(to));
@@ -420,9 +433,10 @@ static void ensure_at_least_free(const free_set regs_free, size_t cnt)
 	assert(total >= cnt);
 }
 
-static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
+static void phase1(cs_insn *insns, size_t insns_cnt, uptr continuation,
 		   u16 *offsets,
-		   bv_t *disps, bv_t *ilist, bv_t *dlist)
+		   bv_t *disps, bv_t *ilist, bv_t *dlist,
+		   const struct trampoline_info *olx_descriptor)
 {
 	for (size_t i=0; i<insns_cnt; ++i) {
 
@@ -534,8 +548,8 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 			u8 rsp_access;
 
 			err = regs_access(insn,
-					     regs_read, &read_count,
-					     regs_write, &write_count);
+					  regs_read, &read_count,
+					  regs_write, &write_count);
 
 			if (PATCH_OK != err) {
 				/* FIXME */
@@ -687,7 +701,38 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr k,
 		}
 	}
 
-	push_abs_jump(disps, ilist, dlist, k);
+	if (olx_descriptor) {
+
+		u8 skip_redzone[] = {
+			/* lea -128(%rsp), %rsp */
+		       0x48, 0x8d, 0x64, 0x24, 0x80,
+		};
+		push_bytevector(ilist, &skip_redzone, sizeof(skip_redzone));
+
+		u8 push_rbx[] = {
+			/* push %rbx */
+			0x53,
+		};
+		push_bytevector(ilist, &push_rbx, sizeof(push_rbx));
+
+		u8 load_descriptor[] = {
+			/* lea DISP(%rip), %rbx */
+			0x48, 0x8d, 0x1d, -1, -1, -1, -1,
+		};
+		struct resolve resolve;
+
+		resolve.at    = ilist->cnt + 3;
+		resolve.disp  = dlist->cnt;
+		resolve.align = 4;
+
+		push_bytevector(ilist, &load_descriptor, sizeof(load_descriptor));
+		push_bytevector(dlist, olx_descriptor, sizeof(*olx_descriptor));
+		push_bytevector(disps, &resolve, sizeof(resolve));
+
+		push_abs_call(disps, ilist, dlist, continuation);
+	} else {
+		push_abs_jump(disps, ilist, dlist, continuation);
+	}
 }
 
 static void phase2(bv_t *dispsbv, bv_t *ilist)
@@ -701,14 +746,12 @@ static void phase2(bv_t *dispsbv, bv_t *ilist)
 
 	for (size_t i=0; i<cnt; ++i) {
 
-		u32 disp;
 		struct resolve *resolve;
+		u32 disp;
 
 		resolve = &resolves[i];
 
-		memcpy(&disp, ilist->bytes + resolve->at, sizeof(disp));
-
-		disp += (ilist->cnt - (resolve->at + resolve->align));
+		disp = (ilist->cnt - (resolve->at + resolve->align)) + resolve->disp;
 
 		memcpy(ilist->bytes + resolve->at, &disp, sizeof(disp));
 	}
@@ -738,7 +781,8 @@ void make_olx(cs_insn *insns, size_t insns_cnt,
 	      uptr k,
 	      u16 *offsets,
 	      uptr *olx_addr,
-	      size_t *olx_size)
+	      size_t *olx_size,
+	      const struct trampoline_info *olx_descriptor)
 {
 	bv_t *displacements;
 	bv_t *instruction_list;
@@ -752,7 +796,8 @@ void make_olx(cs_insn *insns, size_t insns_cnt,
 	       offsets,
 	       displacements,
 	       instruction_list,
-	       data_list);
+	       data_list,
+	       olx_descriptor);
 
 	phase2(displacements, instruction_list);
 

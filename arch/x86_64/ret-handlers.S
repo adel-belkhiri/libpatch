@@ -1,80 +1,91 @@
-	/*
-	 * SPDX-License-Identifier: LGPL-2.1-only
-	 *
-	 * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
-	 */
+	# SPDX-License-Identifier: LGPL-2.1-only
+	#
+	# Copyright (c) 2023 Olivier Dion <odion@efficios.com>
 	.text
 	.global ret_handler
 	.type ret_handler, %function
 	.global ret_post_handler
 	.type ret_post_handler, %function
 
-	/*
-	 * We're coming from the OLX buffer.  We need to simulate a call to
-	 * change the return value.
-	 */
+	# ret_post_handler is coming from a return of the function.  To reeuse
+	# the code for ret_handler, a call most be simulated.
 ret_post_handler:
 	endbr64
+	# Save red-zone.  This is not stricly necessary since System V ABI
+	# stipulated that red-zone is not shared between function.
 	lea -128(%rsp), %rsp
-	push %rdi
-	push %rax
-	xor %rdi, %rdi
+
+	# Since the thread is not coming from a trampoline, the trampoline
+	# descriptor must be NULL.
+	push %rbx
+	xor %rbx, %rbx
+
+	# Simulate a call.
+	push %rbx
+
 ret_handler:
 	.cfi_startproc
+
 	endbr64
-	/*
-	 * [ctx...]:   <- SP
-	 * 0x98(%rsp): flags
-	 * 0xa0(%rsp): PC (trampoline)
-	 * 0xa8(%rsp): %rdi
-	 * 0xb0(%rsp): [preseved red-zone] (128 bytes)
-	 */
+	# Here what the stack frame looks like.
+	#
+	# 0x98(%rsp): flags
+	# 0xa0(%rsp): PC (trampoline)
+	# 0xa8(%rsp): %rbx
+	# 0xb0(%rsp): [preseved red-zone] (128 bytes)
+
+	# Register allocations:
+	#
+	# %rdi = pointer to struct patch_exec_context
+	# %rsi = pointer to trampoline descriptor
+
+	# Saving flags register before subtracting stack pointer.  We could
+	# also do a load effective address on %rsp instead and save the flags
+	# register later or even conditionally.
 	pushf
 	.cfi_adjust_cfa_offset 0x8
 	sub $0x98, %rsp
 	.cfi_adjust_cfa_offset 0x98
 
-	/* gregs */
-	movq %rax,   16(%rsp)
-	movq %rbx,   24(%rsp)
-	movq %rcx,   32(%rsp)
-	movq %rdx,   40(%rsp)
-	movq %rsi,   48(%rsp)
+	# Saving general purpose registers.
+	mov %rax, 16(%rsp)
 
-	/* Real %rdi is on the stack. */
-	movq 0xa8(%rsp), %rsi
-	movq %rsi, 56(%rsp)
+	# Real %rbx is on the stack.
+	mov 0xa8(%rsp), %rax
+	mov %rax, 24(%rsp)
 
-	movq %rbp,   64(%rsp)
-	movq %r8,    72(%rsp)
-	movq %r9,    80(%rsp)
-	movq %r10,   88(%rsp)
-	movq %r11,   96(%rsp)
-	movq %r12,   104(%rsp)
-	movq %r13,   112(%rsp)
-	movq %r14,   120(%rsp)
-	movq %r15,   128(%rsp)
+	mov %rcx,   32(%rsp)
+	mov %rdx,   40(%rsp)
+	mov %rsi,   48(%rsp)
+	mov %rdi,   56(%rsp)
+	mov %rbp,   64(%rsp)
+	mov %r8,    72(%rsp)
+	mov %r9,    80(%rsp)
+	mov %r10,   88(%rsp)
+	mov %r11,   96(%rsp)
+	mov %r12,   104(%rsp)
+	mov %r13,   112(%rsp)
+	mov %r14,   120(%rsp)
+	mov %r15,   128(%rsp)
 
-	/* Stack pointer. (0xb0 + 128 [redzone]) */
+	# Stack pointer. (0xb0 + 128 [redzone])
 	lea 0x130(%rsp), %rsi
 	movq %rsi, 8(%rsp)
 
-	/* Pass context as second parameter. */
-	movq %rsp, %rsi
+	# Pointer to struct patch_exec_context.
+	movq %rsp, %rdi
 
-	/* Use preserved register as base. */
+	# Pointer to extended states in execution context.
+	lea 144(%rsp), %rsi
+
+	# Use preserved register as base.
 	movq %rsp, %rbp
 	.cfi_def_cfa_register %rbp
 
-	/* Extended states location in context. */
-	lea 144(%rsp), %rbx
-
-	/* Allocate extended states. */
-	sub xsave_max_size(%rip), %rsp
-	andq $0xffffffffffffffc0, %rsp
-	mov %rsp, (%rbx)
-
-	/* Save xmm0-xmm7 for floating parameters. */
+	# Save xmm0-xmm7 for floating parameters as System V ABI.  This is
+	# necessary because even with register analysis, we do not know the
+	# types of the arguments to the function, which might be passed down to
+	# another function.
 	sub $0x80, %rsp
 	movdqu %xmm0, 0x00(%rsp)
 	movdqu %xmm1, 0x10(%rsp)
@@ -85,39 +96,33 @@ ret_handler:
 	movdqu %xmm6, 0x60(%rsp)
 	movdqu %xmm7, 0x70(%rsp)
 
-	/* Pointer to xmm location. */
-	mov %rsp, %rbx
+	# Set trampoline descriptor as second parameter.
+	mov %rbx, %rsi
 
-	/*
-	 * Save original stack pointer.
-	 *
-	 * NOTE!  This double push %rbp is not a bug!  It's required to keep
-	 * alignment with 16-byte as demanded by System V ABI.
-	*/
+	# Align stack for call to C
 	andq $0xfffffffffffffff0, %rsp
-	push %rbp
-	push %rbp
 
-	call dynamic_tp_fentry_x86
+	# Enter C routine
+	call ret_handler_generic
 
-	/* Restore original stack pointer. */
-	pop %rsp
-	.cfi_def_cfa_register %rsp
+	# Restore xmm registers.
+	movdqu 0x00(%rsp), %xmm0
+	movdqu 0x10(%rsp), %xmm1
+	movdqu 0x20(%rsp), %xmm2
+	movdqu 0x30(%rsp), %xmm3
+	movdqu 0x40(%rsp), %xmm4
+	movdqu 0x50(%rsp), %xmm5
+	movdqu 0x60(%rsp), %xmm6
+	movdqu 0x70(%rsp), %xmm7
 
-	/* Restore xmm registers. */
-	movdqu 0x00(%rbx), %xmm0
-	movdqu 0x10(%rbx), %xmm1
-	movdqu 0x20(%rbx), %xmm2
-	movdqu 0x30(%rbx), %xmm3
-	movdqu 0x40(%rbx), %xmm4
-	movdqu 0x50(%rbx), %xmm5
-	movdqu 0x60(%rbx), %xmm6
-	movdqu 0x70(%rbx), %xmm7
+	# Restore stack.
+	mov %rbp, %rsp
+.cfi_def_cfa_register %rsp
 
-	/* Store continuation (OLX). */
-	movq %rax, 0xa0(%rsp)
+	# Restore continuation.
+	mov %rax, 0xa0(%rsp)
 
-	/* Restore gregs. */
+	# Restore gregs.
 	movq 16(%rsp),	%rax
 	movq 24(%rsp),	%rbx
 	movq 32(%rsp),	%rcx
@@ -134,13 +139,13 @@ ret_handler:
 	movq 120(%rsp), %r14
 	movq 128(%rsp), %r15
 
-	/* Restore stack and flags. */
+	# Restore stack and flags.
 	add $0x98, %rsp
 	.cfi_adjust_cfa_offset -0x98
 	popf
 	.cfi_adjust_cfa_offset -0x8
 
-	/* rdi + red zone */
+	# Unwind to preserved red-zone.
 	retq $0x88
 	.cfi_endproc
 	.section .note.GNU-stack,"",@progbits

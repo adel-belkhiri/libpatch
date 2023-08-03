@@ -48,7 +48,7 @@ static inline void reset_bytevector(bv_t *bv)
 }
 
 __no_profile
-static inline void push_bytevector(bv_t *bv, void *bytes, size_t cnt)
+static inline void push_bytevector(bv_t *bv, const void *bytes, size_t cnt)
 {
 	if (bv->capacity - bv->cnt < cnt) {
 		grow_bytevector(bv, cnt + 1);

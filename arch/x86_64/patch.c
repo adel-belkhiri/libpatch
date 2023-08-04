@@ -105,12 +105,6 @@ static void store_jmp(uptr at)
 	store_byte(at, 0xe9);
 }
 
-static inline bool is_patch_fentry(const struct patch_struct *patch)
-{
-	return patch->exec_model.type == PATCH_EXEC_MODEL_PROBE_RETURN;
-}
-
-
 /*
  * Check if INSN is patchable.
  *
@@ -315,7 +309,7 @@ static void lock_first_head(struct patch_struct *patch)
  * This step is only necessary because of the punning algorithm.  See the
  * Libpatch paper about details.
  *
- * NOTE: If it weren't of signal, all of this is could be replaced by
+ * NOTE: If it weren't of signal, all of this could be replaced by
  * single-stepping once all the threads in the program.
  */
 static int move_out_of_regions(void *nil, pid_t tid)
@@ -351,9 +345,9 @@ static int move_out_of_regions(void *nil, pid_t tid)
 	 * a region.  This is okay, because the instruction after a call is
 	 * marked as a basic block entry and will trigger a trap/illegal signal.
 	 *
- 	 * So really, we need to check if the thread is signal handler and if it
-	 * will returns to a region or if the current program counter is in a
-	 * region.
+	 * So really, we need to check if the thread is in a signal handler and
+	 * if it will returns to a region or if the current program counter is
+	 * in a region.
 	 *
 	 * This check is somewhat not optimized here because it is made on all
 	 * patches.  However, this only formally need to be done on patches that

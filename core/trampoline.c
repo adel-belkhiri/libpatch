@@ -40,6 +40,7 @@ struct pool_handlers {
 };
 
 struct pool {
+	bool guard_page;
 	struct pool_handlers handlers;
 	struct pool *next;
 	const char  *name;
@@ -60,7 +61,8 @@ static inline size_t bitmap_cnt(const struct pool *pool)
 }
 
 static void add_pool(const char *name, size_t size,
-		     void *wr, void *ex)
+		     void *wr, void *ex,
+		     bool guard_page)
 {
 	struct pool *pool;
 	u64 page_cnt;
@@ -101,6 +103,7 @@ static void add_pool(const char *name, size_t size,
 	pool->handlers.wr = pool->write + size - system_page_size;
 	pool->handlers.ex = pool->exec  + size - system_page_size;
 	pool->handlers.handler_cnt = system_page_size / sizeof(uptr);
+	pool->guard_page = guard_page;
 
 	memset(pool->bitmap, 0xff, (page_cnt - 1) * sizeof(pool->bitmap[0]));
 	memset(&pool->bitmap[page_cnt - 1], 0x00, sizeof(pool->bitmap[0]));
@@ -173,7 +176,7 @@ static void add_after_null_pool(void)
 				&pool_exec);
 
 	if (MAP_FAILED != pool_write) {
-		add_pool("null", pool_size, pool_write, pool_exec);
+		add_pool("null", pool_size, pool_write, pool_exec, false);
 	}
 
 bad_min_addr:
@@ -187,20 +190,28 @@ out:
 
 static void add_lib_pool(void)
 {
-	add_pool("lib", MAX_POOL_SIZE, NULL, NULL);
+	add_pool("lib", MAX_POOL_SIZE, NULL, NULL, false);
 }
 
 static void drop_pool(struct pool *pool)
 {
+	size_t size;
+
 	/* Don't check handlers. */
 	for (size_t i=0; i<bitmap_cnt(pool) - 1; ++i) {
 		assert(0xffffffffffffffff == pool->bitmap[i]);
 	}
 
-	munmap(pool->exec, pool->size);
+	size = pool->size;
+
+	if (pool->guard_page) {
+		size += system_page_size;
+	}
+
+	munmap(pool->exec, size);
 
 	if (pool->exec != pool->write) {
-		munmap(pool->write, pool->size);
+		munmap(pool->write, size);
 	}
 
 	xfree(pool);
@@ -251,14 +262,23 @@ static void add_stack_pool(void)
 				flags |= ALLOC_PAGE_WXORX;
 			}
 
+			/*
+			 * Map 1 more page for guard page.
+			 */
 			pool_write = alloc_page("stack-trampoline",
 						flags,
-						pool_size / system_page_size,
+						(pool_size / system_page_size) + 1,
 						cast(uptr, end),
 						&pool_exec);
 
 			if (MAP_FAILED != pool_write) {
-				add_pool("stack", pool_size, pool_write, pool_exec);
+				add_pool("stack",
+					 pool_size, pool_write, pool_exec,
+					 true);
+				/* Guard page! */
+				mprotect(pool_exec + pool_size,
+					 system_page_size,
+					 PROT_NONE);
 			}
 		no_end:
 			xfree(path);

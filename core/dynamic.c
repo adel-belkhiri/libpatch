@@ -39,7 +39,7 @@ static inline struct ret_handler_info *pop_ret_info(struct tls_infos *infos)
 }
 
 uptr ret_handler_generic(struct patch_exec_context *ctx,
-			 struct trampoline_info *tinfo)
+			 struct probe_descriptor *pd)
 {
 	uptr ret;
 	struct tls_infos *tls;
@@ -47,7 +47,7 @@ uptr ret_handler_generic(struct patch_exec_context *ctx,
 	tls = get_tls_infos();
 
 	/* Coming from a return. */
-	if (!tinfo) {
+	if (!pd) {
 		const struct ret_handler_info *info = pop_ret_info(tls);
 
 		ret = info->original_pc;
@@ -62,14 +62,14 @@ uptr ret_handler_generic(struct patch_exec_context *ctx,
 
 	push_ret_info(tls,
 		      cast(uptr*, ctx->stack_pointer),
-		      tinfo->user_data,
-		      tinfo->probe);
+		      pd->user_data,
+		      pd->procedure);
 
-	ctx->program_counter  = tinfo->real_pc;
-	ctx->user_data        = tinfo->user_data;
-	ret                   = tinfo->olx_addr;
+	ctx->program_counter  = pd->real_pc;
+	ctx->user_data        = pd->user_data;
+	ret                   = pd->olx_addr;
 
-	tinfo->probe(ctx, 0);
+	pd->procedure(ctx, 0);
 out:
 	return ret;
 }

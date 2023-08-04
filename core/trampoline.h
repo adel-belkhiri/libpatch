@@ -25,22 +25,6 @@ struct jmp_pattern {
 #define TRAMPOLINE_DO_XSAVE         (1 << 0)
 #define TRAMPOLINE_DO_XRESTORE      (1 << 1)
 
-
-
-
-
-/*
- * NOTE!  Do not re-order members of this struct!
- */
-struct trampoline_info {
-	u8            states;
-	u8            padding;
-	void         (*probe)(struct patch_exec_context *, u8);
-	uptr          real_pc;
-	void         *user_data;
-	uptr          olx_addr;
-} __packed;
-
 extern patch_status init_trampoline(void);
 extern void fini_trampoline(void);
 

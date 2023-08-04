@@ -436,7 +436,7 @@ static void ensure_at_least_free(const free_set regs_free, size_t cnt)
 static void phase1(cs_insn *insns, size_t insns_cnt, uptr continuation,
 		   u16 *offsets,
 		   bv_t *disps, bv_t *ilist, bv_t *dlist,
-		   const struct trampoline_info *olx_descriptor)
+		   const struct probe_descriptor *olx_descriptor)
 {
 	for (size_t i=0; i<insns_cnt; ++i) {
 
@@ -782,7 +782,7 @@ void make_olx(cs_insn *insns, size_t insns_cnt,
 	      u16 *offsets,
 	      uptr *olx_addr,
 	      size_t *olx_size,
-	      const struct trampoline_info *olx_descriptor)
+	      const struct probe_descriptor *olx_descriptor)
 {
 	bv_t *displacements;
 	bv_t *instruction_list;

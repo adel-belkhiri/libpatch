@@ -48,6 +48,7 @@
 #  define __protected           __attribute__((visibility("protected")))
 #  define __internal            __attribute__((visibility("internal")))
 #  define __weak                __attribute__((__weak__))
+#  define __optnone             __attribute__((__optimize__("O0")))
 #else
 #  define __alias(...)
 #  define __always_inline

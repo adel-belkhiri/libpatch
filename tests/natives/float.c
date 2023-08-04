@@ -49,7 +49,7 @@ int sum_int(int i0, int i1, int i2, int i3, int i4, int i5, int i6, int i7, int 
 	return i0 + i1 + i2 + i3 + i4 + i5 + i6 + i7 + i8 + i9;
 }
 
-__attribute__((optimize("O0")))
+__optnone
 int main(void)
 {
 	struct patch_location location = {

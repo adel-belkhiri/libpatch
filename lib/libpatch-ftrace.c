@@ -22,12 +22,23 @@
 #include <libpatch/patch.h>
 #include <libpatch/tools.h>
 
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Winline"
+#if defined(__GNUC__)
+#  pragma GCC diagnostic push
+#  pragma GCC diagnostic ignored "-Winline"
+#elif defined(__clang__)
+#  pragma clang diagnostic push
+#  pragma clang diagnostic ignored "-Wgnu-folding-constant"
+#endif
+
 #define LTTNG_UST_TRACEPOINT_CREATE_PROBES
 #define LTTNG_UST_TRACEPOINT_DEFINE
 #include "lib/ftrace-tracepoint.h"
+
+#if defined(__GNUC__)
 #pragma GCC diagnostic pop
+#elif defined(__clang__)
+#pragma clang diagnostic pop
+#endif
 
 #define die(FMT, ARGS...)				\
 	({						\

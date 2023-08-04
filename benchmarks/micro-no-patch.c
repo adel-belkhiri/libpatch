@@ -29,7 +29,7 @@
 
 struct patch_probe_context;
 
-__attribute__((optimize("O0")))
+__optnone
 static uint64_t powmod(uint64_t b, uint64_t e, uint64_t m)
 {
 	uint64_t c;
@@ -78,7 +78,7 @@ void benchmark_mcount(struct patch_probe_context *ctx, bool post)
 	}
 }
 
-__attribute__((optimize("O0")))
+__optnone
 static double run_benchmark(size_t loop)
 {
 	uint64_t start, end;
@@ -99,6 +99,7 @@ static double run_benchmark(size_t loop)
 	return (end - start) / (double)loop;
 }
 
+__noreturn
 static void usage(const char *prog)
 {
 	printf("Usage: %s TYPE LOOP THREAD\n", prog);

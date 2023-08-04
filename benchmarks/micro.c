@@ -37,7 +37,7 @@
 		}					\
 	})
 
-__attribute__((optimize("O0")))
+__optnone
 static uint64_t powmod(uint64_t b, uint64_t e, uint64_t m)
 {
 	uint64_t c;
@@ -84,7 +84,7 @@ void benchmark_mcount(struct patch_exec_context *ctx, u8 post)
 	}
 }
 
-__attribute__((optimize("O0")))
+__optnone
 static double run_benchmark(size_t loop)
 {
 	uint64_t start, end;

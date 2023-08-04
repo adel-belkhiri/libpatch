@@ -72,10 +72,10 @@ static void ensure_values(int expected[2 * COUNT])
 
 void nothing(void)
 {
-
+	asm volatile ("" ::: "memory");
 }
 
-__attribute__((noreturn))
+__noinline __noreturn
 void f5(void)
 {
 	int expected[2 * COUNT] = { 4, 5, 0, 0, 0, 0, 0};
@@ -84,30 +84,35 @@ void f5(void)
 	exit(EXIT_SUCCESS);
 }
 
+__noinline
 void f4(void)
 {
 	f5();
 	__builtin_unreachable();
 }
 
+__noinline
 int f3(void)
 {
 	nothing();
 	return 0;
 }
 
+__noinline
 int f2(void)
 {
 	nothing();
 	return f3();
 }
 
+__noinline
 int f1(void)
 {
 	nothing();
 	return f2();
 }
 
+__noinline
 int f0(void)
 {
 	nothing();

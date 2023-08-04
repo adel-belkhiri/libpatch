@@ -197,6 +197,14 @@
 #  define __internal
 #endif
 
+#if __has_attribute(__optnone__)
+#  define __optnone __attribute__((__optnone__))
+#elif __has_attribute(__optimize__)
+#  define __optnone __attribute__((__optimize__("O0")))
+#else
+#  error "can not define __optnone"
+#endif
+
 #if __has_builtin(__builtin_expect)
 #  define likely(x)   __builtin_expect(!!(x), 1)
 #  define unlikely(x) __builtin_expect(!!(x), 0)

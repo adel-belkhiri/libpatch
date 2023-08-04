@@ -53,6 +53,8 @@ void fini_global(void)
 	}
 
 	buf_del(debuginfo_paths);
+
+	library_initialized = false;
 }
 
 void dump_global(FILE *fp)

@@ -88,7 +88,7 @@
 
 #if __has_attribute(__nonnull__)
 #  define __notnull __attribute__((__nonnull__))
-#  define __non_null(...) __attribute__((__nonnull__(__VA_VARGS__)))
+#  define __non_null(...) __attribute__((__nonnull__(__VA_ARGS__)))
 #else
 #  define __notnull
 #  define __non_null(...)

@@ -26,7 +26,20 @@ static void *fmap(size_t size, int prot, int flags, int fd)
 
 static void *fmap_fixed(void *at, size_t size, int prot, int flags, int fd)
 {
-	return mmap(at, size, prot, flags | MAP_FIXED_NOREPLACE, fd, 0);
+	void *addr = mmap(at, size, prot, flags | MAP_FIXED_NOREPLACE, fd, 0);
+
+	/*
+	 * This can happen if MAP_FIXED_NOREPLACE is not understand by the
+	 * kernel.  In that case, the fixed location is not honored and we get
+	 * wathever the kernel wants us to get.  We do not want that, so we
+	 * discard the result and return MAP_FAILED.
+	 */
+	if (addr != at) {
+		munmap(addr, size);
+		return MAP_FAILED;
+	}
+
+	return addr;
 }
 
 static void *vmap(const char *name, size_t size, int prot, int flags)

@@ -59,9 +59,9 @@
     (name "libpatch-ubsan")
     (arguments
      (substitute-keyword-arguments
-      (package-arguments libpatch/latest)
-      ((#:configure-flags flags)
-       `(,@flags "CFLAGS=-fsanitize=undefined -fsanitize=shift-exponent -fsanitize=shift-base -fsanitize=integer-divide-by-zero -fsanitize=unreachable -fsanitize=vla-bound -fsanitize=null -fsanitize=return -fsanitize=signed-integer-overflow -fsanitize=bounds -fsanitize=bounds-strict -fsanitize=alignment -fsanitize=object-size -fsanitize=float-divide-by-zero -fsanitize=float-cast-overflow -fsanitize=nonnull-attribute -fsanitize=returns-nonnull-attribute -fsanitize=bool -fsanitize=enum -fsanitize=vptr -fsanitize=pointer-overflow -fsanitize=builtin -O2 -ggdb3 -DDEBUG"))))
+         (package-arguments libpatch/latest)
+       ((#:configure-flags flags)
+        `(,@flags "CFLAGS=-fsanitize=undefined -fsanitize=shift-exponent -fsanitize=shift-base -fsanitize=integer-divide-by-zero -fsanitize=unreachable -fsanitize=vla-bound -fsanitize=null -fsanitize=return -fsanitize=signed-integer-overflow -fsanitize=bounds -fsanitize=bounds-strict -fsanitize=alignment -fsanitize=object-size -fsanitize=float-divide-by-zero -fsanitize=float-cast-overflow -fsanitize=nonnull-attribute -fsanitize=returns-nonnull-attribute -fsanitize=bool -fsanitize=enum -fsanitize=vptr -fsanitize=pointer-overflow -fsanitize=builtin -fno-sanitize-recover=all -O2 -ggdb3 -DDEBUG"))))
     (native-inputs
      (modify-inputs (package-native-inputs libpatch/latest)
        (prepend lcov tar guile-quickcheck)))))

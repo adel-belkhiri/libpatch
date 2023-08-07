@@ -294,6 +294,9 @@
      or _location->range.around_ is lower than _location->range.lower_ or
      _location->range.around_ is greater or equal than _location->range.upper_.
 
+   * _execution_model->type_ is not *PATCH_EXEC_MODEL_DIVERT* and
+     _execution_model->probe.procedure_ is *NULL*.
+
 ** PATCH_ERR_ABI
 
    _abi_ is not supported.

@@ -648,8 +648,13 @@ patch_status patch_make(const struct patch_location *location,
 	case PATCH_EXEC_MODEL_PROBE_AROUND:
 	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP:
 	case PATCH_EXEC_MODEL_PROBE_RETURN:
-	case PATCH_EXEC_MODEL_DIVERT:
+		if (NULL == execution_model->probe.procedure) {
+			api_ret = push_error(PATCH_ERR_INVAL,
+					     "probe procedure is NULL",
+					     NULL);
+		}
 		break;
+	case PATCH_EXEC_MODEL_DIVERT:
 	default:
 		api_ret = push_error(PATCH_ERR_INVAL,
 				     "execution model type not supported",

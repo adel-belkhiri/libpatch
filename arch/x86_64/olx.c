@@ -20,11 +20,22 @@
 typedef bool free_set[X86_REG_RDX - X86_REG_RAX + 1];
 #define MAX_FREE_REGS (X86_REG_RDX - X86_REG_RAX + 1)
 
+#define JMP8_SIZE 2
+
 struct resolve {
 	size_t at;
 	u32 disp;
 	u8 align;
 };
+
+static void push_rel8_jump(bv_t *ilist, s8 offset)
+{
+	s8 jmp[] = {
+		0xeb, offset,
+	};
+
+	push_bytevector(ilist, &jmp, array_size(jmp));
+}
 
 static void push_abs_call(bv_t *disps, bv_t *ilist, bv_t *dlist, uptr to)
 {
@@ -54,13 +65,15 @@ static void push_abs_jump(bv_t *disps, bv_t *ilist, bv_t *dlist, uptr to)
 	push_bytevector(disps, &resolve, sizeof(resolve));
 }
 
-static void push_loop(bv_t *ilist, u8 opcode)
+static void push_loop(bv_t *disps, bv_t *ilist, bv_t *dlist, u8 opcode, uptr target)
 {
-	u8 loop[] = { 0x00, ABS_JMP_SIZE };
+	u8 loop[] = { 0x00, JMP8_SIZE };
 
 	loop[0] = opcode;
 
 	push_bytevector(ilist, &loop, sizeof(loop));
+	push_rel8_jump(ilist, ABS_JMP_SIZE);
+	push_abs_jump(disps, ilist, dlist, target);
 }
 
 static void push_cond_jump(bv_t *ilist, cs_x86 *x86, s32 rel)
@@ -502,7 +515,6 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr continuation,
 
 			uptr source;
 			uptr target;
-			uptr alternative;
 
 			assert(1 == x86->op_count);
 			assert(X86_OP_IMM == x86->operands[0].type);
@@ -517,27 +529,25 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr continuation,
 				continue;
 			}
 
-			alternative = insn->address + insn->size;
-
 			switch (x86->opcode[0]) {
 			case 0xe9:
 			case 0xeb:
-				goto non_conditional;
+				push_abs_jump(disps, ilist, dlist, target);
+				break;
 			case 0xe0: /* loops */
 			case 0xe1:
 			case 0xe2:
 			case 0xe3:
-				push_loop(ilist, x86->opcode[0]);
+				push_loop(disps, ilist, dlist,
+					  x86->opcode[0], target);
 				break;
 			default: /* conditionals */
-				push_cond_jump(ilist, x86, ABS_JMP_SIZE);
+				push_cond_jump(ilist, x86, JMP8_SIZE);
+				push_rel8_jump(ilist, ABS_JMP_SIZE);
+				push_abs_jump(disps, ilist, dlist, target);
 				break;
 			}
 
-			push_abs_jump(disps, ilist, dlist, alternative);
-
-		non_conditional:
-			push_abs_jump(disps, ilist, dlist, target);
 		} else {
 
 			patch_status err;

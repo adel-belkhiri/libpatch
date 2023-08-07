@@ -192,7 +192,7 @@ static inline size_t patch_address_hash_index(const struct patch_struct *patch, 
 	assert_pow2(hash_table_bucket_count);
 	assert(k < patch->region_insns_cnt);
 
-	return patch->dfunc->insns[k].address & (hash_table_bucket_count - 1);
+	return patch_insn(patch, k)->address & (hash_table_bucket_count - 1);
 }
 
 /*

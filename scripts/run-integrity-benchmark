@@ -1,0 +1,81 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+(use-modules
+ (ice-9 exceptions)
+ (ice-9 popen)
+ (ice-9 textual-ports)
+ (ice-9 threads)
+ (srfi srfi-26)
+ (tools benchmark-utils))
+
+(define includedir
+  (string-append "-I" (getenv "GUIX_ENVIRONMENT") "/include/csmith"))
+
+(define (make-random-program seed)
+  (let* ((dst-file (make-tmpfile))
+         (dst-file-name (port-filename dst-file)))
+    (close dst-file)
+    (call-with-values
+        (lambda ()
+          (with-error-to-file "/dev/null"
+            (lambda ()
+              (pipeline `(("csmith" "--seed" ,(number->string seed))
+                          ("gcc" "-O0" "-ggdb3" ,includedir "-x" "c" "-o" ,dst-file-name "-"))))))
+      (lambda (from to pids)
+        (close from)
+        (close to)
+        (for-each waitpid pids)))
+    dst-file-name))
+
+(define (run-program program)
+  (let* ((pipe (open-pipe* OPEN_READ "timeout" "2" program))
+         (line (get-line pipe)))
+    (if (zero? (status:exit-val (close-pipe pipe)))
+        (string->number
+         (string-drop line (1+ (string-rindex line #\space)))
+         16)
+        #f)))
+
+(define (run-program/uftrace program)
+  (let* ((pipe (open-pipe* OPEN_READ
+                           "uftrace"
+                           "live"
+                           "--force"
+                           "-P" "."
+                           program))
+         (line (get-line pipe)))
+    (if (zero? (status:exit-val (close-pipe pipe)))
+        (string->number
+         (string-drop line (1+ (string-rindex line #\space)))
+         16)
+        #f)))
+
+(define (run-test seed)
+  (let ((random-program (make-random-program seed)))
+    (dynamic-wind
+      (const #t)
+      (lambda ()
+        (let ((normal-checksum (run-program random-program)))
+          (when normal-checksum
+            (let ((uftrace-checksum (run-program/uftrace random-program)))
+              (unless (and uftrace-checksum (= normal-checksum uftrace-checksum))
+                (raise-exception
+                 (make-exception
+                  (make-exception-with-origin seed)
+                  (make-exception-with-irritants
+                   `((normal . ,normal-checksum)
+                     (uftrace . ,uftrace-checksum)))
+                  (make-exception-with-message
+                   "checksums mismatch"))))))))
+      (lambda ()
+        (delete-file random-program)))))
+
+(define (main args)
+  (let lp ((k 1))
+    (let ((seed (random 1000000)))
+      (pk k seed)
+      (run-test seed)
+      (lp (1+ k)))))

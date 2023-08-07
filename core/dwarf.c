@@ -461,6 +461,10 @@ struct dw_module *dwarf_find_module(const char *module)
 {
 	struct dw_module *mod;
 
+	if (!module) {
+		module = the_default_module;
+	}
+
 	cds_list_for_each_entry(mod, &modules, node) {
 		if (0 == fnmatch(module, mod->name, 0)) {
 			return mod;

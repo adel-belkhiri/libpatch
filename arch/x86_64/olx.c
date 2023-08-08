@@ -78,11 +78,23 @@ static void push_loop(bv_t *disps, bv_t *ilist, bv_t *dlist, u8 opcode, uptr tar
 
 static void push_cond_jump(bv_t *ilist, cs_x86 *x86, s32 rel)
 {
+	s8 rel_short;
+
 	for (size_t i=0; i<x86->encoding.imm_offset; ++i) {
 		push_bytevector(ilist, &x86->opcode[i], 1);
 	}
 
-	push_bytevector(ilist, &rel, x86->encoding.imm_size);
+	switch (x86->encoding.imm_size) {
+	case 4:
+		push_bytevector(ilist, &rel, sizeof(s32));
+		break;
+	case 1:
+		rel_short = rel;
+		push_bytevector(ilist, &rel_short, sizeof(s8));
+		break;
+	default:
+		panic("wrong immediate size of conditional jump");
+	}
 }
 
 static void push_call(bv_t *disps, bv_t *ilist, bv_t *dlist,

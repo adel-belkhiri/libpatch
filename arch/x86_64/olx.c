@@ -184,6 +184,8 @@ static void push_rip_push(bv_t *ilist, const cs_insn *insn)
 #define MODRM_REG_SHIFT(N) (N << 3)
 #define MODRM_RM_SHIFT(N)  (N << 0)
 
+#define MOD_RM_DISP32 0b10
+
 static void push_rip_read_rsp(bv_t *ilist, const cs_insn *insn, const free_set regs_free)
 {
 	u8 buf[ARCH_MAX_INSN_SIZE];
@@ -201,8 +203,6 @@ static void push_rip_read_rsp(bv_t *ilist, const cs_insn *insn, const free_set r
 	/* RIP + disp32 */
 	assert(0b00 == (x86->modrm & MODRM_MOD_MASK));
 	assert(0b101 == (x86->modrm & MODRM_RM_MASK));
-
-	memcpy(buf, insn->bytes, insn->size);
 
 	r1 = X86_REG_RIP;
 	for (i=0; i<MAX_FREE_REGS; ++i) {
@@ -269,37 +269,37 @@ static void push_rip_read_rsp(bv_t *ilist, const cs_insn *insn, const free_set r
 		rm_r2   = 0b000;
 		push_r2 = 0x50;
 		pop_r2  = 0x58;
-		dst_r2  = 0xb8;
+		dst_r2  = 0x84;
 		break;
 	case X86_REG_RBP:
 		rm_r2   = 0b101;
 		push_r2 = 0x55;
 		pop_r2  = 0x5d;
-		dst_r2  = 0xbd;
+		dst_r2  = 0xac;
 		break;
 	case X86_REG_RBX:
 		rm_r2   = 0b011;
 		push_r2 = 0x53;
 		pop_r2  = 0x5b;
-		dst_r2  = 0xbb;
+		dst_r2  = 0x9c;
 		break;
 	case X86_REG_RCX:
 		rm_r2   = 0b001;
 		push_r2 = 0x51;
 		pop_r2  = 0x59;
-		dst_r2  = 0xb9;
+		dst_r2  = 0x8c;
 		break;
 	case X86_REG_RDI:
 		rm_r2   = 0b111;
 		push_r2 = 0x57;
 		pop_r2  = 0x5f;
-		dst_r2  = 0xbf;
+		dst_r2  = 0xbc;
 		break;
 	case X86_REG_RDX:
 		rm_r2   = 0b010;
 		push_r2 = 0x52;
 		pop_r2  = 0x5a;
-		dst_r2  = 0xba;
+		dst_r2  = 0x94;
 		break;
 	default:
 		panic("Logic error");
@@ -328,11 +328,12 @@ static void push_rip_read_rsp(bv_t *ilist, const cs_insn *insn, const free_set r
 	push_bytevector(ilist, &lea_r2, sizeof(lea_r2));
 
 	/* Encode new modrm byte r/m + disp32 */
-	buf[x86->encoding.modrm_offset] = (MODRM_MOD_SHIFT(0b100) |
+	memcpy(buf, insn->bytes, insn->size);
+	buf[x86->encoding.modrm_offset] = (MODRM_MOD_SHIFT(MOD_RM_DISP32) |
 					   MODRM_REG_SHIFT(rm_r2) |
 					   MODRM_RM_SHIFT(rm_r1));
 
-        /* Do instruction */
+	/* Do instruction */
 	push_bytevector(ilist, buf, insn->size);
 
 	/* pop R2 */
@@ -426,8 +427,8 @@ static void push_rip_generic(bv_t *ilist, const cs_insn *insn, const free_set re
 
 
 	/* Encode new modrm byte r/m + disp32 */
-	buf[x86->encoding.modrm_offset] = (0b10000000 |
-					   (x86->modrm & MODRM_REG_MASK) |
+	buf[x86->encoding.modrm_offset] = (MODRM_MOD_SHIFT(MOD_RM_DISP32) |
+					   (x86->modrm & MODRM_REG_MASK)  |
 					   rm);
 
         /* Do instruction */

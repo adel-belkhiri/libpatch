@@ -652,43 +652,52 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr continuation,
 				u16 reg = regs_write[wi];
 
 				switch (reg) {
-				case X86_REG_IP: /* fall throught */
-				case X86_REG_EIP:
+				case X86_REG_IP:  /* fall through */
+				case X86_REG_EIP: /* fall through */
 				case X86_REG_RIP:
 					panic("Is this really possible?");
 					break;
-				case X86_REG_SP: /* fall throught */
-				case X86_REG_ESP:
+				case X86_REG_SP:  /* fall through */
+				case X86_REG_ESP: /* fall through */
 				case X86_REG_RSP:
 					rsp_access = CS_AC_WRITE;
 					break;
+				case X86_REG_AL:  /* fall through */
+				case X86_REG_AH:  /* fall through */
 				case X86_REG_AX:  /* fall through */
 				case X86_REG_EAX:
 				case X86_REG_RAX:
 					regs_free[0] = false;
 					break;
+				case X86_REG_BPL: /* fall through */
 				case X86_REG_BP:  /* fall through */
-				case X86_REG_EBP:
+				case X86_REG_EBP: /* fall through */
 				case X86_REG_RBP:
 					regs_free[1] = false;
 					break;
+				case X86_REG_BL:  /* fall through */
+				case X86_REG_BH:  /* fall through */
 				case X86_REG_BX:  /* fall through */
-				case X86_REG_EBX:
+				case X86_REG_EBX: /* fall through */
 				case X86_REG_RBX:
 					regs_free[2] = false;
 					break;
+				case X86_REG_CL:  /* fall through */
+				case X86_REG_CH:  /* fall through */
 				case X86_REG_CX:  /* fall through */
-				case X86_REG_ECX:
+				case X86_REG_ECX: /* fall through */
 				case X86_REG_RCX:
 					regs_free[3] = false;
 					break;
 				case X86_REG_DI:  /* fall through */
-				case X86_REG_EDI:
+				case X86_REG_EDI: /* fall through */
 				case X86_REG_RDI:
 					regs_free[4] = false;
 					break;
+				case X86_REG_DL:  /* fall through */
+				case X86_REG_DH:  /* fall through */
 				case X86_REG_DX:  /* fall through */
-				case X86_REG_EDX:
+				case X86_REG_EDX: /* fall through */
 				case X86_REG_RDX:
 					regs_free[5] = false;
 					break;

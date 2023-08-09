@@ -65,10 +65,6 @@ static patch_status patch_coverage_json(struct dw_module *mod, FILE *out)
 			(*fn)->sym,
 			(*fn)->addr,
 			(*fn)->size);
-#if __x86_64__
-		fprintf(out, "\t\t\t\"has-indirect-jump\": %s,\n",
-			dfunc->arch.has_indirect_jump ? "true" : "false");
-#endif
 
 		fprintf(out, "\t\t\t\"instructions\": [\n");
 		for (size_t k=0; k<dfunc->insns_count; ++k) {
@@ -193,10 +189,6 @@ static patch_status patch_coverage_sexp(struct dw_module *mod, FILE *out)
 			(*fn)->sym,
 			(*fn)->addr,
 			(*fn)->size);
-#if __x86_64__
-		fprintf(out, "   #:has-indirect-jump? #%c\n",
-			dfunc->arch.has_indirect_jump ? 't' : 'f');
-#endif
 
 		fprintf(out,
 			"   #:instructions\n"

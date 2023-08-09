@@ -329,8 +329,9 @@ static void dump_patch_struct(const struct patch_struct *patch, FILE *fp)
 		"\t#:id                 %" PRIu64 "\n"
 		"\t#:module             %s\n"
 		"\t#:function           %s\n"
-		"\t#:instruction-region %zu-%zu\n"
+		"\t#:instructions       [%zu-%zu)\n"
 		"\t#:origin             %p\n"
+		"\t#:size               %zu\n"
 		"\t#:trampoline         %p\n"
 		"\t#:olx                %p-%p\n"
 		"\t#:abi                %s\n"
@@ -342,7 +343,8 @@ static void dump_patch_struct(const struct patch_struct *patch, FILE *fp)
 		patch->dfunc->sym,
 		patch->dfunc_insn_offset,
 		patch->dfunc_insn_offset + patch->region_insns_cnt,
-		cast(void*, patch->addr.ex),
+		cast(void*, patch_origin(patch)),
+		patch_size(patch),
 		cast(void*, patch->trampoline.ex),
 		cast(void*, patch->olx_addr),
 		cast(void*, patch->olx_addr + patch->olx_size),

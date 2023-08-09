@@ -837,22 +837,6 @@ static void make_patch_olx(struct patch_struct *patch,
 		 olx_descriptor);
 }
 
-static bool is_insn_bb_entry(const struct patch_struct *patch, size_t i)
-{
-	uptr *bb_entry;
-	uptr addr;
-
-	addr = patch_insn_addr(patch, i);
-
-	buf_for_each(bb_entry, patch->dfunc->arch.bb_entries) {
-		if (*bb_entry == addr) {
-			return true;
-		}
-	}
-
-	return false;
-}
-
 static void compute_patch_window(struct patch_struct *patch, size_t nop_pad)
 {
 	size_t i, max_i, total_size;
@@ -1034,31 +1018,24 @@ static bool try_nop_jmp(struct patch_struct *patch)
 
 	region_insns_cnt = 2;
 
-	if (patch->dfunc->arch.has_indirect_jump ||
-	    is_insn_bb_entry(patch, 1)) {
+	/* Alias */
+	off     = cast(s8, patch_insn(patch, 1)->bytes[0]);
+	target  = base + off;
+	success = dwarf_acquire_hole(target, CALL_INSN_SIZE, &nop_begin, &nop_size);
 
-		/* Alias */
-		off     = cast(s8, patch_insn(patch, 1)->bytes[0]);
+	if (success){
+		goto found_hole;
+	}
+
+	/* Punning */
+	for (size_t i=0; i<array_size(fix_bytes); ++i) {
+		off     = cast(s8, fix_bytes[i]);
 		target  = base + off;
-		success = dwarf_acquire_hole(target, CALL_INSN_SIZE, &nop_begin, &nop_size);
-
-		if (success){
+		success = dwarf_acquire_hole(target, CALL_INSN_SIZE,
+					     &nop_begin, &nop_size);
+		if (success) {
 			goto found_hole;
 		}
-
-		/* Punning */
-		for (size_t i=0; i<array_size(fix_bytes); ++i) {
-			off     = cast(s8, fix_bytes[i]);
-			target  = base + off;
-			success = dwarf_acquire_hole(target, CALL_INSN_SIZE,
-						     &nop_begin, &nop_size);
-			if (success) {
-				goto found_hole;
-			}
-		}
-
-	}  else {
-		goto fit;
 	}
 
 	success = false;
@@ -1190,20 +1167,17 @@ static bool do_try_punning(struct patch_struct *patch, size_t padding)
 		pattern.bytes[k++].type = PATTERN_ANY;
 	}
 
-	/* Head is fix for first byte of each instruction. */
-	for (size_t i=1; i<patch->region_insns_cnt; ++i) {
+	for (size_t i=1; i<patch->region_insns_cnt && k < ARCH_JMP_PATTERN_BYTE_CNT; ++i) {
 
-		cs_insn *insn;
-		size_t consume;
+		const cs_insn *insn;
 
 		insn = patch_insn(patch, i);
 
-		if (!patch->dfunc->arch.has_indirect_jump &&
-		    !is_insn_bb_entry(patch, i)) {
-			consume = insn->size;
-			goto consume;
+		if (k == ARCH_JMP_PATTERN_BYTE_CNT) {
+			break;
 		}
 
+		/* Head is fix for first byte of each instruction. */
 		pattern.bytes[k].type = PATTERN_FIX;
 
 		static_assert(sizeof(pattern.bytes[k].any_of) >=
@@ -1217,18 +1191,16 @@ static bool do_try_punning(struct patch_struct *patch, size_t padding)
 		pattern.bytes[k].bytes_cnt = array_size(fix_bytes);
 		++k;
 
-		consume = insn->size - 1U;
-
-	consume:
-		if (consume > ARCH_JMP_PATTERN_BYTE_CNT - k) {
-			consume = ARCH_JMP_PATTERN_BYTE_CNT - k;
-		}
-
-		for (size_t j=0; j<consume; ++j) {
-			assert(k < ARCH_JMP_PATTERN_BYTE_CNT);
+		/* Rest of the instruction is anything. */
+		for (size_t bi=1; bi<insn->size; ++bi) {
+			if (k == ARCH_JMP_PATTERN_BYTE_CNT) {
+				break;
+			}
 			pattern.bytes[k++].type = PATTERN_ANY;
 		}
 	}
+
+	assert(k == ARCH_JMP_PATTERN_BYTE_CNT);
 
 	success = try_acquire_trampoline(patch, &pattern, padding);
 

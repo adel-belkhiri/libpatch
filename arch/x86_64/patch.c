@@ -312,6 +312,7 @@ static void lock_first_head(struct patch_struct *patch)
  * NOTE: If it weren't of signal, all of this could be replaced by
  * single-stepping once all the threads in the program.
  */
+__unused
 static int move_out_of_regions(void *nil, pid_t tid)
 {
 	(void)nil;
@@ -449,9 +450,16 @@ void install_patches_arch(struct cds_list_head *patches)
 
 	/*
 	 * 2) Threads eviction.
+	 *
+	 * This step is not necessary for now because Libpatch assumes that all
+	 * instructions in the program are possible basic block entry.
+	 *
+	 * This step will be necessary if this assumption is not hold anymore.
 	 */
+#if 0
 	apply_to_all_threads(move_out_of_regions, NULL,
 			     NULL, NULL, NULL);
+#endif
 
 	/*
 	 * 3) Bodies patching.

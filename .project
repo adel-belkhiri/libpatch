@@ -329,6 +329,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
       "doc/man/man3/patch_drop.3.org"
       "doc/man/man3/patch_drop_all.3.org"
       "doc/man/man3/patch_drop_stack.3.org"
+      "doc/man/man3/patch_dump.3.org"
       "doc/man/man3/patch_enable.3.org"
       "doc/man/man3/patch_enable_all.3.org"
       "doc/man/man3/patch_fini.3.org"

@@ -1,0 +1,58 @@
+#+TITLE: patch_dump
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_dump - dump libpatch internal states
+
+#+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+#+begin_src c
+  #include <libpatch/patch.h>
+
+  #define PATCH_DUMP_CONST          (1 << 0)
+  #define PATCH_DUMP_DISASM         (1 << 1)
+  #define PATCH_DUMP_DWARF          (1 << 2)
+  #define PATCH_DUMP_GLOBAL         (1 << 3)
+  #define PATCH_DUMP_OLX            (1 << 4)
+  #define PATCH_DUMP_WXE            (1 << 5)
+  #define PATCH_DUMP_PATCH          (1 << 6)
+  #define PATCH_DUMP_TRAMPOLINE     (1 << 7)
+  #define PATCH_DUMP_EVERYTHING     0xFFFFFFFFFFFFFFFF
+
+  enum patch_dump_fmt {
+          PATCH_DUMP_FMT_TEXT,
+  };
+
+  patch_status patch_dump(uint64_t systems, int fd,
+                          enum patch_dump_fmt format);
+#+end_src
+
+* DESCRIPTION
+
+  The *patch_dump()* function dumps internal states about _systems_ into _fd_
+  using _format_.
+
+  _systems_ is a bitwise-or'd selector of *PATCH_DUMP_CONST*, *PATCH_DUMP_DISASM*,
+  *PATCH_DUMP_DWARF*, *PATCH_DUMP_GLOBAL*, *PATCH_DUMP_OLX*, *PATCH_DUMP_WXE*,
+  *PATCH_DUMP_PATCH*, *PATCH_DUMP_TRAMPOLINE*.
+
+  This function is intended to be call for debugging purpose can be be very
+  verbose.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   _systems_ internal states were dumped in _fd_ using _format_.
+
+** PATCH_ERR_NOT_SUP
+
+   _format_ is not supported.
+
+#+INCLUDE: "footer.org" :minlevel 1
+
+* SEE ALSO
+  {{{REFMAN(libpatch,3)}}}

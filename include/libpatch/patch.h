@@ -10,6 +10,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <libpatch/compat.h>
+
 typedef enum patch_status {
         PATCH_BUG = -1,
         PATCH_OK,
@@ -27,8 +29,8 @@ typedef enum patch_status {
 	PATCH_ERR_INIT,
 } patch_status;
 
-_Static_assert(sizeof(enum patch_status) == sizeof(int),
-	       "Wrong assumption about enum patch_status size");
+libpatch_static_assert(sizeof(enum patch_status) == sizeof(int),
+		       "Wrong assumption about enum patch_status size");
 
 struct patch_error {
 	enum patch_status    code;
@@ -80,23 +82,23 @@ enum patch_location_type {
         PATCH_LOCATION_SEQUENCE,
 };
 
-_Static_assert(sizeof(enum patch_location_type) == sizeof(int),
-	       "Wrong assumption about enum patch_location_type size");
+libpatch_static_assert(sizeof(enum patch_location_type) == sizeof(int),
+		       "Wrong assumption about enum patch_location_type size");
 
 enum patch_location_direction {
         PATCH_LOCATION_FORWARD,
         PATCH_LOCATION_BACKWARD,
 };
 
-_Static_assert(sizeof(enum patch_location_direction) == sizeof(int),
-	       "Wrong assumption about enum patch_location_direction size");
+libpatch_static_assert(sizeof(enum patch_location_direction) == sizeof(int),
+		       "Wrong assumption about enum patch_location_direction size");
 
 enum patch_location_algorithm {
         PATCH_LOCATION_FIRST,
 };
 
-_Static_assert(sizeof(enum patch_location_algorithm) == sizeof(int),
-	       "Wrong assumption about enum patch_location_algorithm size");
+libpatch_static_assert(sizeof(enum patch_location_algorithm) == sizeof(int),
+		       "Wrong assumption about enum patch_location_algorithm size");
 
 struct patch_location {
         enum patch_location_type      type;
@@ -156,15 +158,15 @@ enum patch_exec_model_type {
         PATCH_EXEC_MODEL_DIVERT,
 };
 
-_Static_assert(sizeof(enum patch_exec_model_type) == sizeof(int),
-	       "Wrong assumption about enum patch_exec_model_type size");
+libpatch_static_assert(sizeof(enum patch_exec_model_type) == sizeof(int),
+		       "Wrong assumption about enum patch_exec_model_type size");
 
 enum patch_abi {
         PATCH_ABI_SYSV,
 };
 
-_Static_assert(sizeof(enum patch_abi) == sizeof(int),
-	       "Wrong assumption about enum patch_abi size");
+libpatch_static_assert(sizeof(enum patch_abi) == sizeof(int),
+		       "Wrong assumption about enum patch_abi size");
 
 struct patch_exec_model {
         enum patch_exec_model_type type;
@@ -179,8 +181,8 @@ enum patch_state {
 	PATCH_ENABLED,
 };
 
-_Static_assert(sizeof(enum patch_state) == sizeof(int),
-	       "Wrong assumption about enum patch_state size");
+libpatch_static_assert(sizeof(enum patch_state) == sizeof(int),
+		       "Wrong assumption about enum patch_state size");
 
 struct patch_canonical_location {
 	const char *module;
@@ -195,8 +197,8 @@ enum patch_option_type {
 	PATCH_OPT_ENABLE_WXE_BOOLEAN,
 };
 
-_Static_assert(sizeof(enum patch_option_type) == sizeof(int),
-	       "Wrong assumption about enum patch_option_type size");
+libpatch_static_assert(sizeof(enum patch_option_type) == sizeof(int),
+		       "Wrong assumption about enum patch_option_type size");
 
 struct patch_option {
 	enum patch_option_type type;
@@ -218,8 +220,8 @@ enum patch_dump_fmt {
 	PATCH_DUMP_FMT_TEXT,
 };
 
-_Static_assert(sizeof(enum patch_dump_fmt) == sizeof(int),
-	       "Wrong assumption about enum patch_dump_fmt size");
+libpatch_static_assert(sizeof(enum patch_dump_fmt) == sizeof(int),
+		       "Wrong assumption about enum patch_dump_fmt size");
 
 extern patch_status patch_last_error(struct patch_error *error);
 

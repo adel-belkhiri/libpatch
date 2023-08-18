@@ -466,8 +466,12 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
             (string-append conf:libdir "/pkgconfig"))
 
   ;; Generic public header file.
-  (install! (source-file "/include/libpatch/patch.h")
-            libpatch-includedir)
+  (install!
+   (list
+    (source-file "/include/libpatch/compat.h")
+    (source-file "/include/libpatch/patch.h")
+    (source-file "/include/libpatch/patch.hpp"))
+   libpatch-includedir)
 
   ;; Architecture dependant public header file.
   (install! (source-file "/include/libpatch/x86_64/patch.h")

@@ -158,7 +158,9 @@ static void install_probes(void)
 
 	(void) patch_commit();
 
-	(void) patch_dump(PATCH_DUMP_PATCH, STDOUT_FILENO);
+	(void) patch_dump(PATCH_DUMP_PATCH,
+			  STDOUT_FILENO,
+			  PATCH_DUMP_FMT_TEXT);
 }
 
 static void probe(struct patch_exec_context *ctx, u8 ret)

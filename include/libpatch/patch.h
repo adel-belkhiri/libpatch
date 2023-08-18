@@ -214,6 +214,13 @@ struct patch_option {
 	};
 };
 
+enum patch_dump_fmt {
+	PATCH_DUMP_FMT_TEXT,
+};
+
+_Static_assert(sizeof(enum patch_dump_fmt) == sizeof(int),
+	       "Wrong assumption about enum patch_dump_fmt size");
+
 extern patch_status patch_last_error(struct patch_error *error);
 
 extern patch_status patch_init(const struct patch_option *options, size_t options_count);
@@ -269,6 +276,7 @@ extern patch_status patch_switch_stack(patch_stack_t stack);
 extern patch_status patch_migrate_stack(patch_stack_t stack, patch_task_t to);
 
 /* Introspection. */
-extern patch_status patch_dump(uint64_t systems, int fd);
+extern patch_status patch_dump(uint64_t systems, int fd,
+			       enum patch_dump_fmt format);
 
 #endif

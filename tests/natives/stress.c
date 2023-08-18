@@ -63,7 +63,9 @@ static patch_t install_probe(void)
 		     &patch,
 		     NULL);
 
-	(void) patch_dump(PATCH_DUMP_PATCH, STDOUT_FILENO);
+	(void) patch_dump(PATCH_DUMP_PATCH,
+			  STDOUT_FILENO,
+			  PATCH_DUMP_FMT_TEXT);
 
 	return patch;
 }

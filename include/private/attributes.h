@@ -6,7 +6,7 @@
 
 #if !defined(__has_attribute) || !defined(__has_builtin)
 #  ifdef __GNUC__
-#    include ".libpatch/compat-gcc.h"
+#    include "private/compat-gcc.h"
 #  else
 #    error "Compiler not supported."
 #  endif

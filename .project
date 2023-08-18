@@ -38,7 +38,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
  `(,(string-append "-I" conf:builddir)
    ,(string-append "-I" conf:srcdir)
    ,(string-append "-I" conf:srcdir "/include")
-   "-include" ,(string-append conf:srcdir "/include/.libpatch/def.h")))
+   "-include" ,(string-append conf:srcdir "/include/private/def.h")))
 
 (base-cflags
  (append

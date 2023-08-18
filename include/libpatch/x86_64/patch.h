@@ -154,8 +154,8 @@ struct patch_x86_64_legacy {
 	uint8_t unused[48];
 } __attribute__((packed));
 
-_Static_assert(512 == sizeof(struct patch_x86_64_legacy),
-	       "Wrong size of fxsave area");
+libpatch_static_assert(512 == sizeof(struct patch_x86_64_legacy),
+		       "Wrong size of fxsave area");
 
 struct patch_x86_64_xsave_header {
 	uint64_t xstate_bv;
@@ -163,30 +163,30 @@ struct patch_x86_64_xsave_header {
 	uint8_t  reserved[48];
 } __attribute__((packed));
 
-_Static_assert(64 == sizeof(struct patch_x86_64_xsave_header),
-	       "Wrong size of xsave header");
+libpatch_static_assert(64 == sizeof(struct patch_x86_64_xsave_header),
+		       "Wrong size of xsave header");
 
 struct patch_x86_64_avx {
-	uint64_t ymm0[2];
-	uint64_t ymm1[2];
-	uint64_t ymm2[2];
-	uint64_t ymm3[2];
-	uint64_t ymm4[2];
-	uint64_t ymm5[2];
-	uint64_t ymm6[2];
-	uint64_t ymm7[2];
-	uint64_t ymm8[2];
-	uint64_t ymm9[2];
-	uint64_t ymm10[2];
-	uint64_t ymm11[2];
-	uint64_t ymm12[2];
-	uint64_t ymm13[2];
-	uint64_t ymm14[2];
-	uint64_t ymm15[2];
+	uint64_t ymm0[4];
+	uint64_t ymm1[4];
+	uint64_t ymm2[4];
+	uint64_t ymm3[4];
+	uint64_t ymm4[4];
+	uint64_t ymm5[4];
+	uint64_t ymm6[4];
+	uint64_t ymm7[4];
+	uint64_t ymm8[4];
+	uint64_t ymm9[4];
+	uint64_t ymm10[4];
+	uint64_t ymm11[4];
+	uint64_t ymm12[4];
+	uint64_t ymm13[4];
+	uint64_t ymm14[4];
+	uint64_t ymm15[4];
 } __attribute__((packed));
 
-_Static_assert(256 == sizeof(struct patch_x86_64_avx),
-	       "Wrong size of xsave avx");
+libpatch_static_assert(512 == sizeof(struct patch_x86_64_avx),
+		       "Wrong size of xsave avx");
 
 struct patch_x86_64_mpx_bndregs {
 	uint64_t bnd0[2];
@@ -195,16 +195,16 @@ struct patch_x86_64_mpx_bndregs {
 	uint64_t bnd3[2];
 };
 
-_Static_assert(64 == sizeof(struct patch_x86_64_mpx_bndregs),
-	       "Wrong size of xsave mpx bndregs");
+libpatch_static_assert(64 == sizeof(struct patch_x86_64_mpx_bndregs),
+		       "Wrong size of xsave mpx bndregs");
 
 struct patch_x86_64_mpx_bndcsr {
 	uint64_t bndcfgu;
 	uint64_t bndstatus;
 };
 
-_Static_assert(16 == sizeof(struct patch_x86_64_mpx_bndcsr),
-	       "Wrong size of xsave mpx bndcsr");
+libpatch_static_assert(16 == sizeof(struct patch_x86_64_mpx_bndcsr),
+		       "Wrong size of xsave mpx bndcsr");
 
 struct patch_x86_64_avx512_opmask {
 	uint64_t k0;
@@ -217,8 +217,8 @@ struct patch_x86_64_avx512_opmask {
 	uint64_t k7;
 };
 
-_Static_assert(64 == sizeof(struct patch_x86_64_avx512_opmask),
-	       "Wrong size of xsave avx512 opmask");
+libpatch_static_assert(64 == sizeof(struct patch_x86_64_avx512_opmask),
+		       "Wrong size of xsave avx512 opmask");
 
 struct patch_x86_64_avx512_zmm_hi256 {
 	uint64_t zmm0[4];
@@ -239,8 +239,8 @@ struct patch_x86_64_avx512_zmm_hi256 {
 	uint64_t zmm15[4];
 };
 
-_Static_assert(512 == sizeof(struct patch_x86_64_avx512_zmm_hi256),
-	       "Wrong size of xsave avx512 zmm hi256");
+libpatch_static_assert(512 == sizeof(struct patch_x86_64_avx512_zmm_hi256),
+		       "Wrong size of xsave avx512 zmm hi256");
 
 struct patch_x86_64_avx512_hi16_zmm {
 	uint64_t zmm16[8];
@@ -261,8 +261,8 @@ struct patch_x86_64_avx512_hi16_zmm {
 	uint64_t zmm31[8];
 };
 
-_Static_assert(1024 == sizeof(struct patch_x86_64_avx512_hi16_zmm),
-	       "Wrong size of xsave avx512 hi16 zmm");
+libpatch_static_assert(1024 == sizeof(struct patch_x86_64_avx512_hi16_zmm),
+		       "Wrong size of xsave avx512 hi16 zmm");
 
 /* Not implemented */
 struct patch_x86_64_amx_tilecfg {
@@ -277,7 +277,7 @@ struct patch_x86_64_amx_tiledata {
 extern patch_status patch_x86_64_state_component(void *extended_states, uint8_t i, void **state, size_t *size);
 
 static inline patch_status patch_x86_64_x87_state(void *extended_states,
-					       struct patch_x86_64_legacy **state)
+						  struct patch_x86_64_legacy **state)
 {
 	return patch_x86_64_state_component(extended_states,
 					    PATCH_X86_64_X87_STATE,
@@ -286,7 +286,7 @@ static inline patch_status patch_x86_64_x87_state(void *extended_states,
 }
 
 static inline patch_status patch_x86_sse_state(void *extended_states,
-					    struct patch_x86_64_legacy **state)
+					       struct patch_x86_64_legacy **state)
 {
 	return patch_x86_64_state_component(extended_states,
 					    PATCH_X86_64_SSE_STATE,
@@ -295,7 +295,7 @@ static inline patch_status patch_x86_sse_state(void *extended_states,
 }
 
 static inline patch_status patch_x86_avx_state(void *extended_states,
-					    struct patch_x86_64_avx **state)
+					       struct patch_x86_64_avx **state)
 {
 	return patch_x86_64_state_component(extended_states,
 					    PATCH_X86_64_AVX_STATE,
@@ -304,7 +304,7 @@ static inline patch_status patch_x86_avx_state(void *extended_states,
 }
 
 static inline patch_status patch_x86_mpx_bndregs_state(void *extended_states,
-						    struct patch_x86_64_mpx_bndregs **state)
+						       struct patch_x86_64_mpx_bndregs **state)
 {
 	return patch_x86_64_state_component(extended_states,
 					    PATCH_X86_64_MPX_BNDREGS_STATE,
@@ -313,7 +313,7 @@ static inline patch_status patch_x86_mpx_bndregs_state(void *extended_states,
 }
 
 static inline patch_status patch_x86_mpx_bndcsr_state(void *extended_states,
-						   struct patch_x86_64_mpx_bndcsr **state)
+						      struct patch_x86_64_mpx_bndcsr **state)
 {
 	return patch_x86_64_state_component(extended_states,
 					    PATCH_X86_64_MPX_BNDCSR_STATE,
@@ -322,7 +322,7 @@ static inline patch_status patch_x86_mpx_bndcsr_state(void *extended_states,
 }
 
 static inline patch_status patch_x86_avx512_opmask_state(void *extended_states,
-						      struct patch_x86_64_avx512_opmask **state)
+							 struct patch_x86_64_avx512_opmask **state)
 {
 	return patch_x86_64_state_component(extended_states,
 					    PATCH_X86_64_AVX512_OPMASK_STATE,

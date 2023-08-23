@@ -65,7 +65,7 @@
   call it after a panic.
 
   Calling *patch_last_error()* does not change the last status nor invalidate
-  the content of the last error.  In other words, it is idempotence.
+  the content of the last error.  In other words, it is idempotent.
 
   *PATCH_BUG* is a special value that user should never see.  It is the only
   negative status and denote an internal bug in Libpatch.

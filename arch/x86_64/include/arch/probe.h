@@ -14,7 +14,7 @@ struct patch_exec_context;
  */
 struct probe_descriptor {
 	u8      states;
-	u8      padding;
+	u8      ret_offset;
 	void  (*procedure)(struct patch_exec_context *, u8);
 	uptr    real_pc;
 	void   *user_data;

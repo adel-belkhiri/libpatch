@@ -14,8 +14,6 @@
    (patch:print-errors "init" errors)
    (exit #f)))
 
-;;; This test failed right now because of execution model violation.
-(test-skip 1)
 (let ((N 2))
   (test-eq "Nested return probes"
     (* 2 N)

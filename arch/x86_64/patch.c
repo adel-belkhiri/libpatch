@@ -735,10 +735,11 @@ static struct probe_descriptor *fill_trampoline_probe(struct patch_struct *patch
 	/* Descriptor */
 	pd = cast(void*, patch->trampoline.wr + text_size + padding_size);
 
-	pd->states    = 0;
-	pd->procedure = patch->exec_model.probe.procedure;
-	pd->user_data = patch->exec_model.probe.user_data;
-	pd->real_pc   = patch_origin(patch);
+	pd->states     = 0;
+	pd->ret_offset = patch_ret_offset(patch);
+	pd->procedure  = patch->exec_model.probe.procedure;
+	pd->user_data  = patch->exec_model.probe.user_data;
+	pd->real_pc    = patch_origin(patch);
 
 	switch (patch->exec_model.type) {
 	case PATCH_EXEC_MODEL_PROBE:             /* fall through */
@@ -764,10 +765,13 @@ static struct probe_descriptor *fill_trampoline_probe(struct patch_struct *patch
 
 	}
 
-	memcpy(olx_descriptor, pd, sizeof(struct probe_descriptor));
+	if (olx_descriptor) {
 
-	olx_descriptor->real_pc  = patch_end(patch);
-	olx_descriptor->olx_addr = patch_end(patch);
+		memcpy(olx_descriptor, pd, sizeof(struct probe_descriptor));
+
+		olx_descriptor->real_pc  = patch_end(patch);
+		olx_descriptor->olx_addr = patch_end(patch);
+	}
 
 	return pd;
 }
@@ -788,11 +792,11 @@ static struct probe_descriptor *fill_trampoline_divert(struct patch_struct *patc
 }
 
 static struct probe_descriptor *fill_trampoline(struct patch_struct *patch,
-					       struct probe_descriptor *olx_descriptor)
+						struct probe_descriptor *olx_descriptor)
 {
 	switch (patch->exec_model.type) {
 	case PATCH_EXEC_MODEL_PROBE:
-	case PATCH_EXEC_MODEL_PROBE_AROUND: /* fall through */
+	case PATCH_EXEC_MODEL_PROBE_AROUND:      /* fall through */
 	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP: /* fall throught */
 		return fill_trampoline_probe(patch, HANDLER_GENERIC, olx_descriptor);
 		break;
@@ -819,8 +823,7 @@ static void make_patch_olx(struct patch_struct *patch,
 		break;
 	case PATCH_EXEC_MODEL_PROBE:
 	case PATCH_EXEC_MODEL_PROBE_RETURN: /* fall through */
-		olx_descriptor = NULL;
-		olx_k          = patch_end(patch);
+		olx_k = patch_end(patch);
 		break;
 	case PATCH_EXEC_MODEL_DIVERT:
 		patch->olx_addr = 0;
@@ -1268,12 +1271,42 @@ static void ensure_correctness(struct patch_struct *patch)
 	}
 }
 
+#define MIN_CFA_OFFSET 0x00
+#define MAX_CFA_OFFSET 0xff
+
 patch_status make_patch_arch(struct patch_struct *patch)
 {
 	patch_status ret = PATCH_BUG;
 	bool success;
 
 	patch->arch.algo = ARCH_ALGO_NONE;
+
+	/*
+	 * Check if the CFA is defined for the instruction if the execution
+	 * model is a return probe.
+	 */
+	if (PATCH_EXEC_MODEL_PROBE_RETURN == patch->exec_model.type) {
+
+		s64 offset;
+
+		if (!patch_cfa_defined(patch)) {
+			ret = push_error(PATCH_ERR_EXEC_MODEL_VIOLATION,
+					 "cannot determine CFA offset at address",
+					 "#:address %p",
+					 cast(void*, patch_origin(patch)));
+			goto out;
+		}
+
+		offset = patch_cfa_offset(patch);
+
+		if (offset < MIN_CFA_OFFSET || offset > MAX_CFA_OFFSET) {
+			ret = push_error(PATCH_ERR_EXEC_MODEL_VIOLATION,
+					 "could not encode CFA offset in probe descriptor",
+					 "#:cfa-offset %" PRIi64,
+					 offset);
+			goto out;
+		}
+	}
 
 	if (!check_head(patch)) {
 		ret = PATCH_ERR_FAIL;
@@ -1287,16 +1320,27 @@ patch_status make_patch_arch(struct patch_struct *patch)
 	if (success) {
 		struct probe_descriptor *tramp_descriptor;
 		struct probe_descriptor olx_descriptor;
+		struct probe_descriptor *polx_descriptor;
+
+		switch (patch->exec_model.type) {
+		case PATCH_EXEC_MODEL_PROBE_AROUND:        /* fall through */
+		case PATCH_EXEC_MODEL_PROBE_AROUND_STEP:
+			polx_descriptor = &olx_descriptor;
+			break;
+		default:
+			polx_descriptor = NULL;
+		}
+
 		ensure_correctness(patch);
-		tramp_descriptor = fill_trampoline(patch, &olx_descriptor);
-		make_patch_olx(patch, &olx_descriptor);
+		tramp_descriptor = fill_trampoline(patch, polx_descriptor);
+
+		make_patch_olx(patch, polx_descriptor);
 		tramp_descriptor->olx_addr = patch->olx_addr;
 		ret = PATCH_OK;
 	} else {
 		ret = PATCH_ERR_FAIL;
 	}
 out:
-
 	return ret;
 }
 

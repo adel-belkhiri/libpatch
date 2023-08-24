@@ -152,18 +152,16 @@ error:
 	.global patch_me_leaf_jump
 	.type patch_me_leaf, %function
 patch_me_leaf:
+	.cfi_startproc
+	endbr64
 	mov $0, %rax
-	mov $16, %rcx
-
-push_red_zone:
-	push %rax
+	mov $0, %rsi
+	mov $0x10, %rcx
+fill_red_zone:
+	mov %rax, -0x8(%rsp,%rsi,8)
 	inc %rax
-	loop push_red_zone
-
-	mov $16, %rcx
-pop_red_zone:
-	pop %rax
-	loop pop_red_zone
+	dec %rsi
+	loop fill_red_zone
 patch_me_leaf_jump:
 	mov $0, %rax
 	mov %rsp, %rsi
@@ -176,5 +174,6 @@ loop_check:
 	sub $8, %rsi
 	loop loop_check
 	ret
+	.cfi_endproc
 	.size patch_me_leaf, .-patch_me_leaf
 fault:	int3

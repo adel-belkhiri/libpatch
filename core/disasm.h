@@ -25,6 +25,8 @@ struct dfunc {
 	const char           *module;
 	const char           *sym;
 	cs_insn              *insns;
+	s64                  *cfa_offsets;
+	bool                 *cfa_defined;
 	union {
 		size_t insns_cnt;
 		size_t insns_count;

@@ -8,6 +8,7 @@
 
 #include "arch/const.h"
 #include "core/disasm.h"
+#include "core/dwarf.h"
 #include "core/global.h"
 #include "core/last-error.h"
 #include "mem/alloc.h"
@@ -32,17 +33,20 @@ static struct dfunc *make_dfunc(const char *mod_sym, const char *func_sym,
 				cs_insn *insns, size_t insns_cnt)
 {
 	struct dfunc *dfunc;
+	uptr *addresses;
 	size_t index;
 
 	dfunc = xmalloc(sizeof(*dfunc));
 
-	dfunc->module    = mod_sym;
-	dfunc->sym       = func_sym;
-	dfunc->insns     = insns;
-	dfunc->insns_cnt = insns_cnt;
-	dfunc->addr      = func_addr;
-	dfunc->size      = func_size;
-	dfunc->ref_cnt   = 0;
+	dfunc->module      = mod_sym;
+	dfunc->sym         = func_sym;
+	dfunc->insns       = insns;
+	dfunc->insns_cnt   = insns_cnt;
+	dfunc->cfa_offsets = xmalloc(insns_cnt * sizeof(s64));
+	dfunc->cfa_defined = xmalloc(insns_cnt * sizeof(bool));
+	dfunc->addr        = func_addr;
+	dfunc->size        = func_size;
+	dfunc->ref_cnt     = 0;
 
 	make_dfunc_arch(dfunc, &dfunc->arch);
 
@@ -53,6 +57,19 @@ static struct dfunc *make_dfunc(const char *mod_sym, const char *func_sym,
 	index = dfunc->addr & (hash_table_bucket_count - 1);
 
 	cds_hlist_add_head(&dfunc->hnode, &dfunc_cache[index]);
+
+	addresses = xmalloc(insns_cnt * sizeof(uptr));
+
+	for (size_t k=0; k<insns_cnt; ++k) {
+		addresses[k] = insns[k].address;
+	}
+
+	dwarf_cfa_offsets(addresses,
+			  dfunc->cfa_offsets,
+			  dfunc->cfa_defined,
+			  insns_cnt);
+
+	xfree(addresses);
 
 	/* Stat block. */
 	{
@@ -71,6 +88,9 @@ static void drop_dfunc(struct dfunc *dfunc)
 	drop_dfunc_arch(&dfunc->arch);
 
 	cs_free(dfunc->insns, dfunc->insns_cnt);
+
+	xfree(dfunc->cfa_offsets);
+	xfree(dfunc->cfa_defined);
 
 	xfree(dfunc);
 

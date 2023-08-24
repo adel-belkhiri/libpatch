@@ -10,11 +10,13 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <dwarf.h>
 #include <elfutils/libdwfl.h>
 
 #include "arch/dwarf.h"
 #include "core/dwarf.h"
 #include "core/global.h"
+#include "core/last-error.h"
 #include "mem/alloc.h"
 #include "utils/buf.h"
 #include "utils/list.h"
@@ -27,15 +29,18 @@ extern void drop_module_arch(struct dw_module *mod);
 extern void add_function_arch(struct dw_module *mod, struct dw_function *func);
 extern void dump_module_arch(const struct dw_module *mod, FILE *fp);
 
-static CDS_LIST_HEAD(modules);
-
-static char *the_default_module = NULL;
-
 struct refresh_closure {
 	bool (*procedure)(void*, Dwarf_Addr, Dwarf_Addr, const char *);
 	void *data;
 	struct dw_module *match;
 };
+
+static CDS_LIST_HEAD(modules);
+
+static char *the_default_module = NULL;
+
+
+static Dwfl *dwfl_handle;
 
 static struct dw_function *make_function(struct dw_module *mod,
 					 uptr addr, size_t size, const char *sym)
@@ -68,15 +73,17 @@ static void drop_function(struct dw_function *func)
 	xfree(func);
 }
 
-static struct dw_module *make_module(const char *name, uptr begin, uptr end)
+static struct dw_module *make_module(Dwfl_Module *dwfl_mod,
+				     const char *name, uptr begin, uptr end)
 {
 	struct dw_module *mod = xmalloc(sizeof(struct dw_module) +
 					sizeof(struct cds_hlist_head) *
 					hash_table_bucket_count);
 
-	mod->name  = strdup(name);
-	mod->begin = begin;
-	mod->end   = end;
+	mod->dwfl_mod = dwfl_mod;
+	mod->name     = strdup(name);
+	mod->begin    = begin;
+	mod->end      = end;
 
 	CDS_INIT_LIST_HEAD(&mod->node);
 
@@ -286,7 +293,7 @@ static int refresh_module(Dwfl_Module *dwfl_mod, void **userdata,
 		return DWARF_CB_OK;
 	}
 
-	mod = make_module(mod_basename, start, end);
+	mod = make_module(dwfl_mod, mod_basename, start, end);
 
 	symtab_cnt = dwfl_module_getsymtab(dwfl_mod);
 
@@ -332,37 +339,23 @@ out:
 
 static struct dw_module *dwarf_refresh_modules_table(struct refresh_closure *closure)
 {
-	Dwfl_Callbacks callbacks = {
-		.find_elf       = dwfl_linux_proc_find_elf,
-		.find_debuginfo = dwfl_standard_find_debuginfo,
-		.debuginfo_path = debuginfo_paths,
-	};
-	Dwfl *handle;
 	pid_t pid;
 
 	closure->match = NULL;
 
-	handle = dwfl_begin(&callbacks);
-
-	if (NULL == handle) {
-		goto out;
-	}
-
-	dwfl_report_begin(handle);
+	dwfl_report_begin_add(dwfl_handle);
 
 	pid = getpid();
 
-	if (0 != dwfl_linux_proc_report(handle, pid)) {
+	if (0 != dwfl_linux_proc_report(dwfl_handle, pid)) {
 		goto fail_report;
 	}
 
-	(void) dwfl_report_end(handle, NULL, NULL);
+	(void) dwfl_report_end(dwfl_handle, NULL, NULL);
 
-	dwfl_getmodules(handle, refresh_module, closure, 0);
+	dwfl_getmodules(dwfl_handle, refresh_module, closure, 0);
 
 fail_report:
-	dwfl_end(handle);
-out:
 	return closure->match;
 }
 
@@ -476,6 +469,13 @@ struct dw_module *dwarf_find_module(const char *module)
 
 patch_status init_dwarf(void)
 {
+	static Dwfl_Callbacks callbacks = {
+		.find_elf       = dwfl_linux_proc_find_elf,
+		.find_debuginfo = dwfl_standard_find_debuginfo,
+	};
+
+	patch_status ret = PATCH_BUG;
+
 	init_dwarf_arch();
 
 	the_default_module = xmalloc(PATH_MAX);
@@ -490,7 +490,19 @@ patch_status init_dwarf(void)
 		xfree(tmp);
 	}
 
-	return PATCH_OK;
+	callbacks.debuginfo_path = debuginfo_paths,
+
+	dwfl_handle = dwfl_begin(&callbacks);
+
+	if (dwfl_handle) {
+		ret = PATCH_OK;
+	} else {
+		ret = push_error(PATCH_ERR_INIT,
+				 "failed to start dwarf session",
+				 NULL);
+	}
+
+	return ret;
 }
 
 void fini_dwarf(void)
@@ -502,6 +514,8 @@ void fini_dwarf(void)
 	}
 
 	free(the_default_module);
+
+	dwfl_end(dwfl_handle);
 }
 
 static void dump_module(const struct dw_module *mod, FILE *fp)
@@ -525,5 +539,109 @@ void dump_dwarf(FILE *fp)
 	cds_list_for_each_entry(mod, &modules, node) {
 		dump_module(mod, fp);
 		fputc('\n', fp);
+	}
+}
+
+#define DWARF_STACK_POINTER 0x7
+
+void dwarf_cfa_offsets(const uptr *addresses,
+		       s64 *offsets,
+		       bool *defined,
+		       size_t count)
+{
+	struct dw_module *mod;
+	Dwarf_CFI *cfi_debug, *cfi_eh;
+	Dwarf_Addr eh_bias, debug_bias;
+
+	for (size_t k=0; k<count; ++k) {
+		defined[k] = false;
+	}
+
+	if (!dwarf_module_at(addresses[0], &mod)) {
+		panic("trying to get CFA offsets of invalid address: %p",
+		      addresses[0]);
+	}
+
+	cfi_eh    = dwfl_module_eh_cfi(mod->dwfl_mod, &eh_bias);
+	cfi_debug = dwfl_module_dwarf_cfi(mod->dwfl_mod, &debug_bias);
+
+	for (size_t k=0; k<count; ++k) {
+
+		Dwarf_Addr the_offset;
+		Dwarf_Addr start, end;
+		Dwarf_Frame *frame;
+		Dwarf_Addr bias;
+		bool is_defined;
+		Dwarf_Op *ops;
+		size_t nops;
+		uptr addr;
+
+		addr = addresses[k];
+
+		if (0 == dwarf_cfi_addrframe(cfi_eh, addr - eh_bias, &frame)) {
+			bias = eh_bias;
+		} else if (0 == dwarf_cfi_addrframe(cfi_debug, addr - debug_bias, &frame)) {
+			bias = debug_bias;
+		} else {
+			continue;
+		}
+
+		(void) dwarf_frame_info(frame,
+					&start,
+					&end,
+					NULL);
+
+		if (0 != dwarf_frame_cfa(frame, &ops, &nops)) {
+			continue;
+		}
+
+		is_defined = false;
+		the_offset = 0;
+
+		/* Only support single operation. */
+		if (1 != nops) {
+			goto too_much_operations;
+		}
+
+		/* Only support sum on register. */
+		if (DW_OP_bregx != ops->atom) {
+			goto operation_not_supported;
+		}
+
+		/* Only support operation on stack pointer. */
+		if (DWARF_STACK_POINTER != ops->number) {
+			goto operand_not_supported;
+		}
+
+		defined[k] = is_defined = true;
+		offsets[k] = the_offset = ops->number2;
+
+	too_much_operations:
+	operation_not_supported:
+	operand_not_supported:
+		assert((start <= addr - bias) &&
+		       (addr - bias < end));
+
+		/*
+		 * Reuse the same frame information for next addresses if possible.
+		 */
+		for (size_t j=k+1; j<count; ++j) {
+
+			uptr next_addr = addresses[j];
+
+			assert(next_addr > addr);
+
+			if (next_addr - bias < end) {
+				defined[j] = is_defined;
+				offsets[j] = the_offset;
+				continue;
+			}
+
+			k = j - 1;
+
+			break;
+		}
+
+		free(frame);
 	}
 }

@@ -16,6 +16,7 @@
 #include "utils/list.h"
 
 struct dw_module {
+	void                   *dwfl_mod;
 	char                   *name;
 	uptr                    begin;
 	uptr                    end;
@@ -48,5 +49,10 @@ extern struct dw_module *dwarf_find_module(const char *module);
 extern bool dwarf_module_at(uptr addr, struct dw_module **mod);
 
 extern void dump_dwarf(FILE *fp);
+
+extern void dwarf_cfa_offsets(const uptr *addresses,
+			      s64 *offsets,
+			      bool *defined,
+			      size_t count);
 
 #endif

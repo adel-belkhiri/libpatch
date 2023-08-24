@@ -195,6 +195,29 @@ static inline size_t patch_address_hash_index(const struct patch_struct *patch, 
 	return patch_insn(patch, k)->address & (hash_table_bucket_count - 1);
 }
 
+static inline bool patch_cfa_defined(const struct patch_struct *patch)
+{
+	return patch->dfunc->cfa_defined[patch->dfunc_insn_offset];
+}
+
+static inline s64 patch_cfa_offset(const struct patch_struct *patch)
+{
+	return patch->dfunc->cfa_offsets[patch->dfunc_insn_offset];
+}
+
+static inline s64 patch_ret_offset(const struct patch_struct *patch)
+{
+	s64 bias;
+
+	switch (patch->abi) {
+	case PATCH_ABI_SYSV:
+		bias = -8;
+		break;
+	}
+
+	return patch_cfa_offset(patch) + bias;
+}
+
 /*
  * Readers must hold a RCU lock.
  */

@@ -61,7 +61,7 @@ uptr ret_handler_generic(struct patch_exec_context *ctx,
 	}
 
 	push_ret_info(tls,
-		      cast(uptr*, ctx->stack_pointer),
+		      cast(uptr*, ctx->stack_pointer + pd->ret_offset),
 		      pd->user_data,
 		      pd->procedure);
 

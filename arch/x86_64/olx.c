@@ -147,7 +147,8 @@ static void push_rip_call(bv_t *ilist, const cs_insn *insn)
 		/* jmp *-0x80(%rsp)       */ 0xff, 0x64, 0x24, 0x80,
 	};
 
-	uptr pc, disp;
+	uptr pc;
+	u32 disp;
 
 	pc   = insn->address + insn->size;
 	disp = insn->detail->x86.disp;

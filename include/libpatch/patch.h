@@ -59,7 +59,7 @@ struct patch_error {
 
 #define PATCH_REGS_ALL         0xFFFFFFFFFFFFFFFF
 
-#define PATCH_SYSTEM_STACK     NULL
+#define PATCH_SYSTEM_STACK      ((patch_stack_t)NULL)
 
 #define PATCH_DUMP_CONST          (1 << 0)
 #define PATCH_DUMP_DISASM         (1 << 1)
@@ -267,6 +267,8 @@ extern patch_status patch_gc(uint64_t systems, uint64_t policies);
 
 extern patch_status patch_unwind(size_t index);
 
+extern patch_status patch_stack_index(patch_stack_t stack, size_t *index);
+
 extern patch_status patch_this_task(patch_task_t *task);
 
 extern patch_status patch_make_stack(patch_stack_t *stack);
@@ -276,6 +278,8 @@ extern patch_status patch_drop_stack(patch_stack_t stack);
 extern patch_status patch_switch_stack(patch_stack_t stack);
 
 extern patch_status patch_migrate_stack(patch_stack_t stack, patch_task_t to);
+
+extern patch_status patch_current_stack(patch_stack_t *stack);
 
 /* Introspection. */
 extern patch_status patch_dump(uint64_t systems, int fd,

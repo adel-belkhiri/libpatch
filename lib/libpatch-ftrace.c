@@ -55,7 +55,6 @@ struct jmp_entry {
 static FILE *fout;
 static FILE *fsymbols;
 
-static __thread size_t stack_index = 0;
 static __thread struct jmp_entry *jmp_list;
 
 static void print_patch_error(struct patch_error *error)
@@ -126,6 +125,7 @@ static struct jmp_entry *make_jmp_entry(void *env)
 static void mark_jmpbuf_index(void *env)
 {
 	struct jmp_entry *entry;
+	patch_stack_t stack;
 
 	entry = find_jmp_entry(env);
 
@@ -133,13 +133,14 @@ static void mark_jmpbuf_index(void *env)
 		entry = make_jmp_entry(env);
 	}
 
-	entry->index = stack_index;
+	patch_current_stack(&stack);
+
+	patch_stack_index(stack, &entry->index);
 }
 
 static void unwind_to_index(void *env)
 {
 	struct jmp_entry *entry;
-	size_t current_cnt;
 
 	entry = find_jmp_entry(env);
 
@@ -147,29 +148,19 @@ static void unwind_to_index(void *env)
 		die("unwinding to unknown location");
 	}
 
-	current_cnt = stack_index;
-
-	if (unlikely(current_cnt < entry->index)) {
-		die("bad unwinding index");
-	}
-
 	if (unlikely(PATCH_OK != patch_unwind(entry->index))) {
 		die("bad synchronization of stack with libpatch");
 	}
 
-	stack_index = entry->index;
-
-	lttng_ust_tracepoint(ftrace, unwind, stack_index);
+	lttng_ust_tracepoint(ftrace, unwind, entry->index);
 }
 
 __attribute__((flatten))
 static void ftrace_mcount(struct patch_exec_context *ctx, u8 post)
 {
 	if (post) {
-		--stack_index;
 		lttng_ust_tracepoint(ftrace, pop, ctx->user_data);
 	} else {
-		++stack_index;
 		lttng_ust_tracepoint(ftrace, push, ctx->user_data);
 	}
 }
@@ -328,6 +319,8 @@ static bool try_install(const char *function_sym, uptr function)
 		patch_drop_location_results(&results);
 		free(exec_model.probe.user_data);
 	}
+
+	patch_enable(patch);
 
 	return PATCH_OK == err;
 }

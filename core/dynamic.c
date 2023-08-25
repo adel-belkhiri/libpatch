@@ -80,6 +80,33 @@ static void restore_frame(const struct ret_handler_info *info)
 }
 
 __public
+patch_status patch_stack_index(patch_stack_t stack_handle, size_t *index)
+{
+	API_ENTRY(api_ret);
+
+	struct tls_infos *infos = get_tls_infos();
+
+	if (PATCH_SYSTEM_STACK == stack_handle) {
+		if (infos->pcurrent == &infos->default_ret_stack) {
+			*index = infos->current_ret_stack.cnt;
+		} else {
+			*index = infos->default_ret_stack.cnt;
+		}
+	} else {
+		struct stack *stack = cast(struct stack *, stack_handle);
+		if (infos->pcurrent == &stack->ret_stack) {
+			*index = infos->current_ret_stack.cnt;
+		} else {
+			*index = stack->ret_stack.cnt;
+		}
+	}
+
+	api_ret = PATCH_OK;
+
+	API_EXIT(api_ret);
+}
+
+__public
 patch_status patch_unwind(size_t index)
 {
 	API_ENTRY(api_ret);
@@ -237,7 +264,7 @@ patch_status patch_switch_stack(patch_stack_t stack_handle)
 	infos = get_tls_infos();
 	stack = cast(struct stack *, stack_handle);
 
-	if (PATCH_SYSTEM_STACK == stack) {
+	if (PATCH_SYSTEM_STACK == stack_handle) {
 		new = &infos->default_ret_stack;
 		goto skip_check;
 	}
@@ -299,7 +326,7 @@ patch_status patch_migrate_stack(patch_stack_t stack_handle,
 				     NULL);
 		goto out;
 	} else if ((&stack->ret_stack == &src->default_ret_stack) ||
-		   (PATCH_SYSTEM_STACK == stack)) {
+		   (PATCH_SYSTEM_STACK == stack_handle)) {
 		api_ret = push_error(PATCH_ERR_INVAL,
 				     "trying to migrate the system stack",
 				     NULL);
@@ -322,5 +349,28 @@ patch_status patch_migrate_stack(patch_stack_t stack_handle,
 	}
 
 out:
+	API_EXIT(api_ret);
+}
+
+__public
+patch_status patch_current_stack(patch_stack_t *pstack_handle)
+{
+	API_ENTRY(api_ret);
+
+	struct tls_infos *infos;
+
+	infos = get_tls_infos();
+
+	if (infos->pcurrent == &infos->default_ret_stack) {
+		*pstack_handle = PATCH_SYSTEM_STACK;
+	} else {
+		*pstack_handle = cast(patch_stack_t,
+				      container_of(infos->pcurrent,
+						   struct stack,
+						   ret_stack));
+	}
+
+	api_ret = PATCH_OK;
+
 	API_EXIT(api_ret);
 }

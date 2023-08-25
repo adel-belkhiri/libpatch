@@ -15,6 +15,7 @@
 #include "core/gc.h"
 #include "core/global.h"
 #include "core/trampoline.h"
+#include "core/wxe.h"
 #include "mem/alloc.h"
 #include "mem/page-allocator.h"
 #include "utils/buf.h"
@@ -116,6 +117,8 @@ static void add_pool(const char *name, size_t size,
 
 	assert(pool->exec + size - system_page_size ==
 	       pool->handlers.ex);
+
+	wxe_report(pool->exec, pool->write, pool->size);
 }
 
 static void add_after_null_pool(void)

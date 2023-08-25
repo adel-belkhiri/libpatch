@@ -59,10 +59,8 @@ patch_status make_patch(size_t dfunc_insn_offset,
 	patch->olx_size = 0;
 
 	/* Fill patch->addr */
-	if (!wxe_addresses_pair(&patch->addr,
-				dfunc->insns[dfunc_insn_offset].address)) {
-		panic("error while making wxe pair");
-	}
+	wxe_addresses_pair(&patch->addr,
+			   dfunc->insns[dfunc_insn_offset].address);
 
 	/* Fill patch->trampoline */
 	wxe_addresses_init(&patch->trampoline);

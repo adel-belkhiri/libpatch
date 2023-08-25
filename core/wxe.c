@@ -36,8 +36,7 @@ static struct map *maps_list;
 #define ALLOC_PAGE_FLAGS						\
 	(ALLOC_PAGE_WXORX | ALLOC_PAGE_FIXED | ALLOC_PAGE_HIJACK)
 
-static void make_map(void *executable, u64 size,
-		     off_t offset, char *path, bool hijacked)
+static void make_map(void *executable, u64 size, off_t offset, const char *path)
 {
 	struct map *map;
 	char name[128];
@@ -48,10 +47,10 @@ static void make_map(void *executable, u64 size,
 	snprintf(name, sizeof(name), "wxe:%p", executable);
 
 	if (enable_wxe) {
-		if (hijacked) {
+		if (path) {
 			handle = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
 			if (!handle) {
-				return;
+				panic("failed to dlopen() module: %s", path);
 			}
 		} else {
 			handle = NULL;
@@ -73,7 +72,7 @@ static void make_map(void *executable, u64 size,
 		}
 	}
 
-	map->path   = path;
+	map->path   = path ? strdup(path) : NULL;
 	map->size   = size;
 	map->offset = offset;
 	map->next   = maps_list;
@@ -95,7 +94,11 @@ static void restore_original_map(void *at, u64 size,
 		return;
 	}
 
-	/* Swap physical page. */
+	/*
+	 * Swap physical page.
+	 *
+	 * FIXME: This should be done with stop of the world.
+	 */
 	mmap(at, size,
 	     PROT_READ | PROT_EXEC,
 	     MAP_PRIVATE | MAP_FIXED,
@@ -139,7 +142,7 @@ static void drop_map(struct map **pmap)
 	xfree(map);
 }
 
-static patch_status refresh_wxe(void)
+patch_status wxe_scan(uptr mod_begin, uptr mod_end, const char *mod_name)
 {
 	FILE *fmaps;
 	char *line;
@@ -155,30 +158,29 @@ static patch_status refresh_wxe(void)
 	line = NULL;
 	n    = 0;
 
+	ret = PATCH_BUG;
 	while (0 < getline(&line, &n, fmaps)) {
 
 		void *begin, *end;
 		char ex_bit;
-		char *path;
 		off_t offset;
 		int rd;
 
-		path = NULL;
+	        rd = sscanf(line, "%p-%p r-%cp %lx %*x:%*x %*u\n",
+			    &begin, &end, &ex_bit, &offset);
 
-	        rd = sscanf(line, "%p-%p r-%cp %lx %*x:%*x %*u %ms\n",
-			    &begin, &end, &ex_bit, &offset, &path);
+		if (4 != rd) {
+			continue;
+		}
 
-		/*
-		 * Executable mapping.
-		 *
-		 * It's possible that path is still NULL (rd == 4) but it's
-		 * possible that &path was filled with the pathname of the
-		 * mapping (rd == 5).
-		 */
-		if ('x' == ex_bit && rd >= 4) {
-			make_map(begin, end - begin, offset, path, path != NULL);
-		} else if (path) {
-			xfree(path);
+		if ('x' != ex_bit) {
+			continue;
+		}
+
+		if ((mod_begin <= cast(uptr, begin)) &&
+		    (cast(uptr, end) < mod_end)) {
+			make_map(begin, end - begin, offset, mod_name);
+			ret = PATCH_OK;
 		}
 	}
 
@@ -190,7 +192,7 @@ out:
 
 patch_status init_wxe(void)
 {
-	return refresh_wxe();
+	return PATCH_OK;
 }
 
 void fini_wxe(void)
@@ -206,7 +208,8 @@ static inline bool in_map(void *begin, void *end, uptr exec)
 		(exec < cast(uptr, end)));
 }
 
-bool do_find_write_page(uptr *wr, uptr exec)
+
+void wxe_addresses_pair(struct wxe_addr *wxe, uptr exec)
 {
 	for_each_map(map) {
 
@@ -215,34 +218,30 @@ bool do_find_write_page(uptr *wr, uptr exec)
 		dist = cast(void*, exec) - map->executable;
 
 		if ((0 <= dist) && (cast(u64, dist) < map->size)) {
-			*wr = cast(uptr, map->writable + dist);
-			return true;
+			wxe->ex = exec;
+			wxe->wr = cast(uptr, map->writable + dist);
+			return;
 		}
 	}
 
-	return false;
+	panic("could not find write page for address: %p", cast(void*, exec));
 }
 
-bool find_write_page(uptr *wr, uptr exec)
+void wxe_report(void *ex, void *wr, size_t size)
 {
-	if (do_find_write_page(wr, exec)) {
-		return true;
-	}
+	struct map *map;
 
-	refresh_wxe();
+	map = xmalloc(sizeof(struct map));
 
-	return do_find_write_page(wr, exec);
-}
+	map->handle     = NULL;
+	map->executable = ex;
+	map->writable   = wr;
+	map->path       = NULL;
+	map->size       = size;
+	map->offset     = 0;
 
-bool wxe_addresses_pair(struct wxe_addr *wxe, uptr exec)
-{
-	bool ok = find_write_page(&wxe->wr, exec);
-
-	if (ok) {
-		wxe->ex = exec;
-	}
-
-	return ok;
+	map->next = maps_list;
+	maps_list = map;
 }
 
 void wxe_addresses_init(struct wxe_addr *wxe)

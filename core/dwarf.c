@@ -17,6 +17,7 @@
 #include "core/dwarf.h"
 #include "core/global.h"
 #include "core/last-error.h"
+#include "core/wxe.h"
 #include "mem/alloc.h"
 #include "utils/buf.h"
 #include "utils/list.h"
@@ -274,11 +275,11 @@ static int refresh_module(Dwfl_Module *dwfl_mod, void **userdata,
 
 	(void) userdata;
 
-	closure      = closure_raw;
-	mod_basename = basename(modname);
-
 	dwfl_module_info(dwfl_mod, NULL, NULL, &end,
 			 NULL, NULL, NULL, NULL);
+
+	closure      = closure_raw;
+	mod_basename = basename(modname);
 
 	/* Module does not match refresh request. */
 	if (!closure->procedure(closure->data, start, end, mod_basename)) {
@@ -290,6 +291,11 @@ static int refresh_module(Dwfl_Module *dwfl_mod, void **userdata,
 	 * This is possible because of glob pattern.
 	 */
 	if (dwarf_module_at(start, &mod) || dwarf_module_at(end - 1, &mod)) {
+		return DWARF_CB_OK;
+	}
+
+	/* Not an executable region. */
+	if (PATCH_OK != wxe_scan(start, end, modname)) {
 		return DWARF_CB_OK;
 	}
 

@@ -17,7 +17,10 @@ struct wxe_addr {
 extern patch_status init_wxe(void);
 extern void fini_wxe(void);
 
-extern bool wxe_addresses_pair(struct wxe_addr *wxe, uptr exec);
+extern patch_status wxe_scan(uptr start, uptr end, const char *name);
+extern void wxe_report(void *ex, void *wr, size_t size);
+
+extern void wxe_addresses_pair(struct wxe_addr *wxe, uptr exec);
 extern void wxe_addresses_init(struct wxe_addr *wxe);
 
 extern void dump_wxe(FILE *fp);

@@ -961,10 +961,7 @@ static bool do_try_nop_jmp_fit(struct patch_struct *patch)
 	patch->arch.nop_begin = nop_begin;
 	patch->arch.nop_size  = nop_size;
 
-	/* FIXME: Remove panic */
-	if (!wxe_addresses_pair(&wxe_hole, nop_begin)) {
-		panic("W^X error");
-	}
+	wxe_addresses_pair(&wxe_hole, nop_begin);
 
 	jmp_off = (patch->trampoline.ex -
 		   patch_origin(patch) -
@@ -1085,10 +1082,7 @@ found_hole:
 
 	big_off = patch->trampoline.ex - target - CALL_INSN_SIZE;
 
-	/* FIXME */
-	if (!wxe_addresses_pair(&tgt_addr, target)) {
-		panic("W^X error");
-	}
+	wxe_addresses_pair(&tgt_addr, target);
 
 	memset(cast(void*, tgt_addr.wr - (target - nop_begin)),
 	       INT3, target - nop_begin);

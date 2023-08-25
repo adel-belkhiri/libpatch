@@ -81,7 +81,8 @@ skip_configuration:
 		if (PATCH_OK != sub_system_ret) {			\
 			api_ret = push_error(sub_system_ret,		\
 					     "failed to initialize"	\
-					     "sub-system",		\
+					     " sub-system",		\
+					     "#:sub-system %s",		\
 					     STR(func));		\
 			goto oops;					\
 		}							\

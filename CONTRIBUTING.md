@@ -16,10 +16,10 @@ control. The upstream Git repository URL is:
 Libpatch uses the
 [Linux kernel coding style](https://www.kernel.org/doc/html/latest/process/coding-style.html).
 
-Although the Libpatch is entirely written in C, it does contain shell and Scheme
-code as well. There is no official coding standard for these languages. However,
-using a style consistent with the rest of the code written in that language is
-strongly encouraged.
+Although the Libpatch project is entirely written in C, it does contain shell
+and Scheme code as well. There is no official coding standard for these
+languages. However, using a style consistent with the rest of the code written
+in that language is strongly encouraged.
 
 ## Creating and sending a patch
 

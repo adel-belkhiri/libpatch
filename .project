@@ -555,6 +555,8 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
       (system* pre-inst-env
                "run-coverage-benchmark"
                "--parallel"
+               "--failure-position=coverage-position.txt"
+               "--failure-mnemonic=coverage-mnemonic.txt"
                "--summary=coverage-summary.txt"))))
 
 (define (repl)

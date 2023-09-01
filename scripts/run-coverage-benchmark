@@ -12,6 +12,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (ice-9 popen)
  (ice-9 rdelim)
  (ice-9 textual-ports)
+ (rnrs bytevectors)
  (srfi srfi-1)
  (srfi srfi-9)
  (srfi srfi-26)
@@ -287,48 +288,55 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
             tmp)))))))
 
 (define (print-failure-by-position output packages)
+  (define *precision* 1/10)
+  (define (floor-bucket x)
+    (if (< x *precision*)
+        0
+        (- x (floor-remainder x *precision*))))
+  (define (key->key* key)
+    (inexact->exact (/ key *precision*)))
   (with-output-to-file output
     (lambda ()
       (display "Relative-Position\tProportion\n")
-      (let ((table (make-hash-table)))
+      (let ((table (make-vector 11 0)))
         (for-each
          (lambda (package)
            (vector-for-each
             (lambda (_ function)
               (let ((instructions (function-instructions function)))
-                (let lp ((k 0))
+                (let lp ((k 0)
+                         (offset 0))
                   (unless (= k (vector-length instructions))
                     (let ((instruction (vector-ref instructions k)))
                       (when (eq? (instruction-solution instruction) 'none)
-                        (let ((key (call-with-values
-                                       (lambda () (floor/ (/ k (vector-length instructions))
-                                                     0.1))
-                                     (lambda (Q R) (* 0.1 Q)))))
-                          (hash-set! table key (1+ (hash-ref table key 0))))))
-                    (lp (1+ k))))))
+                        (let ((lo (floor-bucket
+                                   (/ offset (function-size function))))
+                              (hi (floor-bucket
+                                   (/ (+ offset
+                                         (bytevector-length
+                                          (instruction-bytes instruction)))
+                                      (function-size function)))))
+                          (let lp2 ((key lo))
+                            (unless (>= key hi)
+                              (let ((key* (key->key* key)))
+                                (vector-set! table key* (1+ (vector-ref table key*))))
+                              (lp2 (+ *precision* key))))))
+                      (lp (1+ k)
+                          (+ offset (bytevector-length
+                                     (instruction-bytes instruction)))))))))
             (module-functions (package-module package))))
          packages)
-        (for-each
-         (match-lambda
-           ((key . count)
-            (format #t "~,4f\t~,4f\n" key count)))
-         (let* ((tmp (sort
-                      (hash-map->list cons table)
-                      (negate
-                       (lambda (a b)
-                         (< (car a)
-                            (car b))))))
-                (total (fold
-                        (match-lambda*
-                          (((key . count) sum)
-                           (+ count sum)))
-                        0
-                        tmp)))
-           (map
-            (match-lambda
-              ((key . count)
-               (cons key (/ count total))))
-            tmp)))))))
+        (let ((total (vector-fold
+                      (lambda (_ acc count)
+                        (+ acc count))
+                      0
+                      table)))
+          (vector-for-each
+           (lambda (k count)
+             (format #t "~,4f\t~,4f\n"
+                     (* *precision* k)
+                     (/ count total)))
+           table))))))
 
 (define (run-benchmark parallel? outputs)
   ;; Disabling positions recording for readon
@@ -337,27 +345,27 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
     ((if parallel? par-map map)
      (lambda (args)
        (apply make-package args))
-     '(("curl" #:module "libcurl*")
-       ("dbus" #:command "dbus-test-tool" #:module "libdbus*")
-       ("ffmpeg" #:module "libavcodec*")
-       ("git")
+     '(;; ("curl" #:module "libcurl*")
+       ;; ("dbus" #:command "dbus-test-tool" #:module "libdbus*")
+       ;; ("ffmpeg" #:module "libavcodec*")
+       ;; ("git")
        ("glibc" #:command "getconf" #:module "ld-linux*")
        ("glibc" #:command "getconf" #:module "libc.so*")
-       ("gnutls" #:command "psktool" #:module "libgnutls*")
-       ("httpd")
-       ("libpng" #:command "pngfix" #:module "libpng*.so*")
+       ;; ("gnutls" #:command "psktool" #:module "libgnutls*")
+       ;; ("httpd")
+       ;; ("libpng" #:command "pngfix" #:module "libpng*.so*")
        ("make")
-       ("mozjs" #:command "js102")
-       ("mysql")
-       ("nginx")
-       ("opencv" #:command "opencv_version" #:module "libopencv_core*")
-       ("openmpi" #:command "ompi_info" #:module "libmpi*")
-       ("parted" #:module "libparted*")
-       ("python" #:command "python3" #:module "libpython*")
-       ("qtbase" #:command "qmake" #:module "libQt*Core*")
-       ("rpm" #:module "librpm*")
-       ("sqlite" #:command "sqlite3")
-       ("wireshark")
+       ;; ("mozjs" #:command "js102")
+       ;; ("mysql")
+       ;; ("nginx")
+       ;; ("opencv" #:command "opencv_version" #:module "libopencv_core*")
+       ;; ("openmpi" #:command "ompi_info" #:module "libmpi*")
+       ;; ("parted" #:module "libparted*")
+       ;; ("python" #:command "python3" #:module "libpython*")
+       ;; ("qtbase" #:command "qmake" #:module "libQt*Core*")
+       ;; ("rpm" #:module "librpm*")
+       ;; ("sqlite" #:command "sqlite3")
+       ;; ("wireshark")
        ("xz"))))
 
   (for-each
@@ -375,6 +383,7 @@ Run coverage benchmark on packages.
 
 OPTIONS:
   -h, --help                      display this message
+      --failure-mnemonic=PATH     emit failure by instruction mnemonic in PATH
       --failure-position=PATH     emit failure by position in PATH
   -p, --parallel                  parallelize the benchmark (huge memory usage)
       --summary=PATH              emit summary in PATH

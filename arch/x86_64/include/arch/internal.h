@@ -32,32 +32,4 @@ static inline void cpuid(u32 in_eax, u32 in_ecx,
 	}
 }
 
-static inline void xsave(u64 *buffer)
-{
-	/*
-	 * Clear XSTATE_BV and XCOMP_BV and bytes 23:8 in XSAVE header that
-	 * starts at offest 512.
-	 */
-	buffer[64] = 0;
-	buffer[65] = 0;
-	buffer[66] = 0;
-
-	asm volatile ("mov $0xffffffff, %%eax\n\t"
-		      "mov $0xffffffff, %%edx\n\t"
-		      "xsave %0"
-		      : "=m" (*buffer)
-		      :
-		      : "eax", "edx");
-}
-
-static inline void xrestore(u64 *buffer)
-{
-	asm volatile ("mov $0xffffffff, %%eax\n\t"
-		      "mov $0xffffffff, %%edx\n\t"
-		      "xrstor %0"
-		      : "=m" (*buffer)
-		      :
-		      : "%eax", "%edx");
-}
-
 #endif /* LIBPATCH_ARCH_INTERNAL_H */

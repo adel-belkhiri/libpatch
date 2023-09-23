@@ -655,6 +655,7 @@ patch_status patch_make(const struct patch_location *location,
 		}
 		break;
 	case PATCH_EXEC_MODEL_DIVERT:
+		break;
 	default:
 		api_ret = push_error(PATCH_ERR_INVAL,
 				     "execution model type not supported",

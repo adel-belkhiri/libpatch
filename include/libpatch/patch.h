@@ -172,7 +172,10 @@ struct patch_exec_model {
         enum patch_exec_model_type type;
         union {
                 struct patch_probe probe;
-                uintptr_t          divertion;
+		struct {
+			uintptr_t  address;
+			uintptr_t *original;
+		} divertion;
         };
 };
 

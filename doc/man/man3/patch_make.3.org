@@ -248,9 +248,10 @@
 
 *** PATCH_EXEC_MODEL_DIVERT
 
-    Branch to _execution_model->divertion_.  This model is intended for
-    replacing whole function but it can be used with any valid location of type
-    *PATCH_LOCATION_ADDRESS*.
+    Branch to _execution_model->divertion.address_ and fill
+    _execution_model->divertion.original_ with the address to call the original
+    function.  This model is intended for replacing whole function but it can be
+    used with any valid location of type *PATCH_LOCATION_ADDRESS*.
 
 ** ABI
 

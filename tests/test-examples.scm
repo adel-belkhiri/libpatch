@@ -21,9 +21,12 @@
             (emit-success-result
              (cdr (waitpid cpid))))))))))
 
-(test-begin "examples" 1)
+(test-begin "examples" 2)
 
 (test-assert "tutorial.c"
   (run-example "tutorial"))
+
+(test-assert "divertion.c"
+  (run-example "divertion"))
 
 (test-end "examples")

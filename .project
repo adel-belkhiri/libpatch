@@ -272,7 +272,8 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
       (ldflags (list "-Llib" "-rdynamic" rpath))
       (output
        (string-append "examples/" (basename source ".c")))))
-   '("tutorial.c")))
+   '("tutorial.c"
+     "divertion.c")))
 
 (define native-tests
   (let ((maybe-sanitize-thread

@@ -44,10 +44,9 @@
  * load effective address instead of subtraction is because the latter would
  * modifies the flags register.  This step is only necessary if the probe ABI
  * mandate such preservation of the red-zone.
- * 1) Save a minimal context.  We select %rdi here because of the calling
- * convention of the System V ABI, where the first argument passed to a function
- * is in this register.  This is independant of the ABI of the probe since what
- * matter is the ABI used by Libpatch, which is always the system ABI.
+
+ * 1) Save a minimal context.  We select %rbx here because of the calling
+ * convention of the System V ABI.  See the generic handler.
  *
  * 2) Load the trampoline descriptor pointer in the preserved register in 1).
  * The trampoline descriptor is right after the trampoline instructions and in
@@ -82,9 +81,18 @@ static u8 system_v_probe_trampoline_text[] = {
 	0xff, 0x15, 0x00, 0x00, 0x00, 0x00,
 };
 
+/*
+ * The push/pop are necessary to align the stack to 16 byte for Sytem V ABI.
+ */
 static u8 divert_trampoline_text[] = {
-	/* jmp *(%rip) */
-	0xff, 0x25, 0x00, 0x00, 0x00, 0x00,
+	/* push %rsp */
+	0x54,
+	/* call *0x2(%rip) */
+	0xff, 0x15, 0x02, 0x00, 0x00, 0x00,
+	/* pop %rsp */
+	0x5c,
+	/* ret */
+	0xc3,
 };
 
 static inline void sync_cores(void)
@@ -162,6 +170,7 @@ static void compute_restored_region(struct patch_struct *patch)
 
 /*
  * Determine the byte to copy when installing the patch.
+ *
  * ARC_ALGO_NOP_JMP: The first byte is the opcode for a relative short jump with
  * a 8 bits displacement.  Thus the final region is [0xeb displacement].
  *
@@ -286,7 +295,7 @@ static void lock_heads(struct patch_struct *patch, size_t start, size_t up_to)
 }
 
 /*
- * Lock every instruction in the PATCH region at the exeption of the
+ * Lock every instruction in the PATCH region at the exception of the
  * instrumented instruction.
  */
 static void lock_other_heads(struct patch_struct *patch)
@@ -352,7 +361,7 @@ static int move_out_of_regions(void *nil, pid_t tid)
 	 *
 	 * This check is somewhat not optimized here because it is made on all
 	 * patches.  However, this only formally need to be done on patches that
-	 * are been installed.
+	 * have been installed.
 	 */
 	cur_cp = cur;
 
@@ -778,14 +787,14 @@ static struct probe_descriptor *fill_trampoline_probe(struct patch_struct *patch
 
 static struct probe_descriptor *fill_trampoline_divert(struct patch_struct *patch)
 {
-	/* Jump instruction. */
+	/* Jump instruction + ret. */
 	memcpy(cast(void*, patch->trampoline.wr),
 	       &divert_trampoline_text,
 	       sizeof(divert_trampoline_text));
 
 	/* Address. */
 	memcpy(cast(void*, patch->trampoline.wr + sizeof(divert_trampoline_text)),
-	       &patch->exec_model.divertion,
+	       &patch->exec_model.divertion.address,
 	       sizeof(uptr));
 
 	return NULL;
@@ -817,18 +826,15 @@ static void make_patch_olx(struct patch_struct *patch,
 	uptr olx_k;
 
 	switch (patch->exec_model.type) {
-	case PATCH_EXEC_MODEL_PROBE_AROUND:
-	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP: /* fall through */
+	case PATCH_EXEC_MODEL_PROBE_AROUND: /* fall through */
+	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP:
 		olx_k = cast(uptr, &generic_handler);
 		break;
-	case PATCH_EXEC_MODEL_PROBE:
+	case PATCH_EXEC_MODEL_PROBE:        /* fall through */
 	case PATCH_EXEC_MODEL_PROBE_RETURN: /* fall through */
+	case PATCH_EXEC_MODEL_DIVERT:
 		olx_k = patch_end(patch);
 		break;
-	case PATCH_EXEC_MODEL_DIVERT:
-		patch->olx_addr = 0;
-		patch->olx_size = 0;
-		return;		/* No OLX for divertion. */
 	default:
 		panic("unknown execution model: %d", patch->exec_model.type);
 	}
@@ -846,6 +852,11 @@ static void make_patch_olx(struct patch_struct *patch,
 		 &patch->olx_addr,
 		 &patch->olx_size,
 		 olx_descriptor);
+
+	if (PATCH_EXEC_MODEL_DIVERT == patch->exec_model.type &&
+	    patch->exec_model.divertion.original) {
+		*patch->exec_model.divertion.original = patch->olx_addr;
+	}
 }
 
 static void compute_patch_window(struct patch_struct *patch, size_t nop_pad)
@@ -1329,7 +1340,11 @@ patch_status make_patch_arch(struct patch_struct *patch)
 		tramp_descriptor = fill_trampoline(patch, polx_descriptor);
 
 		make_patch_olx(patch, polx_descriptor);
-		tramp_descriptor->olx_addr = patch->olx_addr;
+
+		if (tramp_descriptor) {
+			tramp_descriptor->olx_addr = patch->olx_addr;
+		}
+
 		ret = PATCH_OK;
 	} else {
 		ret = PATCH_ERR_FAIL;

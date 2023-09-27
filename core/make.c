@@ -20,6 +20,9 @@
 
 #include "utils/buf.h"
 
+/* Arch specific. */
+extern patch_status arch_get_divert_candidate(const struct dfunc *dfunc, size_t *candidates);
+
 __notnull
 static uptr function_head(const struct dfunc *dfunc)
 {
@@ -412,9 +415,28 @@ static patch_status get_candidates_sequence(uptr *addresses,
 }
 
 __notnull
+static patch_status get_divert_candidate(struct dfunc *dfunc, size_t **pcandidates)
+{
+	patch_status ret;
+	size_t *candidates;
+
+	buf_new(candidates);
+
+	ret = arch_get_divert_candidate(dfunc, candidates);
+
+	if (PATCH_OK != ret) {
+		buf_del(candidates);
+	} else {
+		*pcandidates = candidates;
+	}
+
+	return ret;
+}
+
+__notnull
 static patch_status get_candidates(const struct patch_location *location,
 				   struct dfunc *dfunc,
-				   uptr **pcandidates)
+				   size_t **pcandidates)
 {
 	switch (location->type) {
 	case PATCH_LOCATION_ADDRESS:
@@ -469,7 +491,7 @@ static patch_status resolve_location(const struct patch_location *location,
 }
 
 __non_null(1, 2, 4)
-static patch_status find_solution(const uptr *const candidates,
+static patch_status find_solution(const size_t *const candidates,
 				  struct dfunc *dfunc,
 				  enum patch_location_algorithm algorithm,
 				  const struct patch_exec_model *execution_model,
@@ -558,7 +580,11 @@ static patch_status do_patch_make(const struct patch_location *location,
 		goto out;
 	}
 
-	ret = get_candidates(location, dfunc, &candidates);
+	if (PATCH_EXEC_MODEL_DIVERT == execution_model->type) {
+		ret = get_divert_candidate(dfunc, &candidates);
+	} else {
+		ret = get_candidates(location, dfunc, &candidates);
+	}
 
 	if (PATCH_OK != ret) {
 		goto out;
@@ -652,9 +678,17 @@ patch_status patch_make(const struct patch_location *location,
 			api_ret = push_error(PATCH_ERR_INVAL,
 					     "probe procedure is NULL",
 					     NULL);
+			goto out;
 		}
 		break;
 	case PATCH_EXEC_MODEL_DIVERT:
+		if (PATCH_LOCATION_ADDRESS != location->type) {
+			api_ret = push_error(PATCH_ERR_INVAL,
+					     "bad location type for execution model PATCH_EXEC_MODEL_DIVERT",
+					     "#:location %d",
+					     location->type);
+			goto out;
+		}
 		break;
 	default:
 		api_ret = push_error(PATCH_ERR_INVAL,

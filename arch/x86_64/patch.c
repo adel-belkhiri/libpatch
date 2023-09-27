@@ -82,17 +82,13 @@ static u8 system_v_probe_trampoline_text[] = {
 };
 
 /*
- * The push/pop are necessary to align the stack to 16 byte for Sytem V ABI.
+ * The trampoline jumps directly to the divertion.  The patch flow is protected
+ * by the trampoline for this instruction.  Since no call is made in the
+ * trampoline, we need to add the divertion to the patch flow.
  */
 static u8 divert_trampoline_text[] = {
-	/* push %rsp */
-	0x54,
-	/* call *0x2(%rip) */
-	0xff, 0x15, 0x02, 0x00, 0x00, 0x00,
-	/* pop %rsp */
-	0x5c,
-	/* ret */
-	0xc3,
+	/* jmp *0x0(%rip) */
+	0xff, 0x25, 0x00, 0x00, 0x00, 0x00,
 };
 
 static inline void sync_cores(void)
@@ -787,7 +783,7 @@ static struct probe_descriptor *fill_trampoline_probe(struct patch_struct *patch
 
 static struct probe_descriptor *fill_trampoline_divert(struct patch_struct *patch)
 {
-	/* Jump instruction + ret. */
+	/* Jump instruction. */
 	memcpy(cast(void*, patch->trampoline.wr),
 	       &divert_trampoline_text,
 	       sizeof(divert_trampoline_text));
@@ -1407,6 +1403,15 @@ struct pflow *drop_patch_arch(struct patch_struct *patch)
 			    patch->trampoline.ex,
 			    instruction_cache_line_size);
 	}
+
+	/* FIXME: We need to protect the patch flow by using the divertion. */
+#if 0
+	if (PATCH_EXEC_MODEL_DIVERT == patch->exec_model.type) {
+		chain_pflow_foreign(pflow,
+				    patch->exec_model.divertion.address,
+				    patch->exec_model.divertion.free_address);
+	}
+#endif
 
 	if (patch->olx_size > 0) {
 		chain_pflow(pflow,

@@ -186,9 +186,8 @@
 
 *** Location algorithm
 
-    The _location->algorithm_
-    stipulates how the search should be made.  *PATCH_LOCATION_FIRST* means find
-    the first possible solution.
+    The _location->algorithm_ stipulates how the search should be made.
+    *PATCH_LOCATION_FIRST* means find the first possible solution.
 
 ** Execution model
 
@@ -250,8 +249,15 @@
 
     Branch to _execution_model->divertion.address_ and fill
     _execution_model->divertion.original_ with the address to call the original
-    function.  This model is intended for replacing whole function but it can be
-    used with any valid location of type *PATCH_LOCATION_ADDRESS*.
+    function.  This model is intended for replacing whole function and still be
+    able to call the original function.
+
+    The _location->type_ must be *PATCH_LOCATION_ADDRESS* where
+    _location->address_ must be an address within the desired function to
+    divert.  Caller should not assume that the patch will be installed at this
+    location.
+
+    A function divertion can only be done on a function that has no patch on it.
 
 ** ABI
 
@@ -297,6 +303,9 @@
 
    * _execution_model->type_ is not *PATCH_EXEC_MODEL_DIVERT* and
      _execution_model->probe.procedure_ is *NULL*.
+
+   * _execution_model->type_ is *PATCH_EXEC_MODEL_DIVERT* and
+     _location->type_ is not *PATCH_LOCATION_ADDRESS*.
 
 ** PATCH_ERR_ABI
 

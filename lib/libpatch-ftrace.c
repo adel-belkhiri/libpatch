@@ -78,7 +78,7 @@ static void print_patch_error(struct patch_error *error)
 
 static void print_patch_location_results(struct patch_location_results *results)
 {
-	for (size_t k=0; k<results->results_count; ++k) {
+	for (size_t k=0; k<results->count; ++k) {
 		fprintf(stderr, "candidate %p:\n",
 			(void*)results->results[k].candidate);
 		print_patch_error(results->results[k].error);

@@ -116,8 +116,8 @@ struct patch_location {
                         uintptr_t upper;
                 } neighbourhood;
                 struct {
-                        size_t     addresses_count;
                         uintptr_t *addresses;
+			size_t     count;
                 } sequence;
         };
 };
@@ -129,7 +129,7 @@ struct patch_location_result {
 
 struct patch_location_results {
         struct patch_location_result *results;
-        size_t                        results_count;
+        size_t                        count;
 };
 
 struct patch_exec_context {
@@ -147,7 +147,14 @@ struct patch_probe {
         uint64_t  clobber_registers;
         void     *user_data;
         void    (*free_user_data)(void *user_data);
-        void    (*procedure)(struct patch_exec_context *ctx, uint8_t post_or_ret);
+        void    (*procedure)(struct patch_exec_context *ctx,
+			     uint8_t post_or_ret);
+};
+
+struct patch_divertion {
+	uintptr_t  address;
+	uintptr_t *original;
+	void     (*free_address)(uintptr_t);
 };
 
 enum patch_exec_model_type {
@@ -172,10 +179,7 @@ struct patch_exec_model {
         enum patch_exec_model_type type;
         union {
                 struct patch_probe probe;
-		struct {
-			uintptr_t  address;
-			uintptr_t *original;
-		} divertion;
+		struct patch_divertion divertion;
         };
 };
 
@@ -228,7 +232,7 @@ libpatch_static_assert(sizeof(enum patch_dump_fmt) == sizeof(int),
 
 extern patch_status patch_last_error(struct patch_error *error);
 
-extern patch_status patch_init(const struct patch_option *options, size_t options_count);
+extern patch_status patch_init(const struct patch_option *options, size_t count);
 
 extern patch_status patch_fini(void);
 

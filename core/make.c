@@ -458,7 +458,7 @@ static patch_status get_candidates(const struct patch_location *location,
 						    pcandidates);
 	case PATCH_LOCATION_SEQUENCE:
 		return get_candidates_sequence(location->sequence.addresses,
-					       location->sequence.addresses_count,
+					       location->sequence.count,
 					       dfunc,
 					       pcandidates);
 	}
@@ -482,7 +482,7 @@ static patch_status resolve_location(const struct patch_location *location,
 					dfunc);
 	case PATCH_LOCATION_SEQUENCE:
 		assert(location->sequence.addresses &&
-		       location->sequence.addresses_count > 0);
+		       location->sequence.count > 0);
 		return resolve_function(location->sequence.addresses[0],
 					dfunc);
 	}
@@ -551,8 +551,8 @@ static patch_status find_solution(const size_t *const candidates,
 	}
 
 	if (location_results && results) {
-		results->results       = location_results;
-		results->results_count = buf_cnt(location_results);
+		results->results = location_results;
+		results->count   = buf_cnt(location_results);
 	}
 
 	reset_error();
@@ -634,7 +634,7 @@ patch_status patch_make(const struct patch_location *location,
 					     "sequence of addresses is null",
 					     NULL);
 			goto out;
-		} else if (0 == location->sequence.addresses_count) {
+		} else if (0 == location->sequence.count) {
 			api_ret = push_error(PATCH_ERR_INVAL,
 					     "sequence of addresses has a length of zero",
 					     NULL);

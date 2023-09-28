@@ -22,8 +22,7 @@
 extern patch_status patch_init_arch(void);
 
 __public
-patch_status patch_init(const struct patch_option *options,
-			size_t options_count)
+patch_status patch_init(const struct patch_option *options, size_t count)
 {
 	/*
 	 * Check if initialized before setting it and before API_ENTRY() to
@@ -48,7 +47,7 @@ patch_status patch_init(const struct patch_option *options,
 		goto skip_configuration;
 	}
 
-	for (size_t i=0; i<options_count; ++i) {
+	for (size_t i=0; i<count; ++i) {
 
 		if (PATCH_OK == patch_configure(&options[i])) {
 			continue;

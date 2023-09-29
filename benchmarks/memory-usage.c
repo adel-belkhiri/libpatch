@@ -75,6 +75,7 @@ static void do_patching(size_t from, size_t to)
 			     &location,
 			     &exec_model,
 			     PATCH_ABI_OS,
+			     PATCH_DISABLED,
 			     &patch,
 			     NULL);
 

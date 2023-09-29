@@ -87,6 +87,7 @@ int main(void)
 		     &location,
 		     &exec_model,
 		     PATCH_ABI_OS,
+		     PATCH_DISABLED,
 		     &patch,
 		     NULL);
 

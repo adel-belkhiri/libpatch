@@ -241,6 +241,7 @@ extern patch_status patch_configure(const struct patch_option *option);
 extern patch_status patch_make(const struct patch_location *location,
 			       const struct patch_exec_model *execution_model,
 			       enum patch_abi abi,
+			       enum patch_state default_state,
 			       patch_t *patch,
 			       struct patch_location_results *results);
 

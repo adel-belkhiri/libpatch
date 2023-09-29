@@ -150,6 +150,7 @@ static void install_probes(void)
 			     &location,
 			     &exec_model,
 			     PATCH_ABI_OS,
+			     PATCH_DISABLED,
 			     &patch,
 			     NULL);
 

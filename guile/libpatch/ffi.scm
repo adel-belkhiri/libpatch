@@ -87,7 +87,7 @@
 
 (define-foreign patch-configure "patch_configure" '*)
 
-(define-foreign patch-make "patch_make" '* '* int '* '*)
+(define-foreign patch-make "patch_make" '* '* int int '* '*)
 
 (define-foreign patch-drop "patch_drop" uint64)
 

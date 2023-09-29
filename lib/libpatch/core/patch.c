@@ -32,6 +32,7 @@ patch_status make_patch(size_t dfunc_insn_offset,
 			struct dfunc *dfunc,
 			const struct patch_exec_model *exec_model,
 			enum patch_abi abi,
+			bool enable,
 			struct patch_struct **ppatch)
 {
 	patch_status ret = PATCH_BUG;
@@ -102,6 +103,11 @@ patch_status make_patch(size_t dfunc_insn_offset,
 	/* Commit handle. */
 	cds_hlist_add_head(&patch->main_node,
 			   &all_patches[patch_id_hash_index(patch)]);
+
+	if (enable) {
+		enable_patch(patch);
+	}
+
 	*ppatch = patch;
 out:
 	return ret;

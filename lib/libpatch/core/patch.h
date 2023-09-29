@@ -167,6 +167,7 @@ extern patch_status make_patch(size_t dfunc_insn_offset,
 			       struct dfunc *dfunc,
 			       const struct patch_exec_model *exec_model,
 			       enum patch_abi abi,
+			       bool enable,
 			       struct patch_struct **ppatch);
 
 extern void drop_patch(struct patch_struct *patch);

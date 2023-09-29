@@ -496,6 +496,7 @@ static patch_status find_solution(const size_t *const candidates,
 				  enum patch_location_algorithm algorithm,
 				  const struct patch_exec_model *execution_model,
 				  enum patch_abi abi,
+				  bool enable,
 				  patch_t *patch_h,
 				  struct patch_location_results *results)
 {
@@ -520,6 +521,7 @@ static patch_status find_solution(const size_t *const candidates,
 					       dfunc,
 					       execution_model,
 					       abi,
+					       enable,
 					       &patch);
 
 			if (PATCH_OK == sub_ret) {
@@ -567,6 +569,7 @@ __non_null(1, 2)
 static patch_status do_patch_make(const struct patch_location *location,
 				  const struct patch_exec_model *execution_model,
 				  enum patch_abi abi,
+				  bool enable,
 				  patch_t *patch,
 				  struct patch_location_results *results)
 {
@@ -601,7 +604,7 @@ static patch_status do_patch_make(const struct patch_location *location,
 
 	ret = find_solution(candidates, dfunc,
 			    location->algorithm,
-			    execution_model, abi,
+			    execution_model, abi, enable,
 			    patch, results);
 drop_candidates:
 	buf_del(candidates);
@@ -614,10 +617,12 @@ __public
 patch_status patch_make(const struct patch_location *location,
 			const struct patch_exec_model *execution_model,
 			enum patch_abi abi,
+			enum patch_state default_state,
 			patch_t *patch,
 			struct patch_location_results *results)
 {
 	API_ENTRY(api_ret);
+	bool enable;
 
 	ENSURE_NOT_NULL(location, api_ret, PATCH_ERR_INVAL, out);
 	ENSURE_NOT_NULL(execution_model, api_ret, PATCH_ERR_INVAL, out);
@@ -707,7 +712,22 @@ patch_status patch_make(const struct patch_location *location,
 		goto out;
 	}
 
-	api_ret = do_patch_make(location, execution_model, abi, patch, results);
+	switch (default_state) {
+	case PATCH_DISABLED:
+		enable = false;
+		break;
+	case PATCH_ENABLED:
+		enable = true;
+		break;
+	default:
+		api_ret = push_error(PATCH_ERR_INVAL,
+				     "invalid default state",
+				     "#:default-state %d", default_state);
+		goto out;
+	}
+
+	api_ret = do_patch_make(location, execution_model, abi, enable,
+				patch, results);
 out:
 	API_EXIT(api_ret);
 }

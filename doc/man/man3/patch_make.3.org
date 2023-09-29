@@ -105,6 +105,7 @@
     patch_status patch_make(const struct patch_location *location,
                             const struct patch_exec_model *execution_model,
                             enum patch_abi abi,
+                            enum patch_state default_state,
                             patch_t *patch,
                             struct patch_location_result *location_results);
   #+end_src
@@ -116,6 +117,8 @@
 
   A patch handle is stored in _patch_ if the call was succesfull.  That handle
   can then be used anywhere that require one.
+
+  The patch is in the state _default_state_, but this state is not committed.
 
   The lifetime of an handle is bounded to its internal reference counter.  When
   creating a new patch, the resulting handle stored in _*patch_ has a reference
@@ -306,6 +309,8 @@
 
    * _execution_model->type_ is *PATCH_EXEC_MODEL_DIVERT* and
      _location->type_ is not *PATCH_LOCATION_ADDRESS*.
+
+   * _default_state_* is not *PATCH_DISABLED* nor *PATCH_ENABLED*.
 
 ** PATCH_ERR_ABI
 

@@ -389,7 +389,7 @@
                    (1+ k)))))))))
 
 (define* (make success failure location* exec-model*
-               #:key (patch? #t) (results? #t) (abi 'os))
+               #:key (patch? #t) (results? #t) (abi 'os) (enable? #f))
   (let ((abi* (make-c-abi abi))
         (patch* (or (and patch?
                          (make-c-struct (list uint64) (list 0)))
@@ -404,6 +404,7 @@
       (c-struct-unwrap location*)
       (c-struct-unwrap exec-model*)
       abi*
+      (if enable? ffi:PATCH_ENABLED ffi:PATCH_DISABLED)
       patch*
       results*)
      (success

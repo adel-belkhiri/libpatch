@@ -103,6 +103,7 @@ static patch_status patch_coverage_json(struct dw_module *mod, FILE *out)
 					   dfunc,
 					   &exec_model,
 					   PATCH_ABI_OS,
+					   false,
 					   &patch)) {
 			case PATCH_OK: {
 #if __x86_64__
@@ -229,6 +230,7 @@ static patch_status patch_coverage_sexp(struct dw_module *mod, FILE *out)
 					   dfunc,
 					   &exec_model,
 					   PATCH_ABI_OS,
+					   false,
 					   &patch)) {
 			case PATCH_OK: {
 #if __x86_64__

@@ -336,7 +336,7 @@ OPTIONS:
          (lambda (operand options args)
            (values options (cons operand args)))
          `((format . png)
-           (loops . 100000000)
+           (loops . 1000000)
            (threads . ,(iota (current-processor-count) 1))
            (output . #f))
          '()))

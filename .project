@@ -73,60 +73,53 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
 (define rpath
   (string-append "-Wl,-rpath=" conf:libdir))
 
-(define x86-64-sources
-  (list
-   "const.c"
-   "disasm.c"
-   "dwarf.c"
-   "dynamic.c"
-   "generic-handlers.S"
-   "init.c"
-   "olx.c"
-   "patch.c"
-   "ret-handlers.S"))
-
 (define arch-sources
   (map
-   (cut string-append "arch/" conf:arch "/" <>)
+   (cut string-append "lib/libpatch/" conf:arch "/" <>)
    (match conf:arch
-     ("x86_64" x86-64-sources))))
-
-(define arch-include
-  (format #f "-I~a/arch/~a/include" conf:srcdir conf:arch))
+     ("x86_64"
+      (list
+       "const.c"
+       "disasm.c"
+       "dwarf.c"
+       "dynamic.c"
+       "generic-handlers.S"
+       "init.c"
+       "olx.c"
+       "patch.c"
+       "ret-handlers.S")))))
 
 (define common-sources
   (list
-   "core/address.c"
-   "core/canon.c"
-   "core/commit.c"
-   "core/configure.c"
-   "core/const.c"
-   "core/coverage.c"
-   "core/disable.c"
-   "core/disasm.c"
-   "core/drop.c"
-   "core/dump.c"
-   "core/dwarf.c"
-   "core/dynamic.c"
-   "core/enable.c"
-   "core/fini.c"
-   "core/gc.c"
-   "core/global.c"
-   "core/init.c"
-   "core/last-error.c"
-   "core/make.c"
-   "core/olx.c"
-   "core/panic.c"
-   "core/patch.c"
-   "core/resolve.c"
-   "core/states.c"
-   "core/thread.c"
-   "core/tls.c"
-   "core/trampoline.c"
-   "core/wxe.c"
-   "mem/alloc.c"
-   "mem/page-allocator.c"
-   "sys/fs.c"
+   "lib/libpatch/core/address.c"
+   "lib/libpatch/core/canon.c"
+   "lib/libpatch/core/commit.c"
+   "lib/libpatch/core/configure.c"
+   "lib/libpatch/core/const.c"
+   "lib/libpatch/core/coverage.c"
+   "lib/libpatch/core/disable.c"
+   "lib/libpatch/core/disasm.c"
+   "lib/libpatch/core/drop.c"
+   "lib/libpatch/core/dump.c"
+   "lib/libpatch/core/dwarf.c"
+   "lib/libpatch/core/dynamic.c"
+   "lib/libpatch/core/enable.c"
+   "lib/libpatch/core/fini.c"
+   "lib/libpatch/core/gc.c"
+   "lib/libpatch/core/global.c"
+   "lib/libpatch/core/init.c"
+   "lib/libpatch/core/last-error.c"
+   "lib/libpatch/core/make.c"
+   "lib/libpatch/core/olx.c"
+   "lib/libpatch/core/panic.c"
+   "lib/libpatch/core/patch.c"
+   "lib/libpatch/core/resolve.c"
+   "lib/libpatch/core/states.c"
+   "lib/libpatch/core/thread.c"
+   "lib/libpatch/core/tls.c"
+   "lib/libpatch/core/trampoline.c"
+   "lib/libpatch/core/wxe.c"
+   "lib/libpatch/core/page-allocator.c"
    "sys/io.c"
    "sys/read.c"
    "sys/sleep.c"
@@ -143,8 +136,12 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
           conf:libdw
           conf:libunwind-ptrace
           conf:liburcu-bp))
-   (cppflags (list arch-include
-                   "-DLIBPATCH_CORE"))
+   (cppflags (list
+              (string-append "-I" conf:srcdir "/lib/libpatch")
+              (string-append "-I"
+                             conf:srcdir "/lib/libpatch/"
+                             conf:arch "/include")
+              "-DLIBPATCH_CORE"))
    (cflags (list "-fvisibility=hidden"))
    (libs (list "-pthread"))
    (library? #t)
@@ -248,15 +245,19 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
        "benchmarks/dyninst-memory-usage.cpp"))))
 
 (define guile-sources
-  '("libpatch/ffi.scm"
-    "libpatch/patch.scm"))
+  '("guile/libpatch/ffi.scm"
+    "guile/libpatch/patch.scm"))
 
 (define guile-modules
   (map
    (lambda (source)
      (guile-module
       (inputs (list source libpatch))
-      (load-paths (list (builddir) (srcdir)))
+      (load-paths (list
+                   (string-append
+                    (builddir) "/guile")
+                   (string-append
+                    (srcdir) "/guile")))
       (install-location guile-go-dir)))
    guile-sources))
 
@@ -463,7 +464,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
   (install! libpatch)
 
   ;; pkg-config stuff.
-  (install! "etc/libpatch.pc"
+  (install! "lib/libpatch/libpatch.pc"
             (string-append conf:libdir "/pkgconfig"))
 
   ;; Generic public header file.

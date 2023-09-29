@@ -7,7 +7,7 @@
 #ifndef LIBPATCH_UTILS_BV_H
 #define LIBPATCH_UTILS_BV_H
 
-#include "mem/alloc.h"
+#include "utils/alloc.h"
 
 typedef struct bytevector {
 	size_t size;

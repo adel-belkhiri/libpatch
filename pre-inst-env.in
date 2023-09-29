@@ -10,8 +10,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
         (setenv name value))))
 
 (define (main args)
-  (prepend-to-env "GUILE_LOAD_PATH" "@builddir@:@srcdir@")
-  (prepend-to-env "GUILE_LOAD_COMPILED_PATH" "@builddir@")
+  (prepend-to-env "GUILE_LOAD_PATH" "@builddir@:@srcdir@:@srcdir@/guile")
+  (prepend-to-env "GUILE_LOAD_COMPILED_PATH" "@builddir@/guile")
   (prepend-to-env "GUILE_EXTENSIONS_PATH" "@builddir@/tests")
   (prepend-to-env "LD_LIBRARY_PATH" "@builddir@/lib")
   (prepend-to-env "PATH" "@builddir@/bin:@builddir@/benchmarks:@builddir@/scripts:@srcdir@/scripts")

@@ -34,7 +34,7 @@
 #  define BUF_CALLOC  xcalloc
 #  define BUF_FREE    xfree
 #  define BUF_REALLOC xrealloc
-#  include "mem/alloc.h"
+#  include "utils/alloc.h"
 #endif
 
 #ifdef DEBUG

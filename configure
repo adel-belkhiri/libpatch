@@ -173,7 +173,7 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
      (template-file
       (input "Makefile.in"))
      (template-file
-      (input "etc/libpatch.pc.in"))
+      (input "lib/libpatch/libpatch.pc.in"))
      (template-file
       (input "bin/patch-ftrace.in")
       (mode #o744))

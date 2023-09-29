@@ -42,8 +42,8 @@ static void push_abs_call(bv_t *disps, bv_t *ilist, bv_t *dlist, uptr to)
 	u8 call[] = { 0xff, 0x15, -1, -1, -1, -1 };
 	struct resolve resolve;
 
-	resolve.at    = ilist->cnt + 2;
-	resolve.disp  = dlist->cnt;
+	resolve.at    = ilist->size + 2;
+	resolve.disp  = dlist->size;
 	resolve.align = 4;
 
 	push_bytevector(ilist, &call, sizeof(call));
@@ -56,8 +56,8 @@ static void push_abs_jump(bv_t *disps, bv_t *ilist, bv_t *dlist, uptr to)
 	u8 jmp[] = { 0xff, 0x25, -1, -1, -1, -1 };
 	struct resolve resolve;
 
-	resolve.at    = ilist->cnt + 2;
-	resolve.disp  = dlist->cnt;
+	resolve.at    = ilist->size + 2;
+	resolve.disp  = dlist->size;
 	resolve.align = 4;
 
 	push_bytevector(ilist, &jmp, sizeof(jmp));
@@ -482,7 +482,7 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr continuation,
 		/* This should not be a problem if correctly initialized. */
 		assert(insns[i].detail);
 
-		offsets[i] = ilist->cnt;
+		offsets[i] = ilist->size;
 
 		insn               = &insns[i];
 		detail             = insn->detail;
@@ -764,8 +764,8 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr continuation,
 		};
 		struct resolve resolve;
 
-		resolve.at    = ilist->cnt + 3;
-		resolve.disp  = dlist->cnt;
+		resolve.at    = ilist->size + 3;
+		resolve.disp  = dlist->size;
 		resolve.align = 4;
 
 		push_bytevector(ilist, &load_descriptor, sizeof(load_descriptor));
@@ -785,7 +785,7 @@ static void phase2(bv_t *dispsbv, bv_t *ilist)
 
 	/* Double cast to avoid -Wcast-align */
 	resolves = cast(struct resolve *, cast(void*, dispsbv->bytes));
-	cnt      = dispsbv->cnt / sizeof(*resolves);
+	cnt      = dispsbv->size / sizeof(*resolves);
 
 	for (size_t i=0; i<cnt; ++i) {
 
@@ -794,7 +794,7 @@ static void phase2(bv_t *dispsbv, bv_t *ilist)
 
 		resolve = &resolves[i];
 
-		disp = (ilist->cnt - (resolve->at + resolve->align)) + resolve->disp;
+		disp = (ilist->size - (resolve->at + resolve->align)) + resolve->disp;
 
 		memcpy(ilist->bytes + resolve->at, &disp, sizeof(disp));
 	}
@@ -806,15 +806,15 @@ static void merge(bv_t *ilist, bv_t *dlist, uptr *olx_addr, size_t *olx_size)
 	size_t old_size, size;
 	size_t padding;
 
-	old_size = size = ilist->cnt + dlist->cnt;
+	old_size = size = ilist->size + dlist->size;
 
 	buf = cast(u8*, make_olx_buffer(&size));
 
 	padding = size - old_size;
 
-	memcpy(buf, ilist->bytes, ilist->cnt);
-	memcpy(buf + ilist->cnt, dlist->bytes, dlist->cnt);
-	memset(buf + ilist->cnt + dlist->cnt, 0xcc, padding);
+	memcpy(buf, ilist->bytes, ilist->size);
+	memcpy(buf + ilist->size, dlist->bytes, dlist->size);
+	memset(buf + ilist->size + dlist->size, 0xcc, padding);
 
 	*olx_addr = cast(uptr, buf);
 	*olx_size = size;

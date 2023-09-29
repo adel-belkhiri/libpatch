@@ -10,18 +10,35 @@
 #include "mem/alloc.h"
 
 typedef struct bytevector {
-	size_t cnt;
+	size_t size;
 	size_t capacity;
 	u8    *bytes;
 } bv_t;
 
 __no_profile
-static inline bv_t *make_bytevector(size_t N)
+static inline void init_bytevector(bv_t *bv, size_t N)
 {
-	bv_t *bv     = xmalloc(sizeof(bv_t));
-	bv->cnt      = 0;
+	bv->size     = 0;
 	bv->capacity = N;
 	bv->bytes    = xmalloc(N);
+}
+
+__no_profile
+static inline void reset_bytevector(bv_t *bv)
+{
+	xfree(bv->bytes);
+
+	bv->size     = 0;
+	bv->capacity = 0;
+	bv->bytes    = NULL;
+}
+
+__no_profile
+static inline bv_t *make_bytevector(size_t N)
+{
+	bv_t *bv = xmalloc(sizeof(bv_t));
+
+	init_bytevector(bv, N);
 
 	return bv;
 }
@@ -29,10 +46,9 @@ static inline bv_t *make_bytevector(size_t N)
 __no_profile
 static inline void drop_bytevector(bv_t *bv)
 {
-	xfree(bv->bytes);
+	reset_bytevector(bv);
 	xfree(bv);
 }
-
 
 __no_profile
 static inline void grow_bytevector(bv_t *bv, size_t N)
@@ -42,21 +58,22 @@ static inline void grow_bytevector(bv_t *bv, size_t N)
 }
 
 __no_profile
-static inline void reset_bytevector(bv_t *bv)
+static inline void shrink_bytevector(bv_t *bv, size_t N)
 {
-	bv->cnt = 0;
+	assert(N < bv->capacity);
+	bv->size = N;
 }
 
 __no_profile
-static inline void push_bytevector(bv_t *bv, const void *bytes, size_t cnt)
+static inline void push_bytevector(bv_t *bv, const void *bytes, size_t size)
 {
-	if (bv->capacity - bv->cnt < cnt) {
-		grow_bytevector(bv, cnt + 1);
+	if (bv->capacity - bv->size < size) {
+		grow_bytevector(bv, size + 1);
 	}
 
-	memcpy(bv->bytes + bv->cnt, bytes, cnt);
+	memcpy(bv->bytes + bv->size, bytes, size);
 
-	bv->cnt += cnt;
+	bv->size += size;
 }
 
 #endif

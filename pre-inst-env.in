@@ -16,7 +16,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   (prepend-to-env "LD_LIBRARY_PATH" "@builddir@/lib")
   (prepend-to-env "PATH" "@builddir@/bin:@builddir@/benchmarks:@builddir@/scripts:@srcdir@/scripts")
   (prepend-to-env "C_INCLUDE_PATH" "@srcdir@/include")
-  (prepend-to-env "CC" "@CC@")
+  (setenv "CC" "@CC@")
+  (setenv "MANPATH" "@builddir@/doc/man")
   (setenv "GUILE_AUTO_COMPILE" "0")
   (setenv "LSAN_OPTIONS"
           "suppressions=@srcdir@/.lsan-suppress.txt")

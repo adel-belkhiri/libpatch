@@ -168,17 +168,17 @@
 
      Candidates in the range are sorted according to _location->direction_.
 
-*** PATCH_LOCATION_NEIGHBOURHOOD
+**** PATCH_LOCATION_NEIGHBOURHOOD
 
-    The location will be determined between _location->neighbourhood.lower_ and
-    _location->neighbourhood.upper_ and around
-    _location->neighhbourhood.around_.  The lower part must be lower and than
-    the upper part and the latter is excluded from the range.
+     The location will be determined between _location->neighbourhood.lower_ and
+     _location->neighbourhood.upper_ and around
+     _location->neighhbourhood.around_.  The lower part must be lower and than
+     the upper part and the latter is excluded from the range.
 
-    Candidates in the neighbourhood are sorted according to
-    _location->direction_ using a zigzag topology starting from
-    _location->neighbourhood.around_.  See *EXAMPLES* on how to use this type of
-    location
+     Candidates in the neighbourhood are sorted according to
+     _location->direction_ using a zigzag topology starting from
+     _location->neighbourhood.around_.  See *EXAMPLES* on how to use this type of
+     location
 
 *** Location direction
 
@@ -351,6 +351,22 @@
    solutions exist.  If _location_results_ is not *NULL*, it is filled with the
    errors for each candidates that was attempted.  The caller must then free the
    results with {{{REFMAN(patch_drop_location_results,3)}}}.
+
+** PATCH_ERR_EXEC_MODEL_VIOLATION
+
+   A solution is possible, in that a trampoline has been found for that
+   location.  However, the execution model can not be respected depending
+   on_execution_model->type_.
+
+*** PATCH_EXEC_MODEL_PROBE_RETURN
+
+    * The Canonical Frame Address (CFA) could not be determined for the location.
+
+    * The CFA could not be encoded in the trampoline descriptor.
+
+*** PATCH_EXEC_MODEL_PROBE_AROUND_STEP
+
+    * The first instruction at the location is a branching instruction.
 
 * NOTES
 

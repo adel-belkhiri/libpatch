@@ -21,6 +21,8 @@
 
 #include <pthread.h>
 
+#include "sys/io.h"
+
 #define die(FMT, ARGS...)				\
 	({						\
 		fprintf(stderr, FMT "\n", ##ARGS);	\
@@ -137,7 +139,7 @@ static void quick_gdb_collect_return(void)
 	if (gdb_collect) {
 		char payload[] = { 0xc3 }; /* ret*/
 		lseek(fd, (off_t)gdb_collect, SEEK_SET);
-		write(fd, payload, sizeof(payload));
+		safe_write(fd, payload, sizeof(payload));
 	}
 
 	close(fd);

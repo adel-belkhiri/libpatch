@@ -196,7 +196,12 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
          (list
           (c-binary
            (enabled? conf:build-benchmarks)
-           (inputs (list source dummy libpatch))
+           (inputs (list source
+                         dummy
+                         libpatch
+                         "sys/io.c"
+                         "sys/read.c"
+                         "sys/write.c"))
            (ldflags (list "-Llib" "-rdynamic" rpath))
            (libs libs)
            (output (string-drop-right source 2)))
@@ -205,7 +210,11 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
                          "-no-patch.c")))
             (c-binary
              (enabled? conf:build-benchmarks)
-             (inputs (list source dummy))
+             (inputs (list source
+                         dummy
+                         "sys/io.c"
+                         "sys/read.c"
+                         "sys/write.c"))
              (ldflags (list "-rdynamic"))
              (libs (cons "-linproctrace" libs))
              (output
@@ -218,7 +227,11 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
                          "-no-patch.c")))
             (c-binary
              (enabled? (and conf:build-benchmarks conf:has-dyninst))
-             (inputs (list source dummy))
+             (inputs (list source
+                         dummy
+                         "sys/io.c"
+                         "sys/read.c"
+                         "sys/write.c"))
              (ldflags (list "-rdynamic"))
              (libs libs)
              (output

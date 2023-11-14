@@ -436,7 +436,8 @@
    (output output)
    (cppflags (c-binary-cppflags bin))
    (cflags (c-binary-cflags bin))
-   (pic? (c-binary-shared? bin))))
+   (pic? (and (c-binary-library? bin)
+              (c-binary-shared? bin)))))
 
 (define (make-dependencies-flags-getter . types)
   (lambda (bin)
@@ -516,7 +517,8 @@
    (output output)
    (cppflags (c-binary-cppflags bin))
    (cflags (c-binary-cflags bin))
-   (pic? (c-binary-shared? bin))))
+   (pic? (and (c-binary-library? bin)
+              (c-binary-shared? bin)))))
 
 (define-method (build (this <c-binary>)
                       (inputs <list>)

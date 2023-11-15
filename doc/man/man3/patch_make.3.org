@@ -386,6 +386,9 @@
     that goes outside of it.  In that case, there would be a violation of the
     execution model.
 
+  * The size of *struct patch_location_result* is always the size of two
+    *uintptr_t*.
+
 * EXAMPLES
 
   TODO

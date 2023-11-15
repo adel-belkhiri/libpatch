@@ -127,6 +127,10 @@ struct patch_location_result {
         struct patch_error *error;
 };
 
+libpatch_static_assert(sizeof(struct patch_location_result) ==
+		       2 * sizeof(uintptr_t),
+		       "Wrong size of struct patch_location_result");
+
 struct patch_location_results {
         struct patch_location_result *results;
         size_t                        count;

@@ -48,20 +48,20 @@
                             uintptr_t upper;
                     } neighbourhood;
                     struct {
-                            size_t    addresses_count;
                             uintptr_t addresses;
+                            size_t    count;
                     } sequence;
             };
     };
 
     struct patch_location_result {
-            uintptr_t candidates;
+            uintptr_t          candidates;
             struct patch_error error;
     };
 
     struct patch_location_results {
             struct patch_location_result *results;
-            size_t results_count;
+            size_t                        count;
     };
 
     struct patch_exec_context {

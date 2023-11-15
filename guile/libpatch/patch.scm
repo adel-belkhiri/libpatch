@@ -141,7 +141,7 @@
   (list '* size_t))
 
 (define option-types
-  (list int '*))
+  (list uintptr_t uintptr_t))
 
 (define (make-c-location/algorithm algorithm)
   (case algorithm
@@ -171,7 +171,7 @@
       (unless (= k len)
         (match (vector-ref options k)
           ((type . value)
-           (let* ((value/index (+ head (alignof (list int '*))))
+           (let* ((value/index (+ head (alignof option-types)))
                   (type/c
                    (case type
                      ((hashmap-pow2)
@@ -179,7 +179,7 @@
                                                    value/index
                                                    value
                                                    (sizeof size_t))
-                      ffi:PATCH_OPT_HASHMAP_POW2_SIZE)
+                      ffi:PATCH_OPT_HASHMAP_POW2)
                      ((panic-hook)
                       (bytevector-uint-native-set! bv
                                                    value/index
@@ -196,13 +196,13 @@
                                                    (pointer-address
                                                     (string->pointer value))
                                                    (sizeof '*))
-                      ffi:PATCH_OPT_DEBUG_PATH_STRING)
+                      ffi:PATCH_OPT_DEBUG_PATH)
                      ((enable-wxe?)
                       (bytevector-uint-native-set! bv
                                                    value/index
                                                    (if value 1 0)
                                                    (sizeof uint8))
-                      ffi:PATCH_OPT_ENABLE_WXE_BOOLEAN)
+                      ffi:PATCH_OPT_ENABLE_WXE)
                      (else (throw 'todo)))))
              (bytevector-uint-native-set! bv
                                           head

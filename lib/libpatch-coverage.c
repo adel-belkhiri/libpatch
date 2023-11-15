@@ -44,8 +44,8 @@ static void init(void)
 	int output;
 	struct patch_option options[] = {
 		{
-			.type    = PATCH_OPT_DEBUG_PATH_STRING,
-			.string  = getenv("LIBPATCH_COVERAGE_DEBUG_PATH"),
+			.type       = PATCH_OPT_DEBUG_PATH,
+			.debug_path = getenv("LIBPATCH_COVERAGE_DEBUG_PATH"),
 		},
 	};
 

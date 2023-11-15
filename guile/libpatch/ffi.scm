@@ -74,10 +74,10 @@
 (define-public PATCH_DISABLED 0)
 (define-public PATCH_ENABLED 1)
 
-(define-public PATCH_OPT_HASHMAP_POW2_SIZE 0)
+(define-public PATCH_OPT_HASHMAP_POW2 0)
 (define-public PATCH_OPT_PANIC_HOOK 1)
-(define-public PATCH_OPT_DEBUG_PATH_STRING 2)
-(define-public PATCH_OPT_ENABLE_WXE_BOOLEAN 3)
+(define-public PATCH_OPT_DEBUG_PATH 2)
+(define-public PATCH_OPT_ENABLE_WXE 3)
 
 (define-foreign patch-last-error "patch_last_error" '*)
 

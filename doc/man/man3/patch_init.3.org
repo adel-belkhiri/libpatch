@@ -62,33 +62,33 @@
 
 ** With configurable options
 
-   #+begin_src c
-     #include <stdlib.h>
+    #+begin_src c
+      #include <stdlib.h>
 
-     #include <libpatch/patch.h>
+      #include <libpatch/patch.h>
 
-     #define array_size(arr) ((sizeof(arr) / (sizeof(arr[0])))
+      #define array_size(arr) ((sizeof(arr) / (sizeof(arr[0])))
 
-     int main(void)
-     {
-             struct patch_option options[] = {
-                     {
-                             .type = PATCH_OPT_HASHMAP_POW2_SIZE,
-                             .size = 10
-                     },
-                     {
-                             .type    = PATCH_OPT_ENABLE_WXE_BOOLEAN,
-                             .boolean = true
-                     },
-             };
+      int main(void)
+      {
+              struct patch_option options[] = {
+                      {
+                              .type         = PATCH_OPT_HASHMAP_POW2,
+                              .hashmap_pow2 = 10,
+                      },
+                      {
+                              .type       = PATCH_OPT_ENABLE_WXE,
+                              .enable_wxe = 1,
+                      },
+              };
 
-             patch_status status;
+              patch_status status;
 
-             status = patch_init(options, array_size(options));
+              status = patch_init(options, array_size(options));
 
-             return status == PATCH_OK ? EXIT_SUCCESS : EXIT_FAILURE;
-     }
-#+end_src
+              return status == PATCH_OK ? EXIT_SUCCESS : EXIT_FAILURE;
+      }
+    #+end_src
 
 #+INCLUDE: "footer.org" :minlevel 1
 

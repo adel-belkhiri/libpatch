@@ -169,8 +169,8 @@ static void init(void)
 {
 	struct patch_option options[] = {
 		{
-			.type   = PATCH_OPT_DEBUG_PATH_STRING,
-			.string = getenv("FTRACE_DEBUG_PATH"),
+			.type       = PATCH_OPT_DEBUG_PATH,
+			.debug_path = getenv("FTRACE_DEBUG_PATH"),
 		},
 	};
 

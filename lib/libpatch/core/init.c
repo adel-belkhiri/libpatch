@@ -54,11 +54,11 @@ patch_status patch_init(const struct patch_option *options, size_t count)
 		}
 
 		switch (options[i].type) {
-		case PATCH_OPT_HASHMAP_POW2_SIZE:
-			hash_table_bucket_count = (1 << options[i].size);
+		case PATCH_OPT_HASHMAP_POW2:
+			hash_table_bucket_count = (1 << options[i].hashmap_pow2);
 			break;
-		case PATCH_OPT_ENABLE_WXE_BOOLEAN:
-			enable_wxe = options[i].boolean;
+		case PATCH_OPT_ENABLE_WXE:
+			enable_wxe = options[i].enable_wxe;
 			break;
 		default:
 			/* Ignore unknown options. */

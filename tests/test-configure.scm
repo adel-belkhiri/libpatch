@@ -13,7 +13,7 @@
 
 (test-before-init patch:configure 'hashmap-pow2 1)
 
-(test-eq "PATCH_OPT_HASHMAP_POW2_SIZE"
+(test-eq "PATCH_OPT_HASHMAP_POW2"
   'success
   (patch:configure
    (const #f)
@@ -25,7 +25,7 @@
    'hashmap-pow2
    1))
 
-(test-assert "PATCH_OPT_ENABLE_WXE_BOOLEAN"
+(test-assert "PATCH_OPT_ENABLE_WXE"
   (patch:configure
    (const #f)
    (match-lambda
@@ -55,7 +55,7 @@
    'panic-hook
    panic-hook))
 
-(test-eq "PATCH_OPT_DEBUG_PATH_STRING"
+(test-eq "PATCH_OPT_DEBUG_PATH"
   'success
   (patch:configure
    (const 'success)

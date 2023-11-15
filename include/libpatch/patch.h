@@ -198,30 +198,33 @@ struct patch_canonical_location {
 };
 
 enum patch_option_type {
-	PATCH_OPT_HASHMAP_POW2_SIZE,
+	PATCH_OPT_HASHMAP_POW2,
 	PATCH_OPT_PANIC_HOOK,
-	PATCH_OPT_DEBUG_PATH_STRING,
-	PATCH_OPT_ENABLE_WXE_BOOLEAN,
+	PATCH_OPT_DEBUG_PATH,
+	PATCH_OPT_ENABLE_WXE,
 };
 
 libpatch_static_assert(sizeof(enum patch_option_type) == sizeof(int),
 		       "Wrong assumption about enum patch_option_type size");
 
 struct patch_option {
-	enum patch_option_type type;
 	union {
-		uint8_t     boolean;
-		size_t      size;
-		uint64_t    natural;
-		int64_t     integer;
-		double      real;
-		void       *pointer;
-		const char *string;
+		enum patch_option_type type;
+		uint64_t               libpatch_pad;
+	};
+	union {
+		uint64_t    hashmap_pow2;
 		void      (*panic_hook)(const char *file,
 					int linum,
-					const char *message);
+					const char *func_name);
+		const char *debug_path;
+		uint8_t     enable_wxe;
 	};
 };
+
+libpatch_static_assert(sizeof(struct patch_option) ==
+		       2 * sizeof(uint64_t),
+		       "Wrong sizeof struct patch_option");
 
 enum patch_dump_fmt {
 	PATCH_DUMP_FMT_TEXT,

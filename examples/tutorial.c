@@ -65,8 +65,8 @@ static void install_probe(void)
 {
 	const struct patch_option options[] = {
 		{
-			.type    = PATCH_OPT_ENABLE_WXE_BOOLEAN,
-			.boolean = false
+			.type       = PATCH_OPT_ENABLE_WXE,
+			.enable_wxe = 0,
 		},
 	};
 

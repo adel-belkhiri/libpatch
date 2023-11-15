@@ -27,9 +27,9 @@ patch_status patch_configure(const struct patch_option *option)
 	case PATCH_OPT_PANIC_HOOK:
 		panic_hook = option->panic_hook;
 		break;
-	case PATCH_OPT_DEBUG_PATH_STRING:
-		if (option->string) {
-			new_path = strdup(option->string);
+	case PATCH_OPT_DEBUG_PATH:
+		if (option->debug_path) {
+			new_path = strdup(option->debug_path);
 			buf_push(debuginfo_paths, &new_path);
 		}
 		break;

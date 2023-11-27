@@ -36,7 +36,6 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
 
 (base-cppflags
  `(,(string-append "-I" conf:builddir)
-   ,(string-append "-I" conf:srcdir)
    ,(string-append "-I" conf:srcdir "/include")
    "-include" ,(string-append conf:srcdir "/include/private/def.h")))
 
@@ -73,7 +72,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
 (define rpath
   (string-append "-Wl,-rpath=" conf:libdir))
 
-(define arch-sources
+(define libpatch-arch-sources
   (map
    (cut string-append "lib/libpatch/" conf:arch "/" <>)
    (match conf:arch
@@ -89,7 +88,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
        "patch.c"
        "ret-handlers.S")))))
 
-(define common-sources
+(define libpatch-core-sources
   (list
    "lib/libpatch/core/address.c"
    "lib/libpatch/core/canon.c"
@@ -119,18 +118,22 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
    "lib/libpatch/core/tls.c"
    "lib/libpatch/core/trampoline.c"
    "lib/libpatch/core/wxe.c"
-   "lib/libpatch/core/page-allocator.c"
-   "sys/io.c"
-   "sys/read.c"
-   "sys/sleep.c"
-   "sys/write.c"))
+   "lib/libpatch/core/page-allocator.c"))
+
+(define libpatch-sys-sources
+  (list
+   "lib/libpatch/sys/io.c"
+   "lib/libpatch/sys/read.c"
+   "lib/libpatch/sys/sleep.c"
+   "lib/libpatch/sys/write.c"))
 
 (define libpatch
   (c-binary
    (inputs
     (append
-     arch-sources
-     common-sources))
+     libpatch-arch-sources
+     libpatch-core-sources
+     libpatch-sys-sources))
    (external-dependencies
     (list conf:capstone
           conf:libdw
@@ -159,9 +162,11 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
   (c-binary
    (enabled? conf:build-libpatch-ftrace)
    (inputs
-    (list "lib/libpatch-ftrace.c" libpatch))
+    (list "lib/libpatch-ftrace/libpatch-ftrace.c" libpatch))
    (external-dependencies
     (list conf:lttng-ust))
+   (cppflags
+    (list (string-append "-I" conf:srcdir "/lib/libpatch-ftrace")))
    (cflags (list "-fvisibility=hidden"))
    (ldflags (list "-Llib" rpath))
    (library? #t)
@@ -173,7 +178,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
    (enabled? conf:build-libpatch-coverage)
    (inputs
     (list
-     "lib/libpatch-coverage.c"
+     "lib/libpatch-coverage/libpatch-coverage.c"
      libpatch))
    (external-dependencies
     (list conf:capstone))
@@ -196,12 +201,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
          (list
           (c-binary
            (enabled? conf:build-benchmarks)
-           (inputs (list source
-                         dummy
-                         libpatch
-                         "sys/io.c"
-                         "sys/read.c"
-                         "sys/write.c"))
+           (inputs (list source dummy libpatch))
            (ldflags (list "-Llib" "-rdynamic" rpath))
            (libs libs)
            (output (string-drop-right source 2)))
@@ -210,11 +210,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
                          "-no-patch.c")))
             (c-binary
              (enabled? conf:build-benchmarks)
-             (inputs (list source
-                         dummy
-                         "sys/io.c"
-                         "sys/read.c"
-                         "sys/write.c"))
+             (inputs (list source dummy))
              (ldflags (list "-rdynamic"))
              (libs (cons "-linproctrace" libs))
              (output
@@ -227,11 +223,7 @@ exec guile -L $builddir -L $srcdir -C $builddir --no-auto-compile -e main -s "$0
                          "-no-patch.c")))
             (c-binary
              (enabled? (and conf:build-benchmarks conf:has-dyninst))
-             (inputs (list source
-                         dummy
-                         "sys/io.c"
-                         "sys/read.c"
-                         "sys/write.c"))
+             (inputs (list source dummy))
              (ldflags (list "-rdynamic"))
              (libs libs)
              (output

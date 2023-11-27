@@ -32,7 +32,7 @@
 
 #define LTTNG_UST_TRACEPOINT_CREATE_PROBES
 #define LTTNG_UST_TRACEPOINT_DEFINE
-#include "lib/ftrace-tracepoint.h"
+#include "ftrace-tracepoint.h"
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop

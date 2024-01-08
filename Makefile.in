@@ -1,4 +1,4 @@
-PROJECT=@@srcdir@/.project
+PROJECT=@@builddir@/.project/root
 
 all:
 	$(PROJECT) all

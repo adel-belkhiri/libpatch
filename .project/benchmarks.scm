@@ -1,0 +1,66 @@
+(define (make-benchmarks source extra-inputs extra-libs)
+  (list
+   (c-binary
+    (enabled? conf:build-benchmarks)
+    (inputs (cons* source libpatch extra-inputs))
+    (ldflags (list "-Llib" "-rdynamic" rpath))
+    (libs extra-libs)
+    (output (string-drop-right source 2)))
+   (let ((source (string-append
+                  (string-drop-right source 2)
+                  "-no-patch.c")))
+     (c-binary
+      (enabled? conf:build-benchmarks)
+      (inputs (cons source extra-inputs))
+      (ldflags (list "-rdynamic"))
+      (libs (cons "-linproctrace" extra-libs))
+      (output
+       (string-replace-substring
+        source
+        "-no-patch.c"
+        "-for-gdb"))))
+   (let ((source (string-append
+                  (string-drop-right source 2)
+                  "-no-patch.c")))
+     (c-binary
+      (enabled? (and conf:build-benchmarks conf:has-dyninst))
+      (inputs (cons source extra-inputs))
+      (ldflags (list "-rdynamic"))
+      (libs extra-libs)
+      (output
+       (string-replace-substring
+        source
+        "-no-patch.c"
+        "-for-dyninst"))))))
+
+(define benchmark-dummy
+  (generate-file
+   (enabled? #t)
+   (inputs (list "scripts/gen-dummy"))
+   (output "benchmarks/dummy.s")))
+
+(define benchmarks
+  (append
+   (make-benchmarks "benchmarks/memory-usage.c"
+                    (list benchmark-dummy)
+                    '("-ldl"))
+   (make-benchmarks "benchmarks/throughput.c"
+                    (list benchmark-dummy)
+                    '("-pthread" "-lrt" "-ldl"))
+   (make-benchmarks "benchmarks/micro.c"
+                    '()
+                    '("-pthread" "-ldl"))))
+
+(define dyninst-wrappers
+  (parameterize ((base-cppflags '()))
+    (map
+     (lambda (source)
+       (c++-binary
+        (enabled? conf:has-dyninst)
+        (inputs (list source))
+        (external-dependencies
+         (list conf:dyninst))
+        (libs (list "-pthread"))
+        (output (string-drop-right source 4))))
+     '("benchmarks/dyninst.cpp"
+       "benchmarks/dyninst-memory-usage.cpp"))))

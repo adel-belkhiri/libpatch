@@ -42,7 +42,7 @@ END {
 
 (define (debuginfod-find/fallback path)
   (let ((commands `(("find" "-L" ,@(get-lib-debug-paths)
-                     "-name" ,(string-append path "*.debug"))
+                     "-wholename" ,(string-append "*" path ".debug"))
                     ("head" "-1"))))
     (call-with-values
         (lambda () (pipeline commands))
@@ -88,7 +88,7 @@ END {
 
 (define (list-symbols path)
   (let ((path (or (debuginfod-find path)
-                  (debuginfod-find/fallback (basename path)))))
+                  (debuginfod-find/fallback (canonicalize-path path)))))
     (if path
         (list-symbols% path)
         (raise-exception

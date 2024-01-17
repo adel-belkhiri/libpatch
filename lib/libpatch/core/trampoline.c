@@ -23,8 +23,7 @@
 #define TRAMPOLINE_SIZE  (instruction_cache_line_size)
 #define TRAMPOLINE_ALIGN (instruction_cache_line_size)
 
-/* FIXME:
- *
+/*
  * I'm fixing a limit on the size of the pool because on some
  * distribution, binaries are compiled with `-fPIE -pie`.  Thus the
  * executable will be loaded very high in memory and we will end up with

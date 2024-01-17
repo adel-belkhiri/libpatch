@@ -8,14 +8,14 @@
  * This allocator is similar to the trampoline allocator, but we can do
  * allocation on multiple contiguous chunks.  It's hardware independant in the
  * sens that it does use the system constants `system_page_size' and
- * `instruction_cache_line_size' but the usage of all the magical constants is actually dues
- * to the representation of the bitmap by an array of `u64'.
+ * `instruction_cache_line_size' but the usage of all the magical constants is
+ * actually dues to the representation of the bitmap by an array of `u64'.
  *
  * We have a linked list of pools.  Each pool has a range of pages divided in
  * chunks of the size of the first level instruction cache line.  In other
- * words, each pool has `system_page_size / instruction_cache_line_size' chunks which are
- * encoded in a bitmap.  A chunk is free to be used for an allocation when its
- * bit in the bitmap is set to 1.
+ * words, each pool has `system_page_size / instruction_cache_line_size' chunks
+ * which are encoded in a bitmap.  A chunk is free to be used for an allocation
+ * when its bit in the bitmap is set to 1.
  *
  * When allocating and OLX buffer, the requested size is padded so that the
  * allocation fit correctly in either a single or up to 64 chunks.  To find a

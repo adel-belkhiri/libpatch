@@ -42,28 +42,43 @@ static void make_map(void *executable, u64 size, off_t offset, const char *path)
 	struct map *map;
 	char name[128];
 	void *handle;
+	int fd;
 
 	map = xmalloc(sizeof(struct map));
 
 	snprintf(name, sizeof(name), "wxe:%p", executable);
 
-	if (enable_wxe) {
-		if (path) {
-			handle = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
-			if (!handle) {
-				panic("failed to dlopen() module: %s", path);
-			}
-		} else {
-			handle = NULL;
+	if (path) {
+		/* This ought to prevent other from unloading the pages. */
+		handle = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
+		/*
+		 * FIXME: This is possible and we should not panic!
+		 */
+		if (!handle) {
+			panic("failed to dlopen() module: %s", path);
 		}
-		map->handle   = handle;
+
+		/* This ought to prevent the kernel from deleting the anode. */
+		fd = open(path, O_RDONLY);
+
+		/*
+		 * FIXME: This is possible and we should not panic!
+		 */
+		if (fd < 0) {
+			panic("failed open path: %s - %m", path);
+		}
+	} else {
+		handle = NULL;
+		fd     = -1;
+	}
+
+	if (enable_wxe) {
 		map->writable = alloc_page(name,
 					   ALLOC_PAGE_FLAGS,
 					   size / system_page_size,
 					   cast(uptr, executable),
 					   &map->executable);
 	} else {
-		map->handle     = NULL;
 		map->executable = executable;
 		map->writable   = executable;
 
@@ -73,7 +88,8 @@ static void make_map(void *executable, u64 size, off_t offset, const char *path)
 		}
 	}
 
-	map->path   = path ? strdup(path) : NULL;
+	map->handle = handle;
+	map->fd     = fd;
 	map->size   = size;
 	map->offset = offset;
 	map->next   = maps_list;
@@ -81,16 +97,8 @@ static void make_map(void *executable, u64 size, off_t offset, const char *path)
 }
 
 static void restore_original_map(void *at, u64 size,
-				 const char *pathname, off_t offset)
+				 int fd, off_t offset)
 {
-	int fd;
-
-	if (!pathname) {
-		return;
-	}
-
-	fd = open(pathname, O_RDONLY);
-
 	if (fd < 0) {
 		return;
 	}
@@ -98,7 +106,22 @@ static void restore_original_map(void *at, u64 size,
 	/*
 	 * Swap physical page.
 	 *
-	 * FIXME: This should be done with stop of the world.
+	 * Is this really okay to do?  All patches have been reverted.  So all
+	 * executable pages in the program are the same as it was before
+	 * Libpatch start messing thing around.
+	 *
+	 * Now this mmap() only changes the anode of the pages so that the
+	 * orignal pages, backed by a file and shared accross processes, is used
+	 * instead of the COW copies we have now.  Thus, this is a memory
+	 * optimization to ensure that Libpatch leaves the process as it was at
+	 * the begining.
+	 *
+	 * Now, since the current pages and the pages on disk should be the
+	 * same, it ought to be save to restore the pages, even on ARM, without
+	 * any synchronization right?
+	 *
+	 * But what about if the pages on disk have changed since the COW and
+	 * this swapping?
 	 */
 	mmap(at, size,
 	     PROT_READ | PROT_EXEC,
@@ -122,7 +145,7 @@ static void drop_map(struct map **pmap)
 	 */
 	if (enable_wxe) {
 		restore_original_map(map->executable, map->size,
-				     map->path, map->offset);
+				     map->fd, map->offset);
 	} else {
 		mprotect(map->executable, map->size,
 			 PROT_READ | PROT_EXEC);
@@ -130,10 +153,6 @@ static void drop_map(struct map **pmap)
 
 	if (map->executable != map->writable) {
 		munmap(map->writable, map->size);
-	}
-
-	if (map->path) {
-		xfree(map->path);
 	}
 
 	if (map->handle) {

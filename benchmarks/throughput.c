@@ -133,10 +133,8 @@ static uptr find_dummy(size_t k)
 	return cast(uptr, dummy);
 }
 
-static void *spam_libpatch(void *nil)
+static void *spam_libpatch(void *barrier)
 {
-	(void) nil;
-
 	size_t max_functions;
 	char *spam_count;
 	time_t delay_s;
@@ -186,6 +184,7 @@ static void *spam_libpatch(void *nil)
 			     NULL);
 	}
 
+	pthread_barrier_wait(barrier);
 	while (1) {
 
 		(void) patch_enable_all();
@@ -202,8 +201,12 @@ static void *spam_libpatch(void *nil)
 static void do_libpatch(size_t n_threads, void *counters, size_t counter_gap)
 {
 	pthread_t patch_thread;
+	pthread_barrier_t barrier;
 
-	pthread_create(&patch_thread, NULL, spam_libpatch, NULL);
+	pthread_barrier_init(&barrier, NULL, 2);
+
+	pthread_create(&patch_thread, NULL, spam_libpatch, &barrier);
+	pthread_barrier_wait(&barrier);
 
 	do_base(n_threads, counters, counter_gap);
 }

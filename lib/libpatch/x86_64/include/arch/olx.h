@@ -6,7 +6,7 @@
 #include "core/disasm.h"
 #include "core/trampoline.h"
 
-extern void make_olx(cs_insn *insns, size_t insns_cnt, uptr k,
+extern void make_olx(struct insn *insns, size_t insns_cnt, uptr k,
 		     u16 *offsets,
 		     uptr *olx_addr,
 		     size_t *olx_size,

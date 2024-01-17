@@ -28,6 +28,19 @@ static inline const char *CS_ERR(void)
 	return cs_strerror(cs_errno(disassembler));
 }
 
+static struct insn *cs_insn_to_struct(cs_insn *cs_insns, size_t insns_cnt)
+{
+	struct insn *insns = xcalloc(insns_cnt, sizeof(struct insn));
+
+	for (size_t k=0; k<insns_cnt; ++k) {
+		insns[k].address = cs_insns[k].address;
+		insns[k].size    = cs_insns[k].size;
+		memcpy(&insns[k].bytes, &cs_insns[k].bytes, cs_insns[k].size);
+	}
+
+	return insns;
+}
+
 static struct dfunc *make_dfunc(const char *mod_sym, const char *func_sym,
 				uptr func_addr, size_t func_size,
 				cs_insn *insns, size_t insns_cnt)
@@ -40,7 +53,7 @@ static struct dfunc *make_dfunc(const char *mod_sym, const char *func_sym,
 
 	dfunc->module      = mod_sym;
 	dfunc->sym         = func_sym;
-	dfunc->insns       = insns;
+	dfunc->insns       = cs_insn_to_struct(insns, insns_cnt);
 	dfunc->insns_cnt   = insns_cnt;
 	dfunc->cfa_offsets = xmalloc(insns_cnt * sizeof(s64));
 	dfunc->cfa_defined = xmalloc(insns_cnt * sizeof(bool));
@@ -48,7 +61,7 @@ static struct dfunc *make_dfunc(const char *mod_sym, const char *func_sym,
 	dfunc->size        = func_size;
 	dfunc->ref_cnt     = 0;
 
-	make_dfunc_arch(dfunc, &dfunc->arch);
+	make_dfunc_arch(dfunc, &dfunc->arch, insns, insns_cnt);
 
 	cds_hlist_init(&dfunc->hnode);
 
@@ -87,7 +100,7 @@ static void drop_dfunc(struct dfunc *dfunc)
 
 	drop_dfunc_arch(&dfunc->arch);
 
-	cs_free(dfunc->insns, dfunc->insns_cnt);
+	xfree(dfunc->insns);
 
 	xfree(dfunc->cfa_offsets);
 	xfree(dfunc->cfa_defined);
@@ -99,7 +112,6 @@ static void drop_dfunc(struct dfunc *dfunc)
 		--cache_stat;
 		memory_live_stat -= sizeof(*dfunc);
 	}
-
 }
 
 struct dfunc *lookup_dfunc(uptr addr)
@@ -246,6 +258,8 @@ patch_status disasm_func(const char *mod_sym, const char *func_sym,
 	dfunc = make_dfunc(mod_sym, func_sym,
 			   func_addr, func_size,
 			   insns, cnt);
+
+	cs_free(insns, cnt);
 found:
 	*pdfunc = dfunc;
 out:
@@ -293,4 +307,26 @@ void dump_disasm(FILE *fp)
 		memory_live_stat);
 	fputc('\n', fp);
 
+}
+
+cs_insn *make_cs_insn(void)
+{
+	return cs_malloc(disassembler);
+}
+
+void drop_cs_insn(cs_insn *insn)
+{
+	cs_free(insn, 1);
+}
+
+void struct_to_cs_insn(struct insn *insn, cs_insn *cs_insn)
+{
+	const u8 *code   = cast(const u8*, &insn->bytes);
+	size_t code_size = insn->size;
+	u64 address      = insn->address;
+
+	if (unlikely(!cs_disasm_iter(disassembler, &code, &code_size, &address,
+				     cs_insn))) {
+		panic("failed to go back to Capstone: %s", CS_ERR());
+	}
 }

@@ -110,14 +110,15 @@ struct patch_struct {
 	struct patch_struct_arch arch;
 };
 
-static inline cs_insn *patch_insns(const struct patch_struct *patch)
+static inline struct insn *patch_insns(const struct patch_struct *patch)
 {
 	assert(patch);
 	assert(patch->dfunc);
 	return &patch->dfunc->insns[patch->dfunc_insn_offset];
 }
 
-static inline cs_insn *patch_insn(const struct patch_struct *patch, size_t i)
+static inline struct insn *patch_insn(const struct patch_struct *patch,
+				      size_t i)
 {
 	assert(patch);
 	assert(patch->dfunc);
@@ -125,7 +126,8 @@ static inline cs_insn *patch_insn(const struct patch_struct *patch, size_t i)
 	return &patch_insns(patch)[i];
 }
 
-static inline u8 patch_insn_size(const struct patch_struct *patch, size_t i)
+static inline u8 patch_insn_size(const struct patch_struct *patch,
+				 size_t i)
 {
 	assert(i < patch->region_insns_cnt);
 	return patch_insn(patch, i)->size;

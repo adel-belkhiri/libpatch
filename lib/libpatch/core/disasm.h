@@ -17,6 +17,19 @@
 #include "utils/list.h"
 
 /*
+ * Instruction.
+ *
+ * Although we are using Capstone behind the scene, the cs_insn data structure
+ * are very-very heavyweight in term of memory, especially on x86.  Thus, we
+ * keep only the minimal information in this struct.
+ */
+struct insn {
+	u64          address;
+	u16          size;
+	u8           bytes[24];
+};
+
+/*
  * Disassembled function.
  */
 struct dfunc {
@@ -24,7 +37,7 @@ struct dfunc {
 	struct cds_hlist_node hnode;
 	const char           *module;
 	const char           *sym;
-	cs_insn              *insns;
+	struct insn          *insns;
 	s64                  *cfa_offsets;
 	bool                 *cfa_defined;
 	union {
@@ -35,17 +48,6 @@ struct dfunc {
 	u64                   size;
 	struct dfunc_arch     arch;
 };
-
-static inline void acquire_dfunc(struct dfunc *dfunc)
-{
-	++dfunc->ref_cnt;
-}
-
-static inline void release_dfunc(struct dfunc *dfunc)
-{
-	assert(dfunc->ref_cnt > 0);
-	--dfunc->ref_cnt;
-}
 
 extern patch_status init_disasm(void);
 extern void fini_disasm(void);
@@ -76,8 +78,14 @@ static inline void dfunc_down_ref(struct dfunc *dfunc)
 
 extern struct dfunc *lookup_dfunc(uptr addr);
 
+extern cs_insn *make_cs_insn(void);
+extern void drop_cs_insn(cs_insn *insn);
+
+extern void struct_to_cs_insn(struct insn *insn, cs_insn *cs_insn);
+
 /* Arch specific. */
-extern void make_dfunc_arch(struct dfunc *dfunc, struct dfunc_arch *dfunca);
+extern void make_dfunc_arch(struct dfunc *dfunc, struct dfunc_arch *dfunca,
+			    cs_insn *insns, size_t insns_cnt);
 extern void drop_dfunc_arch(struct dfunc_arch *dfunca);
 
 #endif

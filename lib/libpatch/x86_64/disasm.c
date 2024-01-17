@@ -10,16 +10,17 @@
 #include "core/last-error.h"
 #include "utils/buf.h"
 
-void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca)
+void make_dfunc_arch(struct dfunc* dfunc, struct dfunc_arch *dfunca,
+		     cs_insn *insns, size_t insns_cnt)
 {
 	dfunca->touch_extended_states = 0;
 
-	for (size_t i=0; i<dfunc->insns_cnt; ++i) {
+	for (size_t i=0; i<insns_cnt; ++i) {
 
 		cs_detail *detail;
 		cs_insn   *insn;
 
-		insn   = &dfunc->insns[i];
+		insn   = &insns[i];
 		detail = insn->detail;
 
 		assert(detail);
@@ -73,7 +74,7 @@ patch_status arch_get_divert_candidate(const struct dfunc *dfunc, size_t *candid
 		0xf3, 0x0f, 0x1e, 0xfa,
 	};
 
-	const cs_insn *insn = &dfunc->insns[0];
+	struct insn *insn = &dfunc->insns[0];
 
 	if (sizeof(endbr64) == insn->size ||
 	    (0 == memcmp(insn->bytes, endbr64, sizeof(endbr64)))) {

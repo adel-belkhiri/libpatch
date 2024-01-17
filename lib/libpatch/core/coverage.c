@@ -14,6 +14,7 @@
 #include <libpatch/tools.h>
 
 #include "core/api.h"
+#include "core/disasm.h"
 #include "core/dwarf.h"
 #include "core/global.h"
 #include "utils/buf.h"
@@ -25,6 +26,7 @@ static patch_status patch_coverage_json(struct dw_module *mod, FILE *out)
 	struct dw_function **fn;
 	size_t functions_count;
 	size_t f;
+	cs_insn *insn;
 
 	fprintf(out,
 		"{\n"
@@ -38,7 +40,8 @@ static patch_status patch_coverage_json(struct dw_module *mod, FILE *out)
 
 	functions_count = buf_cnt(mod->functions);
 
-	f = 0;
+	f    = 0;
+	insn = make_cs_insn();
 	buf_for_each(fn, mod->functions) {
 
 		struct dfunc *dfunc;
@@ -67,6 +70,7 @@ static patch_status patch_coverage_json(struct dw_module *mod, FILE *out)
 			(*fn)->size);
 
 		fprintf(out, "\t\t\t\"instructions\": [\n");
+
 		for (size_t k=0; k<dfunc->insns_count; ++k) {
 
 			struct patch_struct *patch;
@@ -80,19 +84,21 @@ static patch_status patch_coverage_json(struct dw_module *mod, FILE *out)
 								&patch_coverage_json),
 			};
 
+			struct_to_cs_insn(&dfunc->insns[k], insn);
+
 			fprintf(out,
 				"\t\t\t\t{\n"
 				"\t\t\t\t\t\"mnemonic\": \"%s\",\n"
 				"\t\t\t\t\t\"operands\": \"%s\",\n"
 				"\t\t\t\t\t\"bytes\": [ ",
-				dfunc->insns[k].mnemonic,
-				dfunc->insns[k].op_str);
+				insn->mnemonic,
+				insn->op_str);
 
-			for (size_t b=0; b<dfunc->insns[k].size; ++b) {
-				if (b + 1 != dfunc->insns[k].size ) {
-					fprintf(out, "%u, ", dfunc->insns[k].bytes[b]);
+			for (size_t b=0; b<insn->size; ++b) {
+				if (b + 1 != insn->size ) {
+					fprintf(out, "%u, ", insn->bytes[b]);
 				} else {
-					fprintf(out, "%u", dfunc->insns[k].bytes[b]);
+					fprintf(out, "%u", insn->bytes[b]);
 				}
 
 			}
@@ -139,6 +145,8 @@ static patch_status patch_coverage_json(struct dw_module *mod, FILE *out)
 		++f;
 	}
 
+	drop_cs_insn(insn);
+
 	fprintf(out, "\t]\n}\n");
 
 	return PATCH_OK;
@@ -149,6 +157,7 @@ static patch_status patch_coverage_sexp(struct dw_module *mod, FILE *out)
 	struct dw_function **fn;
 	size_t functions_count;
 	size_t f;
+	cs_insn *insn;
 
 	fprintf(out,
 		"(module\n"
@@ -163,7 +172,8 @@ static patch_status patch_coverage_sexp(struct dw_module *mod, FILE *out)
 
 	functions_count = buf_cnt(mod->functions);
 
-	f = 0;
+	f    = 0;
+	insn = make_cs_insn();
 	buf_for_each(fn, mod->functions) {
 
 		struct dfunc *dfunc;
@@ -207,21 +217,23 @@ static patch_status patch_coverage_sexp(struct dw_module *mod, FILE *out)
 								&patch_coverage_json),
 			};
 
+			struct_to_cs_insn(&dfunc->insns[k], insn);
+
 			fprintf(out,
 				"    (instruction\n"
 				"     #:mnemonic \"%s\"\n"
 				"     #:operands \"%s\"\n"
 				"     #:bytes #vu8(",
-				dfunc->insns[k].mnemonic,
-				dfunc->insns[k].op_str);
+				insn->mnemonic,
+				insn->op_str);
 
-			for (size_t b=0; b<dfunc->insns[k].size; ++b) {
+			for (size_t b=0; b<insn->size; ++b) {
 
 				if (b) {
 					fputc(' ', out);
 				}
 
-				fprintf(out, "%u", dfunc->insns[k].bytes[b]);
+				fprintf(out, "%u", insn->bytes[b]);
 			}
 
 			fprintf(out, ")\n");
@@ -261,6 +273,7 @@ static patch_status patch_coverage_sexp(struct dw_module *mod, FILE *out)
 
 		++f;
 	}
+	drop_cs_insn(insn);
 
 	return PATCH_OK;
 }

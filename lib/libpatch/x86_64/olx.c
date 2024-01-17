@@ -460,290 +460,289 @@ static void ensure_at_least_free(const free_set regs_free, size_t cnt)
 	assert(total >= cnt);
 }
 
-static void phase1(cs_insn *insns, size_t insns_cnt, uptr continuation,
-		   u16 *offsets,
-		   bv_t *disps, bv_t *ilist, bv_t *dlist,
-		   const struct probe_descriptor *olx_descriptor)
+static void phase1(cs_insn *insn,
+		   u16 *offset,
+		   bv_t *disps, bv_t *ilist, bv_t *dlist)
 {
-	for (size_t i=0; i<insns_cnt; ++i) {
+	cs_detail *detail;
+	cs_x86    *x86;
 
-		cs_insn   *insn;
-		cs_detail *detail;
-		cs_x86    *x86;
+	bool is_relative_branch;
+	bool is_call;
+	bool is_jump;
+	bool is_ret;
 
-		bool is_relative_branch;
-		bool is_call;
-		bool is_jump;
-		bool is_ret;
+	(void)is_jump;
+	(void)is_ret;
 
-		(void)is_jump;
-		(void)is_ret;
+	/* This should not be a problem if correctly initialized. */
+	assert(insns->detail);
 
-		/* This should not be a problem if correctly initialized. */
-		assert(insns[i].detail);
+	*offset = ilist->size;
 
-		offsets[i] = ilist->size;
+	detail             = insn->detail;
+	x86                = &detail->x86;
+	is_relative_branch = false;
+	is_call            = false;
+	is_jump            = false;
+	is_ret             = false;
 
-		insn               = &insns[i];
-		detail             = insn->detail;
-		x86                = &detail->x86;
-		is_relative_branch = false;
-		is_call            = false;
-		is_jump            = false;
-		is_ret             = false;
 
-		for (size_t gi=0; gi<detail->groups_count; ++gi) {
+	for (size_t gi=0; gi<detail->groups_count; ++gi) {
 
-			switch (detail->groups[gi]) {
-			case CS_GRP_JUMP:
-				is_jump = true;
-				break;
+		switch (detail->groups[gi]) {
+		case CS_GRP_JUMP:
+			is_jump = true;
+			break;
 
-			case CS_GRP_CALL:
-				is_call = true;
-				break;
+		case CS_GRP_CALL:
+			is_call = true;
+			break;
 
-			case CS_GRP_RET:
-				is_ret = true;
-				break;
+		case CS_GRP_RET:
+			is_ret = true;
+			break;
 
-			case CS_GRP_BRANCH_RELATIVE:
-				is_relative_branch = true;
-				break;
+		case CS_GRP_BRANCH_RELATIVE:
+			is_relative_branch = true;
+			break;
 
-			default:
-				break;
-			}
-		}
-
-		/*
-		 * So we have a relative branching here.
-		 *
-		 * We need to calculate the absolute target and then do an
-		 * absolute jump instead.
-		 *
-		 * Since we're going out of the OLX buffer, this really need to
-		 * be the last instruction of the instrumented region.
-		 */
-		if (is_relative_branch) {
-
-			uptr source;
-			uptr target;
-
-			assert(1 == x86->op_count);
-			assert(X86_OP_IMM == x86->operands[0].type);
-
-			/* NOTE:  Capstone calculate the target for us.*/
-			target = x86->operands[0].imm;
-			source = insn->address;
-
-			/* We have to emulate the call. */
-			if (is_call) {
-				push_call(disps, ilist, dlist, source, target);
-				continue;
-			}
-
-			switch (x86->opcode[0]) {
-			case 0xe9:
-			case 0xeb:
-				push_abs_jump(disps, ilist, dlist, target);
-				break;
-			case 0xe0: /* loops */
-			case 0xe1:
-			case 0xe2:
-			case 0xe3:
-				push_loop(disps, ilist, dlist,
-					  x86->opcode[0], target);
-				break;
-			default: /* conditionals */
-				push_cond_jump(ilist, x86, JMP8_SIZE);
-				push_rel8_jump(ilist, ABS_JMP_SIZE);
-				push_abs_jump(disps, ilist, dlist, target);
-				break;
-			}
-
-		} else {
-
-			patch_status err;
-			cs_regs	regs_read, regs_write;
-			free_set regs_free;
-			u8 read_count, write_count;
-			u8 rip_access;
-			u8 rsp_access;
-
-			err = regs_access(insn,
-					  regs_read, &read_count,
-					  regs_write, &write_count);
-
-			if (PATCH_OK != err) {
-				/* FIXME */
-				panic("Disassembler error");
-			}
-
-			for (size_t r=0; r<MAX_FREE_REGS; ++r) {
-				regs_free[r] = true;
-			}
-
-			rip_access = CS_AC_INVALID;
-			rsp_access = CS_AC_INVALID;
-
-			for (size_t ri=0; ri<read_count; ++ri) {
-
-				u16 reg = regs_read[ri];
-
-				switch (reg) {
-				case X86_REG_IP: /* fall throught */
-				case X86_REG_EIP:
-				case X86_REG_RIP:
-					assert(CS_AC_INVALID == rip_access);
-					rip_access = CS_AC_READ;
-					break;
-				case X86_REG_SPL: /* fall throught */
-				case X86_REG_SP:  /* fall throught */
-				case X86_REG_ESP: /* fall throught */
-				case X86_REG_RSP:
-					rsp_access = CS_AC_READ;
-					break;
-				case X86_REG_AL:  /* fall through */
-				case X86_REG_AH:  /* fall through */
-				case X86_REG_AX:  /* fall through */
-				case X86_REG_EAX: /* fall through */
-				case X86_REG_RAX:
-					regs_free[0] = false;
-					break;
-				case X86_REG_BPL: /* fall through */
-				case X86_REG_BP:  /* fall through */
-				case X86_REG_EBP: /* fall through */
-				case X86_REG_RBP:
-					regs_free[1] = false;
-					break;
-				case X86_REG_BL:  /* fall through */
-				case X86_REG_BH:  /* fall through */
-				case X86_REG_BX:  /* fall through */
-				case X86_REG_EBX: /* fall through */
-				case X86_REG_RBX:
-					regs_free[2] = false;
-					break;
-				case X86_REG_CL:  /* fall through */
-				case X86_REG_CH:  /* fall through */
-				case X86_REG_CX:  /* fall through */
-				case X86_REG_ECX: /* fall through */
-				case X86_REG_RCX:
-					regs_free[3] = false;
-					break;
-				case X86_REG_DI:  /* fall through */
-				case X86_REG_EDI: /* fall through */
-				case X86_REG_RDI:
-					regs_free[4] = false;
-					break;
-				case X86_REG_DL:  /* fall through */
-				case X86_REG_DH:  /* fall through */
-				case X86_REG_DX:  /* fall through */
-				case X86_REG_EDX: /* fall through */
-				case X86_REG_RDX:
-					regs_free[5] = false;
-					break;
-				default:
-					break;
-				}
-			}
-
-			for (size_t wi=0; wi<write_count; ++wi) {
-
-				u16 reg = regs_write[wi];
-
-				switch (reg) {
-				case X86_REG_IP:  /* fall through */
-				case X86_REG_EIP: /* fall through */
-				case X86_REG_RIP:
-					panic("Is this really possible?");
-					break;
-				case X86_REG_SP:  /* fall through */
-				case X86_REG_ESP: /* fall through */
-				case X86_REG_RSP:
-					rsp_access = CS_AC_WRITE;
-					break;
-				case X86_REG_AL:  /* fall through */
-				case X86_REG_AH:  /* fall through */
-				case X86_REG_AX:  /* fall through */
-				case X86_REG_EAX:
-				case X86_REG_RAX:
-					regs_free[0] = false;
-					break;
-				case X86_REG_BPL: /* fall through */
-				case X86_REG_BP:  /* fall through */
-				case X86_REG_EBP: /* fall through */
-				case X86_REG_RBP:
-					regs_free[1] = false;
-					break;
-				case X86_REG_BL:  /* fall through */
-				case X86_REG_BH:  /* fall through */
-				case X86_REG_BX:  /* fall through */
-				case X86_REG_EBX: /* fall through */
-				case X86_REG_RBX:
-					regs_free[2] = false;
-					break;
-				case X86_REG_CL:  /* fall through */
-				case X86_REG_CH:  /* fall through */
-				case X86_REG_CX:  /* fall through */
-				case X86_REG_ECX: /* fall through */
-				case X86_REG_RCX:
-					regs_free[3] = false;
-					break;
-				case X86_REG_DI:  /* fall through */
-				case X86_REG_EDI: /* fall through */
-				case X86_REG_RDI:
-					regs_free[4] = false;
-					break;
-				case X86_REG_DL:  /* fall through */
-				case X86_REG_DH:  /* fall through */
-				case X86_REG_DX:  /* fall through */
-				case X86_REG_EDX: /* fall through */
-				case X86_REG_RDX:
-					regs_free[5] = false;
-					break;
-				default:
-					break;
-				}
-			}
-
-			switch (rip_access) {
-			case CS_AC_INVALID:
-				push_bytevector(ilist, insn->bytes, insn->size);
-				break;
-			case CS_AC_READ:
-				switch (insn->id) {
-				case X86_INS_PUSH: /* push DISP(%rip) */
-					push_rip_push(ilist, insn);
-					break;
-				case X86_INS_JMP: /* jmp DISP(%rip) */
-					push_rip_jmp(ilist, insn);
-					break;
-				case X86_INS_CALL: /* call DISP(%rip) */
-					push_rip_call(ilist, insn);
-					break;
-				default:
-					switch (rsp_access) {
-					case CS_AC_INVALID:
-					case CS_AC_WRITE:
-						ensure_at_least_free(regs_free, 1);
-						push_rip_generic(ilist, insn, regs_free);
-						break;
-					case CS_AC_READ:
-						ensure_at_least_free(regs_free, 2);
-						push_rip_read_rsp(ilist, insn, regs_free);
-						break;
-					}
-
-					break;
-				}
-				break;
-			default:
-				break;
-			}
+		default:
+			break;
 		}
 	}
 
+	/*
+	 * So we have a relative branching here.
+	 *
+	 * We need to calculate the absolute target and then do an
+	 * absolute jump instead.
+	 *
+	 * Since we're going out of the OLX buffer, this really need to
+	 * be the last instruction of the instrumented region.
+	 */
+	if (is_relative_branch) {
+
+		uptr source;
+		uptr target;
+
+		assert(1 == x86->op_count);
+		assert(X86_OP_IMM == x86->operands[0].type);
+
+		/* NOTE:  Capstone calculate the target for us.*/
+		target = x86->operands[0].imm;
+		source = insn->address;
+
+		/* We have to emulate the call. */
+		if (is_call) {
+			push_call(disps, ilist, dlist, source, target);
+			return;
+		}
+
+		switch (x86->opcode[0]) {
+		case 0xe9:
+		case 0xeb:
+			push_abs_jump(disps, ilist, dlist, target);
+			break;
+		case 0xe0: /* loops */
+		case 0xe1:
+		case 0xe2:
+		case 0xe3:
+			push_loop(disps, ilist, dlist,
+				  x86->opcode[0], target);
+			break;
+		default: /* conditionals */
+			push_cond_jump(ilist, x86, JMP8_SIZE);
+			push_rel8_jump(ilist, ABS_JMP_SIZE);
+			push_abs_jump(disps, ilist, dlist, target);
+			break;
+		}
+
+	} else {
+
+		patch_status err;
+		cs_regs	regs_read, regs_write;
+		free_set regs_free;
+		u8 read_count, write_count;
+		u8 rip_access;
+		u8 rsp_access;
+
+		err = regs_access(insn,
+				  regs_read, &read_count,
+				  regs_write, &write_count);
+
+		if (PATCH_OK != err) {
+			/* FIXME */
+			panic("Disassembler error");
+		}
+
+		for (size_t r=0; r<MAX_FREE_REGS; ++r) {
+			regs_free[r] = true;
+		}
+
+		rip_access = CS_AC_INVALID;
+		rsp_access = CS_AC_INVALID;
+
+		for (size_t ri=0; ri<read_count; ++ri) {
+
+			u16 reg = regs_read[ri];
+
+			switch (reg) {
+			case X86_REG_IP: /* fall throught */
+			case X86_REG_EIP:
+			case X86_REG_RIP:
+				assert(CS_AC_INVALID == rip_access);
+				rip_access = CS_AC_READ;
+				break;
+			case X86_REG_SPL: /* fall throught */
+			case X86_REG_SP:  /* fall throught */
+			case X86_REG_ESP: /* fall throught */
+			case X86_REG_RSP:
+				rsp_access = CS_AC_READ;
+				break;
+			case X86_REG_AL:  /* fall through */
+			case X86_REG_AH:  /* fall through */
+			case X86_REG_AX:  /* fall through */
+			case X86_REG_EAX: /* fall through */
+			case X86_REG_RAX:
+				regs_free[0] = false;
+				break;
+			case X86_REG_BPL: /* fall through */
+			case X86_REG_BP:  /* fall through */
+			case X86_REG_EBP: /* fall through */
+			case X86_REG_RBP:
+				regs_free[1] = false;
+				break;
+			case X86_REG_BL:  /* fall through */
+			case X86_REG_BH:  /* fall through */
+			case X86_REG_BX:  /* fall through */
+			case X86_REG_EBX: /* fall through */
+			case X86_REG_RBX:
+				regs_free[2] = false;
+				break;
+			case X86_REG_CL:  /* fall through */
+			case X86_REG_CH:  /* fall through */
+			case X86_REG_CX:  /* fall through */
+			case X86_REG_ECX: /* fall through */
+			case X86_REG_RCX:
+				regs_free[3] = false;
+				break;
+			case X86_REG_DI:  /* fall through */
+			case X86_REG_EDI: /* fall through */
+			case X86_REG_RDI:
+				regs_free[4] = false;
+				break;
+			case X86_REG_DL:  /* fall through */
+			case X86_REG_DH:  /* fall through */
+			case X86_REG_DX:  /* fall through */
+			case X86_REG_EDX: /* fall through */
+			case X86_REG_RDX:
+				regs_free[5] = false;
+				break;
+			default:
+				break;
+			}
+		}
+
+		for (size_t wi=0; wi<write_count; ++wi) {
+
+			u16 reg = regs_write[wi];
+
+			switch (reg) {
+			case X86_REG_IP:  /* fall through */
+			case X86_REG_EIP: /* fall through */
+			case X86_REG_RIP:
+				panic("Is this really possible?");
+				break;
+			case X86_REG_SP:  /* fall through */
+			case X86_REG_ESP: /* fall through */
+			case X86_REG_RSP:
+				rsp_access = CS_AC_WRITE;
+				break;
+			case X86_REG_AL:  /* fall through */
+			case X86_REG_AH:  /* fall through */
+			case X86_REG_AX:  /* fall through */
+			case X86_REG_EAX:
+			case X86_REG_RAX:
+				regs_free[0] = false;
+				break;
+			case X86_REG_BPL: /* fall through */
+			case X86_REG_BP:  /* fall through */
+			case X86_REG_EBP: /* fall through */
+			case X86_REG_RBP:
+				regs_free[1] = false;
+				break;
+			case X86_REG_BL:  /* fall through */
+			case X86_REG_BH:  /* fall through */
+			case X86_REG_BX:  /* fall through */
+			case X86_REG_EBX: /* fall through */
+			case X86_REG_RBX:
+				regs_free[2] = false;
+				break;
+			case X86_REG_CL:  /* fall through */
+			case X86_REG_CH:  /* fall through */
+			case X86_REG_CX:  /* fall through */
+			case X86_REG_ECX: /* fall through */
+			case X86_REG_RCX:
+				regs_free[3] = false;
+				break;
+			case X86_REG_DI:  /* fall through */
+			case X86_REG_EDI: /* fall through */
+			case X86_REG_RDI:
+				regs_free[4] = false;
+				break;
+			case X86_REG_DL:  /* fall through */
+			case X86_REG_DH:  /* fall through */
+			case X86_REG_DX:  /* fall through */
+			case X86_REG_EDX: /* fall through */
+			case X86_REG_RDX:
+				regs_free[5] = false;
+				break;
+			default:
+				break;
+			}
+		}
+
+		switch (rip_access) {
+		case CS_AC_INVALID:
+			push_bytevector(ilist, insn->bytes, insn->size);
+			break;
+		case CS_AC_READ:
+			switch (insn->id) {
+			case X86_INS_PUSH: /* push DISP(%rip) */
+				push_rip_push(ilist, insn);
+				break;
+			case X86_INS_JMP: /* jmp DISP(%rip) */
+				push_rip_jmp(ilist, insn);
+				break;
+			case X86_INS_CALL: /* call DISP(%rip) */
+				push_rip_call(ilist, insn);
+				break;
+			default:
+				switch (rsp_access) {
+				case CS_AC_INVALID:
+				case CS_AC_WRITE:
+					ensure_at_least_free(regs_free, 1);
+					push_rip_generic(ilist, insn, regs_free);
+					break;
+				case CS_AC_READ:
+					ensure_at_least_free(regs_free, 2);
+					push_rip_read_rsp(ilist, insn, regs_free);
+					break;
+				}
+
+				break;
+			}
+			break;
+		default:
+			break;
+		}
+	}
+}
+
+static void phase2(uptr continuation, const struct probe_descriptor *olx_descriptor,
+		   bv_t *disps, bv_t *ilist, bv_t *dlist)
+{
 	if (olx_descriptor) {
 
 		u8 skip_redzone[] = {
@@ -778,7 +777,7 @@ static void phase1(cs_insn *insns, size_t insns_cnt, uptr continuation,
 	}
 }
 
-static void phase2(bv_t *dispsbv, bv_t *ilist)
+static void phase3(bv_t *dispsbv, bv_t *ilist)
 {
 	size_t cnt;
 	struct resolve *resolves;
@@ -820,7 +819,7 @@ static void merge(bv_t *ilist, bv_t *dlist, uptr *olx_addr, size_t *olx_size)
 	*olx_size = size;
 }
 
-void make_olx(cs_insn *insns, size_t insns_cnt,
+void make_olx(struct insn *insns, size_t insns_cnt,
 	      uptr k,
 	      u16 *offsets,
 	      uptr *olx_addr,
@@ -830,19 +829,29 @@ void make_olx(cs_insn *insns, size_t insns_cnt,
 	bv_t *displacements;
 	bv_t *instruction_list;
 	bv_t *data_list;
+	cs_insn *insn;
 
 	displacements    = make_bytevector(16 * sizeof(size_t));
 	instruction_list = make_bytevector(16);
 	data_list        = make_bytevector(16);
 
-	phase1(insns, insns_cnt, k,
-	       offsets,
+	insn = make_cs_insn();
+	for (size_t i=0; i<insns_cnt; ++i) {
+		struct_to_cs_insn(&insns[i], insn);
+		phase1(insn,
+		       &offsets[i],
+		       displacements,
+		       instruction_list,
+		       data_list);
+	}
+	drop_cs_insn(insn);
+
+	phase2(k, olx_descriptor,
 	       displacements,
 	       instruction_list,
-	       data_list,
-	       olx_descriptor);
+	       data_list);
 
-	phase2(displacements, instruction_list);
+	phase3(displacements, instruction_list);
 
 	merge(instruction_list, data_list, olx_addr, olx_size);
 

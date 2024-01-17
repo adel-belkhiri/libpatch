@@ -141,7 +141,8 @@ static patch_status get_candidates_absolute(uptr addr,
 	buf_new(candidates);
 
 	for (size_t k=0; k<dfunc->insns_count; ++k) {
-		const cs_insn *insn = &dfunc->insns[k];
+
+		const struct insn *insn = &dfunc->insns[k];
 
 		if (insn->address == addr) {
 			buf_push(candidates, &k);
@@ -198,8 +199,7 @@ static patch_status get_candidates_range(uptr lower, uptr upper,
 
 	for (size_t k=0; k<dfunc->insns_count; ++k) {
 
-		const cs_insn *insn = &dfunc->insns[k];
-		uptr addr           = insn->address;
+		uptr addr = dfunc->insns[k].address;
 
 		if (addr < lower) {
 			continue;
@@ -267,9 +267,9 @@ static patch_status get_candidates_neighbourhood(uptr lower, uptr around, uptr u
 	 */
 	for (size_t k=0; k<dfunc->insns_count; ++k) {
 
-		const cs_insn *insn = &dfunc->insns[k];
-		uptr head           = insn->address;
-		uptr tail           = head + insn->size;
+		const struct insn *insn = &dfunc->insns[k];
+		uptr head               = insn->address;
+		uptr tail               = head + insn->size;
 
 		if (head <= around && around < tail) {
 			switch (direction) {
@@ -291,8 +291,7 @@ static patch_status get_candidates_neighbourhood(uptr lower, uptr around, uptr u
 found_around_point:
 	for (size_t k=0; k<around_k; ++k) {
 
-		const cs_insn *insn = &dfunc->insns[k];
-		uptr addr           = insn->address;
+		uptr addr = dfunc->insns[k].address;
 
 		if (addr < lower) {
 			continue;
@@ -307,8 +306,7 @@ found_around_point:
 
 	for (size_t k=around_k+1; k<dfunc->insns_count; ++k) {
 
-		const cs_insn *insn = &dfunc->insns[k];
-		uptr addr           = insn->address;
+		uptr addr = dfunc->insns[k].address;
 
 		if (addr <= around) {
 			panic("bad logic of finding around point");
@@ -378,8 +376,7 @@ static patch_status get_candidates_sequence(uptr *addresses,
 
 		for (size_t ki=0; ki<dfunc->insns_count; ++ki) {
 
-			const cs_insn *insn = &dfunc->insns[ki];
-			uptr addr           = insn->address;
+			uptr addr = dfunc->insns[ki].address;
 
 			/* Aligned on instruction? */
 			if (addr == try_addr) {

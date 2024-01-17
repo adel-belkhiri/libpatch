@@ -117,7 +117,7 @@ static void store_jmp(uptr at)
  *
  * To add an instruction that is not patchable, add a FORBID definition.
  */
-static bool is_insn_patchable(const cs_insn *insn)
+static bool is_insn_patchable(const struct insn *insn)
 {
 
 #define FORBID(NAME, BYTES...)					\
@@ -154,7 +154,7 @@ static void compute_restored_region(struct patch_struct *patch)
 
 	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
 
-		cs_insn *insn = patch_insn(patch, k);
+		struct insn *insn = patch_insn(patch, k);
 
 		memcpy(region, insn->bytes, insn->size);
 
@@ -870,7 +870,7 @@ static void compute_patch_window(struct patch_struct *patch, size_t nop_pad)
 	total_size = patch_insn_size(patch, 0) - nop_pad;
 
 	for (i=1; i<max_i && total_size < CALL_INSN_SIZE; ++i) {
-		cs_insn *insn = patch_insn(patch, i);
+		struct insn *insn = patch_insn(patch, i);
 		if (!is_insn_patchable(insn)) {
 			break;
 		}
@@ -1125,7 +1125,7 @@ static bool do_try_alias(struct patch_struct *patch, size_t padding)
 
 	for (size_t i=1; i<patch->region_insns_cnt; ++i) {
 
-		cs_insn *insn = patch_insn(patch, i);
+		struct insn *insn = patch_insn(patch, i);
 
 		for (size_t j=0; j<insn->size; ++j) {
 
@@ -1181,7 +1181,7 @@ static bool do_try_punning(struct patch_struct *patch, size_t padding)
 
 	for (size_t i=1; i<patch->region_insns_cnt && k < ARCH_JMP_PATTERN_BYTE_CNT; ++i) {
 
-		const cs_insn *insn;
+		const struct insn *insn;
 
 		insn = patch_insn(patch, i);
 

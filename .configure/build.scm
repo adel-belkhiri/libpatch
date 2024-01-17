@@ -306,7 +306,7 @@
    #:type boolean?))
 
 (define header-regex
-  (make-regexp "[^ ]+\\.h"))
+  (make-regexp "[^ ]+\\.(h|hpp)$"))
 
 (define-method (initialize (this <c-object>) . initargs)
   (next-method)

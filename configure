@@ -34,6 +34,7 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
              "Unknown variable")))))))
 
 (define dyninst-allowed? #t)
+(define liteinst-allowed? #t)
 (define lttng-allowed? #t)
 
 (define* (has-dyninst? #:key packages #:allow-other-keys)
@@ -41,6 +42,12 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
    dyninst-allowed?
    (package-exists?
     (assoc-ref packages "dyninst"))))
+
+(define* (has-liteinst? #:key packages #:allow-other-keys)
+  (and
+   liteinst-allowed?
+   (package-exists?
+    (assoc-ref packages "liteinst"))))
 
 (define* (has-lttng-ust? #:key packages #:allow-other-keys)
   (and
@@ -82,6 +89,21 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
            (set! (package-exists? this) exists?)
            (when exists?
              (set! (package-libs-only-l this) "-ldyninstAPI")
+             (set! (package-libs-only-L this)
+                   (string-append "-L" (dirname lib)))
+             (set! (package-cflags-only-I this)
+                   (string-append "-I" (dirname header)))))))
+      (required? #f))
+     (package
+      (name "liteinst")
+      (resolver
+       (lambda (this)
+         (let* ((lib (find-library "libliteinst.so"))
+                (header (find-header "liteinst.hpp"))
+                (exists? (and lib header #t)))
+           (set! (package-exists? this) exists?)
+           (when exists?
+             (set! (package-libs-only-l this) "-lliteinst")
              (set! (package-libs-only-L this)
                    (string-append "-L" (dirname lib)))
              (set! (package-cflags-only-I this)
@@ -129,6 +151,9 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
        (name "has-dyninst")
        (value has-dyninst?))
       (variable
+       (name "has-liteinst")
+       (value has-liteinst?))
+      (variable
        (name "environ")
        (value (delay (environ)))))
      %standard-directory-variables))
@@ -163,6 +188,10 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
        (switch "without-dyninst")
        (synopsis "disable any usage of Dyninst for benchmarking")
        (action (lambda _ (set! dyninst-allowed? #f))))
+      (option
+       (switch "without-liteinst")
+       (synopsis "disable any usage of LiteInst for benchmarking")
+       (action (lambda _ (set! liteinst-allowed? #f))))
       (option
        (switch "without-benchmarks")
        (synopsis "do not compile benchmarks")

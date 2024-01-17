@@ -28,7 +28,9 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
     "dyninst"
     "dyninst-ret"
     "gdb"
-    "uftrace"))
+    "uftrace"
+    "liteinst"
+    "liteinst-ret"))
 
 (define micro-benchmark-program
   (find-binary "micro"))
@@ -38,6 +40,9 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 
 (define micro-benchmark-for-gdb
   (find-binary "micro-for-gdb"))
+
+(define micro-benchmark-for-liteinst
+  (find-binary "micro-liteinst"))
 
 (define dyninst-wrapper
   (find-binary "dyninst"))
@@ -144,6 +149,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                            name
                            micro-benchmark-for-dyninst
                            "base" loop thread)))
+    ((or "liteinst" "liteinst-ret")
+     (run-benchmark% (list micro-benchmark-for-liteinst name loop thread)))
     ("gdb"
      (let ((gdbserver:port 55555))
        (run-benchmark%

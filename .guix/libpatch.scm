@@ -19,9 +19,11 @@
   #:use-module (gnu packages llvm)
   #:use-module (gnu packages package-management)
   #:use-module (gnu packages pkg-config)
+  #:use-module (gnu packages python)
   #:use-module (gnu packages tex)
   #:use-module (gnu packages texinfo)
   #:use-module (guix build utils)
+  #:use-module (guix build-system cmake)
   #:use-module (guix build-system gnu)
   #:use-module (guix git-download)
   #:use-module (guix gexp)
@@ -138,3 +140,36 @@ char *symbol_demangle(const char *symName, int includeParams)
 	return strdup(symName);
 }
 ")))))))))))
+
+(define-public liteinst
+  (let ((commit "a4429365c37e295d9afb0f484951bf3f4fc3fd53")
+        (revision "1"))
+    (package
+      (name "liteinst")
+      (version (git-version "1.0" revision commit))
+      (source (origin
+                (method git-fetch)
+                (uri (git-reference
+                      (url "https://github.com/oldiob/liteinst.git")
+                      (commit commit)))
+                (file-name (git-file-name name version))
+                (sha256
+                 (base32
+                  "0bp52n66385giib7i55q60h045fzwca5a1dd18hpm9793mwmb873"))))
+      (build-system gnu-build-system)
+      (arguments
+       `(#:tests? #f
+         #:make-flags
+         (list
+          (string-append "PREFIX=" (assoc-ref %outputs "out"))
+          "CC=gcc"
+          "CXX=g++"
+          "CFLAGS=-O2 -g")
+         #:phases
+         (modify-phases %standard-phases
+           (delete 'configure))))
+      (synopsis "")
+      (description "")
+      (home-page "")
+      (license (list license:asl2.0))
+      (supported-systems (list "x86_64-linux" "aarch64-linux-gnu")))))

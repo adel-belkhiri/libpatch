@@ -156,10 +156,18 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
               (lambda ()
                 (printf "Running Libpatch benchmark ..\n")
                 (monitor-command-rss-usage
-                 "memory-usage" min-dummy max-dummy)))))
-    `(("dyninst" . ,dyninst)
-      ("gdb" . ,gdb)
-      ("libpatch" . ,libpatch))))
+                 "memory-usage" min-dummy max-dummy))))
+            (liteinst
+             (with-cgroup
+              "liteinst"
+              (lambda ()
+                (printf "Running LiteInst benchmark ..\n")
+                (monitor-command-rss-usage
+                 "memory-usage-liteinst" min-dummy max-dummy)))))
+    `(("dyninst"  . ,dyninst)
+      ("gdb"      . ,gdb)
+      ("libpatch" . ,libpatch)
+      ("liteinst" . ,liteinst))))
 
 (define (make-plot-script output series)
   (let ((script (make-tmpfile)))

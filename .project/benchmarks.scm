@@ -1,5 +1,6 @@
 (define (make-benchmarks source extra-inputs extra-libs)
   (list
+   ;; For Libpatch.
    (c-binary
     (enabled? conf:build-benchmarks)
     (inputs (cons* source libpatch extra-inputs))
@@ -9,6 +10,7 @@
    (let ((source (string-append
                   (string-drop-right source 2)
                   "-no-patch.c")))
+     ;; For GDB.
      (c-binary
       (enabled? conf:build-benchmarks)
       (inputs (cons source extra-inputs))
@@ -22,6 +24,7 @@
    (let ((source (string-append
                   (string-drop-right source 2)
                   "-no-patch.c")))
+     ;; For Dyninst.
      (c-binary
       (enabled? (and conf:build-benchmarks conf:has-dyninst))
       (inputs (cons source extra-inputs))
@@ -31,7 +34,23 @@
        (string-replace-substring
         source
         "-no-patch.c"
-        "-for-dyninst"))))))
+        "-for-dyninst"))))
+   (let ((source (string-append
+                  (string-drop-right source 2)
+                  "-liteinst.cpp")))
+     ;; For LiteInst.
+     (parameterize ((base-cppflags '()))
+       (c++-binary
+        (enabled? (and conf:build-benchmarks conf:has-liteinst))
+        (inputs (cons source extra-inputs))
+        (external-dependencies
+         (list conf:liteinst))
+        (cflags (list "-Wno-reorder"
+                      "-Wno-pointer-arith"))
+        (ldflags (list "-rdynamic"))
+        (libs extra-libs)
+        (output
+         (string-drop-right source 4)))))))
 
 (define benchmark-dummy
   (generate-file

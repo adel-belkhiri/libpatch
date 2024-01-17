@@ -286,7 +286,10 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                        "gdb-throughput"
                        (find-binary "throughput-for-gdb")))
      ("libpatch" .
-      ,(run-benchmark% "libpatch" "libpatch" "throughput")))))
+      ,(run-benchmark% "libpatch" "libpatch" "throughput"))
+     ("liteinst" .
+      ,(run-benchmark% "liteinst" "liteinst"
+                       (find-binary "throughput-liteinst"))))))
 
 (define *terminal-formats*
   '(("png" . "pngcairo")

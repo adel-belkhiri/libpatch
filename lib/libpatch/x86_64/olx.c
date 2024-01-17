@@ -476,7 +476,7 @@ static void phase1(cs_insn *insn,
 	(void)is_ret;
 
 	/* This should not be a problem if correctly initialized. */
-	assert(insns->detail);
+	assert(insn->detail);
 
 	*offset = ilist->size;
 

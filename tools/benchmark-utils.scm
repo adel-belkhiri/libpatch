@@ -59,13 +59,13 @@
               long-name)
           require-arg?
           optional-arg?
-          (lambda (option name value options args)
-            (values
-             (acons
-              (string->symbol long-name)
-              (transform value)
-              options)
-             args))))
+          (lambda (option name value options . args)
+            (apply values
+                   (acons
+                    (string->symbol long-name)
+                    (transform value)
+                    options)
+                   args))))
 
 (define-syntax-rule (with-environment ((name value) ...) expr expr* ...)
   (dynamic-wind

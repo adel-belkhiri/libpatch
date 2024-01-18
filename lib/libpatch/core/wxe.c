@@ -6,7 +6,9 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -37,6 +39,17 @@ static struct map *maps_list;
 #define ALLOC_PAGE_FLAGS						\
 	(ALLOC_PAGE_WXORX | ALLOC_PAGE_FIXED | ALLOC_PAGE_HIJACK)
 
+static bool is_module_main_program(const char *path)
+{
+	char self_exe[PATH_MAX];
+
+	if (NULL == realpath("/proc/self/exe", self_exe)) {
+		panic("could not resolve /proc/self/exe - %m");
+	}
+
+	return streq(self_exe, path);
+}
+
 static void make_map(void *executable, u64 size, off_t offset, const char *path)
 {
 	struct map *map;
@@ -51,11 +64,21 @@ static void make_map(void *executable, u64 size, off_t offset, const char *path)
 	if (path) {
 		/* This ought to prevent other from unloading the pages. */
 		handle = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
-		/*
-		 * FIXME: This is possible and we should not panic!
-		 */
+
 		if (!handle) {
-			panic("failed to dlopen() module: %s", path);
+
+			if (is_module_main_program(path)) {
+				handle = dlopen(NULL, RTLD_LAZY | RTLD_NOLOAD);
+			}
+
+
+			/*
+			 * FIXME: This is possible and we should not panic!
+			 */
+			if (!handle){
+				panic("failed to dlopen() module: %s - %s",
+				      path, dlerror());
+			}
 		}
 
 		/* This ought to prevent the kernel from deleting the anode. */

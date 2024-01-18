@@ -23,7 +23,7 @@ struct map {
 	struct map *next;
 	void       *writable;
 	void       *executable;
-	char       *path;
+	int         fd;
 	void       *handle;
 	u64         size;
 	off_t       offset;
@@ -260,7 +260,7 @@ void wxe_report(void *ex, void *wr, size_t size)
 	map->handle     = NULL;
 	map->executable = ex;
 	map->writable   = wr;
-	map->path       = NULL;
+	map->fd         = -1;
 	map->size       = size;
 	map->offset     = 0;
 
@@ -281,11 +281,11 @@ static void dump_map(struct map *map, FILE *fp)
 	}
 
 	fprintf(fp,
-		"\t#:path        %s\n"
+		"\t#:fd          %d\n"
 		"\t#:path-offset 0x%jx\n"
 		"\t#:executable  %p-%p\n"
 		"\t#:writable    %p-%p\n",
-		map->path,
+		map->fd,
 		cast(intmax_t, map->offset),
 		map->executable, map->executable + map->size,
 		map->writable, map->writable + map->size);

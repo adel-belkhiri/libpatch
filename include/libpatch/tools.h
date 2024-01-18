@@ -20,4 +20,6 @@ extern patch_status patch_resolve(const char *module, const char *function,
 extern patch_status patch_coverage(const char *module, int out,
 				   enum patch_coverage_format fmt);
 
+extern patch_status patch_integrity(void);
+
 #endif /* LIBPATCH_TOOLS_H */

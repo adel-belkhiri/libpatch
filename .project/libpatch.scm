@@ -33,6 +33,7 @@
    "lib/libpatch/core/gc.c"
    "lib/libpatch/core/global.c"
    "lib/libpatch/core/init.c"
+   "lib/libpatch/core/integrity.c"
    "lib/libpatch/core/last-error.c"
    "lib/libpatch/core/make.c"
    "lib/libpatch/core/olx.c"

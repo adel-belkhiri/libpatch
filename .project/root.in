@@ -100,7 +100,8 @@ exec guile -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e main -s 
     libpatch
     libtest
     libpatch-ftrace
-    libpatch-coverage)
+    libpatch-coverage
+    libpatch-integrity)
    benchmarks
    dyninst-wrappers
    examples

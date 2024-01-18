@@ -61,6 +61,7 @@
     (@gnu instrumentation lttng-ust)
     (@gnu instrumentation uftrace)
     (@gnu less less)
+    (@gnu linux csmith)
     (@gnu linux perf)
     (@gnu linux procps)
     (@gnu linux strace)

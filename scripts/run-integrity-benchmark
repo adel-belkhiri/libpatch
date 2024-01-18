@@ -4,15 +4,28 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
+ ((config) #:prefix conf:)
  (ice-9 exceptions)
+ (ice-9 match)
  (ice-9 popen)
  (ice-9 textual-ports)
  (ice-9 threads)
+ (srfi srfi-1)
+ (srfi srfi-9)
  (srfi srfi-26)
+ (srfi srfi-37)
  (tools benchmark-utils))
 
+(define-record-type <program>
+  (make-program seed path)
+  program?
+  (seed program-seed)
+  (path program-path))
+
 (define includedir
-  (string-append "-I" (getenv "GUIX_ENVIRONMENT") "/include/csmith"))
+  (if conf:has-csmith
+      (string-append "-I" conf:csmith-include-directory)
+      #f))
 
 (define (make-random-program seed)
   (let* ((dst-file (make-tmpfile))
@@ -28,54 +41,138 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
         (close from)
         (close to)
         (for-each waitpid pids)))
-    dst-file-name))
+    (make-program seed dst-file-name)))
 
-(define (run-program program)
-  (let* ((pipe (open-pipe* OPEN_READ "timeout" "2" program))
+(define (run-program . args)
+  ;; We put a timeout of 2 seconds on the execution because programs generated
+  ;; by Csmith can have infinite loops.
+  (let* ((pipe (apply open-pipe* OPEN_READ "timeout" "2" args))
          (line (get-line pipe)))
-    (if (zero? (status:exit-val (close-pipe pipe)))
-        (string->number
-         (string-drop line (1+ (string-rindex line #\space)))
-         16)
-        #f)))
+    (let ((status (close-pipe pipe)))
+      (values
+       status
+       (if (and=> (status:exit-val status) (cut = <> EXIT_SUCCESS))
+           (string->number
+            (string-drop line (1+ (string-rindex line #\space)))
+            16)
+           #f)))))
 
-(define (run-program/uftrace program)
-  (let* ((pipe (open-pipe* OPEN_READ
-                           "uftrace"
-                           "live"
-                           "--force"
-                           "-P" "."
-                           program))
-         (line (get-line pipe)))
-    (if (zero? (status:exit-val (close-pipe pipe)))
-        (string->number
-         (string-drop line (1+ (string-rindex line #\space)))
-         16)
-        #f)))
+(define (validate-random-program program checksum)
+  (call-with-values
+      (lambda ()
+        (run-program "patch-integrity" (program-path program)))
+    (lambda (status output)
+      (cond
+       ((and=> output (cut = <> checksum)) #t)
+       ((and=> (status:exit-val status) (cut = <> 124)) 'timeout)
+       (else
+        (raise-exception
+         (make-exception
+          (make-exception-with-origin (program-seed program))
+          (make-exception-with-irritants
+           `((checksum . ,checksum)
+             (result   . ,output)
+             (status   . ,status)))
+          (make-exception-with-message
+           "checksums mismatch"))))))))
+
+(define (test-random-program program)
+  (call-with-values
+      (lambda () (run-program (program-path program)))
+    (lambda (status output)
+      (when output
+        (validate-random-program program output)))))
 
 (define (run-test seed)
-  (let ((random-program (make-random-program seed)))
+  (let ((program (make-random-program seed)))
     (dynamic-wind
       (const #t)
       (lambda ()
-        (let ((normal-checksum (run-program random-program)))
-          (when normal-checksum
-            (let ((uftrace-checksum (run-program/uftrace random-program)))
-              (unless (and uftrace-checksum (= normal-checksum uftrace-checksum))
-                (raise-exception
-                 (make-exception
-                  (make-exception-with-origin seed)
-                  (make-exception-with-irritants
-                   `((normal . ,normal-checksum)
-                     (uftrace . ,uftrace-checksum)))
-                  (make-exception-with-message
-                   "checksums mismatch"))))))))
+        (test-random-program program))
       (lambda ()
-        (delete-file random-program)))))
+        (delete-file (program-path program))))))
+
+(define (usage exit-value)
+  (format (current-output-port) "\
+Usage: run-integrity-benchmark [OPTIONS] [SEED]
+Run integrity benchmark or test SEED.
+
+OPTIONS:
+  -l, --loops=N            loop N times per thread
+  -h, --help               display this message
+  -r, --random             do not use the default random seed
+  -t, --threads=N          number of parallel thread (default # CPU online)
+")
+  (exit exit-value))
 
 (define (main args)
-  (let lp ((k 1))
-    (let ((seed (random 1000000)))
-      (pk k seed)
-      (run-test seed)
-      (lp (1+ k)))))
+
+  (unless conf:has-csmith
+    (raise-exception
+     (make-exception
+      (make-external-error)
+      (make-exception-with-irritants "csmith")
+      (make-exception-with-message "missing required binary"))))
+
+  (define options
+    (list
+     (option '(#\h "help") #f #f
+             (lambda _ (usage EXIT_SUCCESS)))
+     (make-simple-option "loops"
+                         #:short-name #\l
+                         #:require-arg? #t
+                         #:transform string->number)
+     (make-simple-option "threads"
+                         #:short-name #\t
+                         #:require-arg? #t
+                         #:transform string->number)
+     (option '(#\r "random") #f #f
+             (lambda (option name value . args)
+               (set! *random-state* (random-state-from-platform))
+               (printf "random-state: ~a\n"
+                       (random-state->datum *random-state*))
+               (apply values args)))))
+
+  (sigaction SIGINT
+    (lambda _
+      (when (abort?)
+        (exit EXIT_SUCCESS))))
+
+  (call-with-values
+      (lambda ()
+        (args-fold (cdr args)
+                   options
+                   (lambda (_ name . rest)
+                     (eprintf "Unknown option `~a'.\n" name)
+                     (usage EXIT_FAILURE))
+                   (lambda (operand options seed)
+                     (values options operand))
+                   `((loops . 1000000)
+                     (threads . ,(current-processor-count)))
+                   #f))
+    (lambda (options seed)
+      (if seed
+          (run-test (string->number seed))
+          (let ((N (assq-ref options 'threads))
+                (L (assq-ref options 'loops))
+                (main-thread (current-thread)))
+            (for-each
+             join-thread
+             (unfold
+              (cut = <> N)
+              (lambda _
+                (begin-thread
+                 (with-exception-handler
+                     (lambda (exn)
+                       (system-async-mark
+                        (lambda () (raise-exception exn))
+                        main-thread))
+                   (lambda ()
+                     (let lp ((k 0))
+                       (unless (= k L)
+                         (let ((seed (random 1000000)))
+                           (run-test seed)
+                           (lp (1+ k))))))
+                   #:unwind? #t)))
+              1+
+              0)))))))

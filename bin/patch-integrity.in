@@ -1,0 +1,128 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+(use-modules
+ (ice-9 control)
+ (ice-9 exceptions)
+ (ice-9 format)
+ (ice-9 match)
+ (ice-9 popen)
+ (ice-9 receive)
+ (ice-9 textual-ports)
+ (srfi srfi-1)
+ (srfi srfi-9)
+ (srfi srfi-26)
+ (srfi srfi-37))
+
+(define (get-lib-debug-paths)
+  (string-join
+   (filter file-exists?
+           (or (and=> (getenv "LIBRARY_PATH")
+                      (lambda (paths)
+                        (map (cut string-append <> "/debug")
+                             (string-split paths #\:))))
+               '()))
+   ":" 'infix))
+
+(define (get-ldpreload)
+  (let ((ld-preload (getenv "LD_PRELOAD")))
+    (if ld-preload
+        (string-append "LD_PRELOAD=" ld-preload ":" "libpatch-integrity.so")
+        (string-append "LD_PRELOAD=" "libpatch-integrity.so"))))
+
+(define (integrity% path args debug? perf?)
+  (define ldpreload
+    (get-ldpreload))
+  (apply
+   system*
+   (cond
+    (debug?
+     (cons*
+      "gdb"
+      "--eval-command" "handle SIGPWR noprint pass"
+      "--eval-command" "handle SIGXCPU noprint pass"
+      "--eval-command" "handle SIGILL noprint pass"
+      "--eval-command" (format #f "set exec-wrapper env '~a'" ldpreload)
+      "--args"
+      path
+      args))
+    (perf?
+     (cons*
+      "perf"
+      "record"
+      "--"
+      "env"
+      ldpreload
+      path
+      args))
+    (else
+     (cons*
+      "env"
+      ldpreload
+      path
+      args)))))
+
+(define* (integrity path args #:key debug? perf?)
+  (setenv "LIBPATCH_INTEGRITY_DEBUG_PATH" (get-lib-debug-paths))
+  (or (status:exit-val (integrity% path args debug? perf?))
+      EXIT_FAILURE))
+
+(define (usage exit-value)
+  (format (current-output-port) "\
+Usage: patch-coverage [OPTIONS] PROGRAM [ARGS ...]
+Test integrity of PROGRAM ARGS ...
+
+OPTIONS:
+      --debug              run PROGRAM under gdb(1)
+  -h, --help               display this message
+      --perf               run PROGRAM under perf(1)
+")
+  (exit exit-value))
+
+(define (main args)
+
+  (define (make-enable-option switches symbol)
+    (option switches #f #f
+            (lambda (option name value options args)
+              (values
+               (acons symbol #t options)
+               args))))
+
+  (define (make-simple-option switches symbol)
+    (option switches #t #f
+            (lambda (option name value options args)
+              (values
+               (acons symbol value options)
+               args))))
+
+  (define options
+    (list
+     (option '(#\h "help") #f #f
+             (lambda _
+               (usage EXIT_SUCCESS)))
+     (make-enable-option '("debug") 'debug?)
+     (make-enable-option '("perf") 'perf?)))
+
+  (call-with-values
+      (lambda ()
+        (args-fold (cdr args)
+                   options
+                   (lambda (_ name . rest)
+                     (format (current-error-port)
+                             "Unknown option `~a'.\n" name)
+                     (usage EXIT_FAILURE))
+                   (lambda (operand options args)
+                     (values options (cons operand args)))
+                   '((debug? . #f)
+                     (perf?  . #f))
+                   '()))
+    (lambda (options arguments)
+      (match (reverse arguments)
+        ((program . args)
+         (exit
+          (integrity program args
+                     #:debug? (assq-ref options 'debug?)
+                     #:perf? (assq-ref options 'perf?))))
+        (_ (usage EXIT_FAILURE))))))

@@ -19,6 +19,20 @@
             gnuplot
             print-benchmark/json))
 
+(define-syntax printf
+  (syntax-rules ()
+    ((_ msg)
+     (display msg))
+    ((_ fmt args ...)
+     (format (current-output-port) fmt args ...))))
+
+(define-syntax eprintf
+  (syntax-rules ()
+    ((_ msg)
+     (display msg (current-error-port)))
+    ((_ fmt args ...)
+     (format (current-error-port) fmt args ...))))
+
 ;;; Helpers.
 (define (abort?)
   (printf "Ctrl-C pressed.  Abort benchmark? [y/N] ")
@@ -83,20 +97,6 @@
          (cdr data)
          (+ acc (expt (- (car data) avg) 2))
          (1+ N)))))
-
-(define-syntax printf
-  (syntax-rules ()
-    ((_ msg)
-     (display msg))
-    ((_ fmt args ...)
-     (format (current-output-port) fmt args ...))))
-
-(define-syntax eprintf
-  (syntax-rules ()
-    ((_ msg)
-     (display msg (current-error-port)))
-    ((_ fmt args ...)
-     (format (current-error-port) fmt args ...))))
 
 ;;; REPL
 (define (launch-repl bindings)

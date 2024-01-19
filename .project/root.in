@@ -277,13 +277,15 @@ exec guile -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e main -s 
                "gdb"
                "base"
                "libpatch"
-               "dyninst")
+               "dyninst"
+               "liteinst")
       (system* pre-inst-env
                "run-micro-benchmark"
                "--output=micro-benchmark-lite.png"
                "base"
                "libpatch"
-               "dyninst")
+               "dyninst"
+               "liteinst")
       (system* pre-inst-env
                "run-micro-benchmark"
                "--output=micro-benchmark-ret.png"
@@ -291,14 +293,16 @@ exec guile -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e main -s 
                "uftrace"
                "base"
                "libpatch-ret"
-               "dyninst-ret")
+               "dyninst-ret"
+               "liteinst-ret")
       (system* pre-inst-env
                "run-micro-benchmark"
                "--output=micro-benchmark-ret-lite.png"
                "uftrace"
                "base"
                "libpatch-ret"
-               "dyninst-ret")
+               "dyninst-ret"
+               "liteinst-ret")
 
       (display "Running coverage benchmarks")
       (newline)

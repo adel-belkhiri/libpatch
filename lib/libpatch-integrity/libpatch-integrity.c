@@ -53,7 +53,7 @@ static void init(void)
 
 	ensure_patch(patch_init, options, array_size(options));
 
-	ensure_patch(patch_integrity);
+	ensure_patch(patch_integrity, getenv("LIBPATCH_INTEGRITY_MODULE"));
 }
 
 __attribute__((destructor))

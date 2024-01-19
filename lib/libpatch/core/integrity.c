@@ -98,12 +98,12 @@ static patch_status module_integrity(struct dw_module *mod)
 }
 
 __public
-patch_status patch_integrity(void)
+patch_status patch_integrity(const char *module)
 {
 	API_ENTRY(api_ret);
 	struct dw_module *mod;
 
-	mod = dwarf_find_module(NULL);
+	mod = dwarf_find_module(module);
 
 	if(!mod) {
 		api_ret = push_error(PATCH_ERR_INVAL,

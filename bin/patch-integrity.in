@@ -64,19 +64,22 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
       path
       args)))))
 
-(define* (integrity path args #:key debug? perf?)
+(define* (integrity path args #:key debug? perf? module)
   (setenv "LIBPATCH_INTEGRITY_DEBUG_PATH" (get-lib-debug-paths))
+  (when module
+    (setenv "LIBPATCH_INTEGRITY_MODULE" module))
   (or (status:exit-val (integrity% path args debug? perf?))
       EXIT_FAILURE))
 
 (define (usage exit-value)
   (format (current-output-port) "\
-Usage: patch-coverage [OPTIONS] PROGRAM [ARGS ...]
+Usage: patch-integrity [OPTIONS] PROGRAM [ARGS ...]
 Test integrity of PROGRAM ARGS ...
 
 OPTIONS:
       --debug              run PROGRAM under gdb(1)
   -h, --help               display this message
+  -m, --module=MODULE      test integrity of MODULE instead of executable
       --perf               run PROGRAM under perf(1)
 ")
   (exit exit-value))
@@ -103,7 +106,8 @@ OPTIONS:
              (lambda _
                (usage EXIT_SUCCESS)))
      (make-enable-option '("debug") 'debug?)
-     (make-enable-option '("perf") 'perf?)))
+     (make-enable-option '("perf") 'perf?)
+     (make-simple-option '(#\m "module") 'module)))
 
   (call-with-values
       (lambda ()
@@ -116,13 +120,15 @@ OPTIONS:
                    (lambda (operand options args)
                      (values options (cons operand args)))
                    '((debug? . #f)
-                     (perf?  . #f))
+                     (perf?  . #f)
+                     (module . #f))
                    '()))
     (lambda (options arguments)
       (match (reverse arguments)
         ((program . args)
          (exit
           (integrity program args
+                     #:module (assq-ref options 'module)
                      #:debug? (assq-ref options 'debug?)
                      #:perf? (assq-ref options 'perf?))))
         (_ (usage EXIT_FAILURE))))))

@@ -577,7 +577,7 @@ patch_status patch_gc(uint64_t what, uint64_t policies)
 		diet_olx();
 	}
 
-	if (PATCH_GC_PATCH_SYNC & what) {
+	if (PATCH_GC_PATCH & what) {
 
 		struct pflow **preserved = NULL;
 

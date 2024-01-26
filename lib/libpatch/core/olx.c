@@ -38,6 +38,8 @@
 
 #include <pthread.h>
 
+#include <olx/olx.h>
+
 #include "core/const.h"
 #include "core/gc.h"
 #include "core/global.h"
@@ -230,6 +232,10 @@ static void reclaim_olxs(struct mod_region *regions, size_t regions_cnt)
 
 patch_status init_olx(void)
 {
+	if (OLX_OK != olx_init(NULL, 0)) {
+		return PATCH_ERR_INIT;
+	}
+
 	olx_gc = gc_register_module("olx", reclaim_olxs);
 
 	return PATCH_OK;
@@ -243,6 +249,8 @@ void fini_olx(void)
 	while (*pools) {
 		drop_pool(pools);
 	}
+
+	olx_fini();
 }
 
 /* FIXME: Returning none WXE address. */

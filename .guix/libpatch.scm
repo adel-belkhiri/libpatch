@@ -16,6 +16,7 @@
   #:use-module (gnu packages guile-xyz)
   #:use-module (gnu packages instrumentation)
   #:use-module (gnu packages libunwind)
+  #:use-module (gnu packages linux)
   #:use-module (gnu packages llvm)
   #:use-module (gnu packages package-management)
   #:use-module (gnu packages pkg-config)
@@ -35,6 +36,34 @@
   #:use-module (guix utils)
   #:use-module (srfi srfi-1)
   #:use-module (gnu packages cross-base))
+
+(define-public libolx
+  (package
+    (name "libolx")
+    (version "1.2.1")
+    (source (origin
+              (method git-fetch)
+              (uri (git-reference
+                    (url "https://git.sr.ht/~old/libolx")
+                    (commit (string-append "v" version))))
+              (file-name (git-file-name name version))
+              (sha256
+               (base32
+                "0w3viisl2idxi34ik6s7hbgfv3krr1skhwdifksggqmka0gwv8zh"))))
+    (build-system gnu-build-system)
+    (propagated-inputs
+     (list capstone liburcu))
+    (native-inputs
+     (list
+      csmith
+      elfutils
+      guile-3.0-latest
+      pkg-config
+      zlib))
+    (synopsis "")
+    (description "")
+    (home-page "https://git.sr.ht/~old/libolx")
+    (license (list license:lgpl2.1 license:expat license:gpl3+))))
 
 (define-public libpatch/latest
   (package/inherit libpatch

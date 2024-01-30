@@ -685,8 +685,8 @@ static bool try_acquire_trampoline(struct patch_struct *patch,
 }
 
 static struct probe_descriptor *fill_trampoline_probe(struct patch_struct *patch,
-						     uint handler_tag,
-						     struct probe_descriptor *olx_descriptor)
+						      uint handler_tag,
+						      struct probe_descriptor *olx_descriptor)
 {
 
 	ptrdiff_t off;
@@ -1251,8 +1251,11 @@ static bool try_punning(struct patch_struct *patch)
 
 static bool do_make_patch_arch(struct patch_struct *patch)
 {
-	return (try_fit(patch) ||
-		try_nop_jmp_fit(patch) ||
+	if (patch_insn_size(patch, 0) >= JMP_INSN_SIZE) {
+		return try_fit(patch);
+	}
+
+	return (try_nop_jmp_fit(patch) ||
 		try_nop_jmp(patch) ||
 		try_alias(patch) ||
 		try_punning(patch));

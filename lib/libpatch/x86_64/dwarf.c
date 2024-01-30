@@ -350,7 +350,14 @@ void end_add_module_arch(struct dw_module *mod)
 			break;
 		}
 
-		regions[i].size = bi;
+		/*
+		 * Do not the block if there are valid instruction in it!
+		 */
+		if (bi != max_size) {
+			regions[i].size = 0;
+		} else {
+			regions[i].size = bi;
+		}
 
 		/* Stat block. */
 		{

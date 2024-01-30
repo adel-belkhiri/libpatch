@@ -1,0 +1,59 @@
+(define-module (tests test-integrity)
+  #:use-module ((config) #:prefix conf:)
+  #:use-module (ice-9 exceptions)
+  #:use-module (ice-9 format)
+  #:use-module (ice-9 popen)
+  #:use-module (ice-9 textual-ports)
+  #:use-module (srfi srfi-1)
+  #:use-module (srfi srfi-26)
+  #:use-module (srfi srfi-64)
+  #:use-module (tools list-symbols)
+  #:use-module (tools fs))
+
+(define* (integrity path #:optional (args '()) #:key module)
+  (status:exit-val
+   (system (format #f
+                   "patch-integrity ~@['--module=~a' ~]~a ~{'~a' ~}"
+                   module
+                   path args))))
+
+(let ((test-count 17))
+  (unless conf:build-libpatch-ftrace
+    (test-skip test-count))
+  (test-begin "integrity" test-count))
+
+(define-syntax-rule (test-integrity name rest ...)
+  (test-equal name
+    EXIT_SUCCESS (integrity name rest ...)))
+
+(define-syntax-rule (test-glibc name args ...)
+  (test-integrity name args ...
+                  #:module "libc.so*"))
+
+(test-integrity "make" '("--always-make" "--dry-run"))
+
+(test-integrity "guile" '("--no-auto-compile" "-c"
+                         "(map 1+ (iota 100000000)) (display \"finish\") (newline)")
+                #:module "libguile*")
+
+(test-begin "coreutils" 15)
+
+(test-glibc "date")
+(test-glibc "df")
+(test-glibc "dir")
+(test-glibc "env")
+(test-glibc "hostid")
+(test-glibc "id")
+(test-glibc "ls")
+(test-glibc "nproc")
+(test-glibc "printenv")
+(test-glibc "sync")
+(test-glibc "uname" '("--all"))
+(test-glibc "users")
+(test-glibc "vdir")
+(test-glibc "who")
+(test-glibc "whoami")
+
+(test-end "coreutils")
+
+(test-end "integrity")

@@ -6,6 +6,8 @@
  * integrity.c - patch_integrity(3) implementation.
  */
 
+#include <fnmatch.h>
+
 #include "core/api.h"
 #include "core/dwarf.h"
 #include "core/last-error.h"
@@ -36,7 +38,7 @@ static void instrument_function_at(struct dfunc *dfunc, size_t k,
 			  dfunc,
 			  &exec_model,
 			  PATCH_ABI_OS,
-			  true,
+			  false,
 			  &patch);
 }
 
@@ -67,10 +69,38 @@ static patch_status function_integrity(struct dw_module *mod, struct dw_function
 		return PATCH_OK;
 	}
 
-	instrument_function_at(dfunc, 0, PATCH_EXEC_MODEL_PROBE_RETURN);
+	/*
+	 * pthread_create(3p) and pthread_kill(3p), in glibc, call
+	 * internal_signal_block_all() which call rt_procsigmask(2) that we can
+	 * not block (unless ptrace(2)).
+	 */
+	if (0 == fnmatch("*pthread*", fn->sym, 0)){
+		return PATCH_OK;
+	}
 
-	for (size_t k=1; k<dfunc->insns_count; ++k) {
+	/*
+	 * There are some probleme with futex ...
+	 */
+	if (0 == fnmatch("*futex*", fn->sym, 0)) {
+		return PATCH_OK;
+	}
 
+	/*
+	 * __errno_location is called within the handler.  Thus we can not
+	 * instrument it.
+	 */
+	if (0 == fnmatch("*errno_location*", fn->sym, 0)) {
+		return PATCH_OK;
+	}
+
+	/*
+	 * This is the caller of the signal handler, we can not patch it.
+	 */
+	if (0 == fnmatch("*restore_rt*", fn->sym, 0)) {
+		return PATCH_OK;
+	}
+
+	for (size_t k=0; k<dfunc->insns_count; ++k) {
 		instrument_function_at(dfunc, k,
 				       PATCH_EXEC_MODEL_PROBE_AROUND);
 	}
@@ -91,8 +121,6 @@ static patch_status module_integrity(struct dw_module *mod)
 			break;
 		}
 	}
-
-	(void) patch_commit();
 
 	return ret;
 }

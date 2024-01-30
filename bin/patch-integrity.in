@@ -4,15 +4,9 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
- (ice-9 control)
- (ice-9 exceptions)
  (ice-9 format)
  (ice-9 match)
- (ice-9 popen)
- (ice-9 receive)
- (ice-9 textual-ports)
  (srfi srfi-1)
- (srfi srfi-9)
  (srfi srfi-26)
  (srfi srfi-37))
 
@@ -32,7 +26,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
         (string-append "LD_PRELOAD=" ld-preload ":" "libpatch-integrity.so")
         (string-append "LD_PRELOAD=" "libpatch-integrity.so"))))
 
-(define (integrity% path args debug? perf?)
+(define (integrity% path args debug? perf? strace?)
   (define ldpreload
     (get-ldpreload))
   (apply
@@ -57,6 +51,12 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
       ldpreload
       path
       args))
+    (strace?
+     (cons*
+      "strace"
+      "-E" ldpreload
+      path
+      args))
     (else
      (cons*
       "env"
@@ -64,11 +64,11 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
       path
       args)))))
 
-(define* (integrity path args #:key debug? perf? module)
+(define* (integrity path args #:key debug? perf? strace? module)
   (setenv "LIBPATCH_INTEGRITY_DEBUG_PATH" (get-lib-debug-paths))
   (when module
     (setenv "LIBPATCH_INTEGRITY_MODULE" module))
-  (or (status:exit-val (integrity% path args debug? perf?))
+  (or (status:exit-val (integrity% path args debug? perf? strace?))
       EXIT_FAILURE))
 
 (define (usage exit-value)
@@ -81,24 +81,50 @@ OPTIONS:
   -h, --help               display this message
   -m, --module=MODULE      test integrity of MODULE instead of executable
       --perf               run PROGRAM under perf(1)
+      --strace             run PROGRAM under strace(1)
 ")
   (exit exit-value))
 
 (define (main args)
 
+  (define (add-sub-program-option name value args)
+    (cons
+     (cond
+      ((char? name)
+       (if value
+           (format #f "-~a ~a" name value)
+           (format #f "-~a" name)))
+      ((string? name)
+       (if value
+           (format #f "--~a=~a" name value)
+           (format #f "--~a" name))))
+     args))
+
   (define (make-enable-option switches symbol)
     (option switches #f #f
-            (lambda (option name value options args)
-              (values
-               (acons symbol #t options)
-               args))))
+            (lambda (option name value options args sub-program-arg?)
+              (if sub-program-arg?
+                  (values
+                   options
+                   (add-sub-program-option name value args)
+                   #t)
+                  (values
+                   (acons symbol #t options)
+                   args
+                   #f)))))
 
   (define (make-simple-option switches symbol)
     (option switches #t #f
-            (lambda (option name value options args)
-              (values
-               (acons symbol value options)
-               args))))
+            (lambda (option name value options args sub-program-arg?)
+              (if sub-program-arg?
+                  (values
+                   options
+                   (add-sub-program-option name value args)
+                   #t)
+                  (values
+                   (acons symbol value options)
+                   args
+                   #f)))))
 
   (define options
     (list
@@ -107,28 +133,38 @@ OPTIONS:
                (usage EXIT_SUCCESS)))
      (make-enable-option '("debug") 'debug?)
      (make-enable-option '("perf") 'perf?)
+     (make-enable-option '("strace") 'strace?)
      (make-simple-option '(#\m "module") 'module)))
 
   (call-with-values
       (lambda ()
         (args-fold (cdr args)
                    options
-                   (lambda (_ name . rest)
-                     (format (current-error-port)
-                             "Unknown option `~a'.\n" name)
-                     (usage EXIT_FAILURE))
-                   (lambda (operand options args)
-                     (values options (cons operand args)))
-                   '((debug? . #f)
-                     (perf?  . #f)
-                     (module . #f))
-                   '()))
-    (lambda (options arguments)
+                   (lambda (option name value options args sub-program-arg?)
+                     (if sub-program-arg?
+                         (values
+                          options
+                          (add-sub-program-option name value args)
+                          #t)
+                         (begin
+                           (format (current-error-port)
+                                   "Unknown option `~a'.\n" name)
+                           (usage EXIT_FAILURE))))
+                   (lambda (operand options args sub-program-arg?)
+                     (values options (cons operand args) #t))
+                   '((debug?  . #f)
+                     (perf?   . #f)
+                     (strace? . #f)
+                     (module  . #f))
+                   '()
+                   #f))
+    (lambda (options arguments _)
       (match (reverse arguments)
         ((program . args)
          (exit
           (integrity program args
                      #:module (assq-ref options 'module)
                      #:debug? (assq-ref options 'debug?)
-                     #:perf? (assq-ref options 'perf?))))
+                     #:perf? (assq-ref options 'perf?)
+                     #:strace? (assq-ref options 'strace?))))
         (_ (usage EXIT_FAILURE))))))

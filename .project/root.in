@@ -137,6 +137,7 @@ exec guile -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e main -s 
         "test-fini.scm"
         "test-ftrace.scm"
         "test-init.scm"
+        "test-integrity.scm"
         "test-linkage.scm"
         "test-misc.scm"
         "test-resolve.scm"

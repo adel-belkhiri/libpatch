@@ -1,0 +1,27 @@
+* What offers better coverage?
+
+  On =x86-64=, the following can help improving coverage.
+
+** Increasing MAX_POOL_SIZE
+
+   Multiplying by 100 ~MAX_POOL_SIZE~ (=core/trampoline.c=) increases the
+   average coverage of the =alias= algorithm which is close to 7% (decreasing
+   5.5% =punning=) after the change.  However, this increase the search time of
+   a patch.  We could make this a configuration option at init time but this
+   would require to re-work the already heavily optimized trampoline search.
+
+   This also seem to only impact library like =libc= but no program like =make=.
+
+** Allow more than 1 instruction for nop-jump-fit
+
+   Currently, the =nop-jump-fit= algorithm can only be done on the last
+   instruction of the function.  It is however possible to do a padding +
+   punning algorithm on it and use the bytes in the following hole to complete
+   the punning.  Doing so double the coverage of the algorithm but increase
+   the overall coverage by a small margin.
+
+** Indirection for nop-jump
+
+   It is possible to put a 2 bytes jump inside a nop jump hole that branches to
+   the beginning of the hole where a second jump can branches to the trampoline.
+   This increase the algorithm usage by less than half a percent.

@@ -49,10 +49,14 @@
 (test-ftrace "make" (find-binary "make")
              #:command '("make" "--always-make" "--dry-run"))
 
-(test-ftrace "guile" (find-library "libguile-3.0.so")
-             #:symbol-of "libguile*"
-             #:command '("guile" "--no-auto-compile" "-c"
-                         "(map 1+ (iota 1000000)) (display \"finish\") (newline)"))
+(let ((program '(begin
+                  (display (let lp ((k 0) (sum 0))
+                             (if (= k 100000000) sum (lp (1+ k) (+ k sum)))))
+                  (newline))))
+  (test-ftrace "guile" (find-library "libguile-3.0.so")
+               #:symbol-of "libguile*"
+               #:command `("guile" "--no-auto-compile" "-c"
+                           ,(format #f "(~{~a ~})" program))))
 
 (test-begin "coreutils" 15)
 

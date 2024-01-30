@@ -32,9 +32,15 @@
 
 (test-integrity "make" '("--always-make" "--dry-run"))
 
-(test-integrity "guile" '("--no-auto-compile" "-c"
-                         "(map 1+ (iota 100000000)) (display \"finish\") (newline)")
-                #:module "libguile*")
+
+(let ((program '(begin
+                  (display
+                   (let lp ((k 0) (sum 0))
+                     (if (= k 100000000) sum (lp (1+ k) (+ k sum)))))
+                  (newline))))
+  (test-integrity "guile" `("--no-auto-compile" "-c"
+                            ,(format #f "(~{~a ~})" program))
+                  #:module "libguile*"))
 
 (test-begin "coreutils" 15)
 

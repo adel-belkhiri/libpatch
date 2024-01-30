@@ -8,7 +8,7 @@
  (c-mode
   . ((eval .
      (font-lock-add-keywords nil
-                        '(("\\(cast\\)(\\([a-zA-Z_$][a-zA-Z0-9_$*]*\\),"
+                        '(("\\(cast\\)(\\([^,]+\\)[^)]+)"
                            (1 font-lock-keyword-face)
                            (2 font-lock-type-face)))))))
  (scheme-mode

@@ -11,6 +11,7 @@
 #include "arch/dwarf.h"
 #include "core/dwarf.h"
 #include "core/gc.h"
+#include "core/wxe.h"
 #include "utils/buf.h"
 
 static gc_mod dwarf_gc;
@@ -132,6 +133,11 @@ static void dwarf_release_module_hole(struct dw_module *mod,
 				      uptr begin, size_t size)
 {
 	struct region *hole;
+	struct wxe_addr wxe_hole;
+
+	wxe_addresses_pair(&wxe_hole, begin);
+
+	memset(cast(void *, wxe_hole.wr), 0x90, size);
 
 	hole = find_module_hole(mod, begin);
 

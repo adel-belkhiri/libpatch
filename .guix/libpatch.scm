@@ -66,11 +66,63 @@
     (license (list license:lgpl2.1 license:expat license:gpl3+))))
 
 (define-public libpatch/latest
-  (package/inherit libpatch
+  (package
     (name "libpatch-latest")
+    (version "1.0.0")
+    (source (origin
+              (method git-fetch)
+              (uri (git-reference
+                    (url "https://git.sr.ht/~old/libpatch")
+                    (commit (string-append "v" version))))
+              (file-name (git-file-name name version))
+              (sha256
+               (base32
+                "1sx1sichnnqfi84z37gd04h41vpr8i2vg6yg0jkqxlrv3dys489a"))))
+    (build-system gnu-build-system)
+    (arguments
+     `(#:configure-flags
+       (list
+        (string-append
+         "--target="
+         ,(platform-linux-architecture
+           (lookup-platform-by-target-or-system
+            (or
+             (%current-target-system)
+             (%current-system))))))))
+    (inputs
+     (list
+      capstone
+      elfutils
+      libolx
+      libunwind
+      liburcu))
     (native-inputs
-     (modify-inputs (package-native-inputs libpatch)
-       (prepend coreutils lttng-ust gdb)))))
+     (list coreutils
+           ;; test-ftrace.scm
+           (list coreutils "debug")
+           (list guile-3.0 "debug")
+           (list gnu-make "debug")
+
+           ;; For eu-nm in test-ftrace.scm.
+           (list elfutils "bin")
+
+           guile-3.0
+           gnu-make
+           pkg-config
+           ;; zlib is required by libdw.  This can be removed if zlib is put
+           ;; as a propagated-input of elfutils.
+           zlib))
+    (synopsis "Dynamic binary patcher")
+    (description
+     "libpatch is a lightweight C library that can be used by tracers,
+debuggers and other tools for insertion of probes in a program at runtime.  It
+has many strategies to minimize probe overhead and maximize possible
+coverage.")
+    (home-page "https://git.sr.ht/~old/libpatch")
+    (license (list license:lgpl2.1 license:expat license:gpl3+))
+    ;; Libpatch only supports instrumentation for x86_64 right now.  Augment
+    ;; that list in further version.
+    (supported-systems (list "x86_64-linux"))))
 
 ;;; Note that this build is not deterministic because of ASAN.
 (define-public libpatch/asan
@@ -78,9 +130,9 @@
     (name "libpatch-asan")
     (arguments
      (substitute-keyword-arguments
-      (package-arguments libpatch/latest)
-      ((#:configure-flags flags)
-       `(,@flags "CFLAGS=-O2 -ggdb3 -DDEBUG -fsanitize=address,alignment,bounds,bounds-strict,leak,null,signed-integer-overflow,undefined,vla-bound -ftrapv"))))
+         (package-arguments libpatch/latest)
+       ((#:configure-flags flags)
+        `(,@flags "CFLAGS=-O2 -ggdb3 -DDEBUG -fsanitize=address,alignment,bounds,bounds-strict,leak,null,signed-integer-overflow,undefined,vla-bound -ftrapv"))))
     (native-inputs
      (modify-inputs (package-native-inputs libpatch/latest)
        (prepend lcov tar guile-quickcheck)))))
@@ -102,9 +154,9 @@
     (name "libpatch-tsan")
     (arguments
      (substitute-keyword-arguments
-      (package-arguments libpatch/latest)
-      ((#:configure-flags flags)
-       `(,@flags "--enable-tsan-on-native-benchmarks -O2 -ggdb3"))))
+         (package-arguments libpatch/latest)
+       ((#:configure-flags flags)
+        `(,@flags "--enable-tsan-on-native-benchmarks -O2 -ggdb3"))))
     (native-inputs
      (modify-inputs (package-native-inputs libpatch/latest)
        (prepend lcov tar guile-quickcheck)))))

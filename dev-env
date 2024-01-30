@@ -5,6 +5,6 @@ HERE="$(dirname $0)"
 GUIX_PACKAGE_PATH="$HERE/.guix"       \
 guix shell                            \
      --pure                           \
-     --development libpatch           \
+     --development libpatch-latest    \
      --manifest="$HERE/.manifest.scm" \
      -- $@

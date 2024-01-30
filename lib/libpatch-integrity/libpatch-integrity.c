@@ -40,15 +40,20 @@ static void dummy_probe(struct patch_exec_context *ctx, u8 post_or_ret)
 	(void) post_or_ret;
 }
 
-static void *toggle_patches(void *barrier)
+static bool go = false;
+
+static void *toggle_patches(void *nil)
 {
-	pthread_barrier_wait(barrier);
-	while (1) {
+	(void) nil;
+
+	while (!__atomic_load_n(&go, __ATOMIC_ACQUIRE))
+		;
+	do {
 		(void) patch_enable_all();
 		(void) patch_commit();
 		(void) patch_disable_all();
 		(void) patch_commit();
-	}
+	} while (__atomic_load_n(&go, __ATOMIC_ACQUIRE));
 
 	return NULL;
 }
@@ -99,20 +104,20 @@ static void init(void)
 			.debug_path = getenv("LIBPATCH_INTEGRITY_DEBUG_PATH"),
 		},
 	};
-	pthread_barrier_t barrier;
-	pthread_t spammer_thread;
+
+	static pthread_t spammer_thread;
 
 	unsetenv("LD_PRELOAD");
 
-	pthread_barrier_init(&barrier, NULL, 2);
-
-	pthread_create(&spammer_thread, NULL, toggle_patches, &barrier);
-	pthread_detach(spammer_thread);
+	pthread_create(&spammer_thread, NULL, toggle_patches, NULL);
 
 	ensure_patch(patch_init, options, array_size(options));
 	ensure_patch(patch_integrity, getenv("LIBPATCH_INTEGRITY_MODULE"));
+	ensure_patch(patch_enable_all);
+	ensure_patch(patch_commit);
 
-	pthread_barrier_wait(&barrier);
+	pthread_detach(spammer_thread);
+	__atomic_store_n(&go, true, __ATOMIC_RELEASE);
 }
 
 __attribute__((destructor))
@@ -127,5 +132,9 @@ static void fini(void)
 	 * We also can not synchronize with the spammer thread because we would
 	 * deadlock!
 	 */
-	// (void) patch_fini();
+#if 0
+	(void) patch_fini();
+#endif
+	__atomic_store_n(&go, false, __ATOMIC_RELEASE);
+
 }

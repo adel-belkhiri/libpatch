@@ -70,18 +70,10 @@ static patch_status function_integrity(struct dw_module *mod, struct dw_function
 	}
 
 	/*
-	 * pthread_create(3p) and pthread_kill(3p), in glibc, call
-	 * internal_signal_block_all() which call rt_procsigmask(2) that we can
-	 * not block (unless ptrace(2)).
+	 *
+	 *
 	 */
-	if (0 == fnmatch("*pthread*", fn->sym, 0)){
-		return PATCH_OK;
-	}
-
-	/*
-	 * There are some probleme with futex ...
-	 */
-	if (0 == fnmatch("*futex*", fn->sym, 0)) {
+	if (streq(fn->sym, "syscall")) {
 		return PATCH_OK;
 	}
 

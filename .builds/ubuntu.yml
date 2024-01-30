@@ -16,10 +16,16 @@ packages:
     - pkg-config
 sources:
     - https://git.sr.ht/~old/libpatch
+    - https://git.sr.ht/~old/libolx
 environment:
     DEBUGINFOD_URLS: "https://debuginfod.ubuntu.com"
     LIBPATCH_STRESS_MAX_LOOP: 50
 tasks:
+    - libolx: |
+        cd libolx
+        ./configure --prefix=/usr
+        make
+        sudo make install
     - configure: |
         cd libpatch
         ./configure

@@ -8,6 +8,7 @@
             package?
             package-name
             package-version
+            package-minimum-version
             package-exists?
             package-required?
             package-libs-only-l
@@ -58,6 +59,10 @@
   (version
    #:accessor package-version
    #:init-keyword #:version
+   #:init-value #f)
+  (minimum-version
+   #:accessor package-minimum-version
+   #:init-keyword #:minimum-version
    #:init-value #f)
   (libs-only-l
    #:accessor package-libs-only-l

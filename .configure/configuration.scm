@@ -9,6 +9,7 @@
   #:use-module (.configure states)
   #:use-module (.configure template-file)
   #:use-module (.configure variable)
+  #:use-module (.configure version)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 format)
   #:use-module (ice-9 hash-table)
@@ -266,7 +267,38 @@ VAR=VALUE.  See below for descriptions of some of the useful variables.
         (progress "~a ~a (~a)"
                   (colorize-string "OK" %found-color)
                   (package-name pkg)
-                  (or (package-version pkg) "???")))
+                  (or (package-version pkg) "???"))
+        (let ((version (package-version pkg))
+              (min-version (package-minimum-version pkg)))
+          (cond
+           ((and min-version version (string-version<? version min-version)
+                 (push-error!
+                  (make-exception
+                   (make-error)
+                   (make-exception-with-origin
+                    (list
+                     (package-name pkg)
+                     (object-source-origin pkg)))
+                   (make-exception-with-irritants
+                    `((minimum . ,min-version)
+                      (have    . ,version)))
+                   (make-exception-with-message
+                    "Bad version of package")))))
+           ((and min-version (not version))
+            (push-error!
+             (make-exception
+              (make-error)
+              (make-exception-with-origin
+               (list
+                (package-name pkg)
+                (object-source-origin pkg)))
+              (make-exception-with-irritants
+               `((minimum . ,min-version)
+                 (have    . "???")))
+              (make-exception-with-message
+               "Bad version of package"))))
+           (else
+            #t))))
        ((package-required? pkg)
         (progress "~a ~a"
                   (colorize-string "NO" %required-color)
@@ -359,35 +391,35 @@ VAR=VALUE.  See below for descriptions of some of the useful variables.
 
        ;; Necessary for correctly guessing the toolchain
        (with-target (resolve-host variables)
-         (lambda ()
-           (resolve-packages packages)
-           (let* ((all-raw-variables
-                   (append
-                    (map
-                     (lambda (pkg)
-                       (let ((name (package-name pkg)))
-                         (cons name
-                               (variable
-                                (name (package-name pkg))
-                                (value pkg)))))
-                     packages)
-                    parsed-variables))
-                  (all-variables
-                   (expand-variables
-                    all-raw-variables
-                    `(#:unique-file ,unique-file
-                      #:packages ,(map (lambda (pkg)
-                                         (cons (package-name pkg) pkg))
-                                       packages)
-                      #:variables ,all-raw-variables))))
-             (parameterize ((current-srcdir (assoc-ref all-variables "srcdir"))
-                            (current-builddir (assoc-ref all-variables "builddir")))
-               (must-exists! unique-file (current-srcdir))
-               (create-templates templates all-variables)
-               (export-configurations all-variables config-files))
-             #t
-             (make-config-status status)
-             all-variables)))))))
+                    (lambda ()
+                      (resolve-packages packages)
+                      (let* ((all-raw-variables
+                              (append
+                               (map
+                                (lambda (pkg)
+                                  (let ((name (package-name pkg)))
+                                    (cons name
+                                          (variable
+                                           (name (package-name pkg))
+                                           (value pkg)))))
+                                packages)
+                               parsed-variables))
+                             (all-variables
+                              (expand-variables
+                               all-raw-variables
+                               `(#:unique-file ,unique-file
+                                 #:packages ,(map (lambda (pkg)
+                                                    (cons (package-name pkg) pkg))
+                                                  packages)
+                                 #:variables ,all-raw-variables))))
+                        (parameterize ((current-srcdir (assoc-ref all-variables "srcdir"))
+                                       (current-builddir (assoc-ref all-variables "builddir")))
+                          (must-exists! unique-file (current-srcdir))
+                          (create-templates templates all-variables)
+                          (export-configurations all-variables config-files))
+                        #t
+                        (make-config-status status)
+                        all-variables)))))))
 
 (define-method (configure (this <configuration>))
   (configure%

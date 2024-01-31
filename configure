@@ -71,7 +71,8 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
      (package
       (name "capstone"))
      (package
-      (name "libdw"))
+      (name "libdw")
+      (minimum-version "0.158"))
      (package
        (name "libolx"))
      (package
@@ -148,9 +149,6 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
        (value
         (delay (and (find-binary/progress "source-highlight") #t))))
       (variable
-       (name "with-coverage")
-       (value #f))
-      (variable
        (name "has-dyninst")
        (value has-dyninst?))
       (variable
@@ -188,10 +186,6 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
        (switch "enable-tsan-on-native-benchmarks")
        (synopsis "enable TSAN for native benchmarks")
        (action (make-simple-action "tsan-native-benchmarks" #t)))
-      (option
-       (switch "with-coverage")
-       (synopsis "enable coverage of libpatch.so")
-       (action (make-simple-action "with-coverage" #t)))
       (option
        (switch "without-manpages")
        (synopsis "disable manpages generation")
@@ -291,8 +285,7 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
               ("build-libpatch-ftrace" . "compile libpatch-ftace.so")
               ("build-libpatch-coverage" . "compile libpatch-coverage.so")
               ("build-libpatch-integrity" . "compile libpatch-integrity.so")
-              ("build-manpages" . "generate man pages")
-              ("with-coverage" . "compile libpatch.so with -fprofile-arch"))))
+              ("build-manpages" . "generate man pages"))))
           (exit (if (null? errors)
                     EXIT_SUCCESS
                     EXIT_FAILURE)))))))

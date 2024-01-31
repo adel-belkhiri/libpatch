@@ -150,8 +150,6 @@ static void restore_original_map(void *at, u64 size,
 	     PROT_READ | PROT_EXEC,
 	     MAP_PRIVATE | MAP_FIXED,
 	     fd, offset);
-
-	close(fd);
 }
 
 static void drop_map(struct map **pmap)
@@ -180,6 +178,10 @@ static void drop_map(struct map **pmap)
 
 	if (map->handle) {
 		dlclose(map->handle);
+	}
+
+	if (map->fd) {
+		close(map->fd);
 	}
 
 	xfree(map);

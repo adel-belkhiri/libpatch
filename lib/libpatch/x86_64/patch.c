@@ -11,8 +11,6 @@
 #include <sys/reg.h>
 #include <sys/types.h>
 
-#include <libunwind-ptrace.h>
-
 #include "arch/dwarf.h"
 #include "arch/dynamic.h"
 #include "arch/internal.h"
@@ -317,6 +315,7 @@ static void lock_first_head(struct patch_struct *patch)
  * NOTE: If it weren't of signal, all of this could be replaced by
  * single-stepping once all the threads in the program.
  */
+#if 0
 __unused
 static int move_out_of_regions(void *nil, pid_t tid)
 {
@@ -428,6 +427,7 @@ okay:
 
 	return 0;
 }
+#endif
 
 /*
  * See the Libpatch paper about details.

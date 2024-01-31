@@ -41,7 +41,7 @@ static CDS_LIST_HEAD(modules);
 static char *the_default_module = NULL;
 
 
-static Dwfl *dwfl_handle;
+Dwfl *dwfl_handle;
 
 static struct dw_function *make_function(struct dw_module *mod,
 					 uptr addr, size_t size, const char *sym)
@@ -496,7 +496,7 @@ patch_status init_dwarf(void)
 		xfree(tmp);
 	}
 
-	callbacks.debuginfo_path = debuginfo_paths,
+	callbacks.debuginfo_path = debuginfo_paths;
 
 	dwfl_handle = dwfl_begin(&callbacks);
 

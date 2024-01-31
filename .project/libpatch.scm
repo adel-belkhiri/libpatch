@@ -65,7 +65,6 @@
     (list conf:capstone
           conf:libdw
           conf:libolx
-          conf:libunwind-ptrace
           conf:liburcu-bp))
    (cppflags (list
               (string-append "-I" conf:srcdir "/lib/libpatch")

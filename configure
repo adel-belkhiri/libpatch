@@ -75,8 +75,6 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
      (package
        (name "libolx"))
      (package
-       (name "libunwind-ptrace"))
-     (package
       (name "liburcu-bp"))
      (package
       (name "lttng-ust")

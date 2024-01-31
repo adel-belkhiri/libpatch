@@ -15,6 +15,10 @@
 #include "arch/dwarf.h"
 #include "utils/list.h"
 
+typedef struct Dwfl Dwfl;
+
+extern Dwfl *dwfl_handle;
+
 struct dw_module {
 	void                   *dwfl_mod;
 	char                   *name;

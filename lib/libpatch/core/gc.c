@@ -11,14 +11,16 @@
 #include <string.h>
 #include <sys/ptrace.h>
 #include <sys/types.h>
+#include <sys/user.h>
 #include <sys/wait.h>
 
-#include <libunwind-ptrace.h>
+#include <elfutils/libdwfl.h>
 
 #include <libpatch/patch.h>
 
 #include "core/api.h"
 #include "core/common.h"
+#include "core/dwarf.h"
 #include "core/gc.h"
 #include "core/last-error.h"
 #include "core/olx.h"
@@ -305,101 +307,43 @@ void gc_mark(struct pflow *pflow)
 	drop_pflow(pflow);
 }
 
-static void wait_for_thread_pflow_entry(struct pflow_entry *entry, pid_t tid)
-{
-	unw_addr_space_t as;
-	void *handle;
-	unw_cursor_t cur;
-	bool wait;
-	int err;
-	uptr start, end;
-
-	start = entry->region.begin;
-	end   = start + entry->region.size;
-
-	wait = true;
-	while (wait) {
-
-		size_t frame;
-
-		(void)frame;
-
-		err = resume_thread_computation_for(tid,
-						    GC_GRACE_PERIOD_US / 1000000u,
-						    GC_GRACE_PERIOD_US * 1000u);
-		if (err < 0) {
-			break;
-		}
-
-		as     = unw_create_addr_space(&_UPT_accessors, 0);
-		handle = _UPT_create(tid);
-
-		unw_set_caching_policy(as, UNW_CACHE_NONE);
-		unw_init_remote(&cur, as, handle);
-
-		wait  = false;
-		frame = 0;
-		do {
-			unw_word_t ip;
-
-			unw_get_reg(&cur, UNW_REG_IP, &ip);
-
-			if (start <= ip && ip < end) {
-				wait = true;
-				break;
-			}
-
-		} while (unw_step(&cur) > 0);
-
-		_UPT_destroy(handle);
-		unw_destroy_addr_space(as);
-	}
-}
-
-static void wait_for_thread_pflow(struct pflow *pflow, pid_t tid)
-{
-	struct pflow_entry *entry;
-
-	cds_list_for_each_entry(entry, &pflow->head, node) {
-		wait_for_thread_pflow_entry(entry, tid);
-	}
-}
-
 struct closure {
 	u64  policies;
 	int  fds[2];
+	pid_t tid;
+	Dwfl_Thread_Callbacks thread_callbacks;
 };
 
-static int check_pflows(void *closure_raw, pid_t tid)
+static int do_check_pflows(Dwfl_Frame *frame, void *closure_raw)
 {
-	unw_addr_space_t as;
-	void *handle;
-	unw_cursor_t cur;
-	struct pflow *pflow;
 	struct closure *closure;
+	bool success;
+	Dwarf_Addr pc;
+	bool activation;
+	struct pflow *pflow;
 
-	closure = cast(struct closure*, closure_raw);
+	closure = closure_raw;
 
-	as     = unw_create_addr_space(&_UPT_accessors, 0);
-	handle = _UPT_create(tid);
+	success = dwfl_frame_pc(frame, &pc, &activation);
 
-	unw_init_remote(&cur, as, handle);
+	if (!success) {
+		push_error(PATCH_ERR_GC,
+			   "dwfl_frame_pc()",
+			   "#:tid %d #:message %s",
+			   closure->tid, dwfl_errmsg(dwfl_errno()));
+		return DWARF_CB_OK;
+	}
 
-	do {
-		unw_word_t ip;
+	if (!activation) {
+		pc -= 1;
+	}
 
-		unw_get_reg(&cur, UNW_REG_IP, &ip);
-
-		pflow = find_pflow(ip);
-
-	} while (!pflow && unw_step(&cur) > 0);
-
-	_UPT_destroy(handle);
-	unw_destroy_addr_space(as);
+	pflow = find_pflow(pc);
 
 	if (pflow) {
+
 		if (PATCH_GC_PATCH_SYNC & closure->policies) {
-			wait_for_thread_pflow(pflow, tid);
+			return 3;
 		} else {
 			/*
 			 * Detach now from tracee to avoid imposing latency dues
@@ -409,10 +353,52 @@ static int check_pflows(void *closure_raw, pid_t tid)
 			safe_write(closure->fds[1],
 				   &pflow,
 				   sizeof(struct plow **));
+			return 2;
 		}
 	}
 
-	return 0;
+	return DWARF_CB_OK;
+}
+
+static int check_pflows(void *closure_raw, pid_t tid)
+{
+	int err;
+	struct closure *c = closure_raw;
+
+	c->tid = tid;
+again:
+	err = dwfl_getthread_frames(dwfl_handle, tid,
+				    do_check_pflows,
+				    closure_raw);
+
+	switch (err) {
+	case -1:
+		push_error(PATCH_ERR_GC,
+			   "dwfl_getthread_frames()",
+			   "#:tid %d #:message %s",
+			   tid, dwfl_errmsg(err));
+		return -1;
+	case DWARF_CB_OK:
+	case 2:
+		return 0;
+	case DWARF_CB_ABORT:
+		return -1;
+	case 3:
+		err = resume_thread_computation_for(tid,
+						    GC_GRACE_PERIOD_US / 1000000u,
+						    GC_GRACE_PERIOD_US * 1000u);
+
+		if (err < 0) {
+			push_error(PATCH_ERR_GC,
+				   "resume_thread_computation_for()",
+				   "#:tid %d #:errno %d",
+				   tid, errno);
+			return -1;
+		}
+		goto again;
+	default:
+		panic("unknown error value: %d", err);
+	}
 }
 
 /* Assuming regions never overlap. */
@@ -449,16 +435,94 @@ static void close_write_side(void *raw_c)
 	close(c->fds[1]);
 }
 
+static pid_t next_thread(Dwfl *dwfl, void *raw_c, void **thread_argp)
+{
+	struct closure *c = raw_c;
+
+	*thread_argp = raw_c;
+
+	return c->tid;
+}
+
+static bool memory_read (Dwfl *dwfl, Dwarf_Addr addr, Dwarf_Word *result,
+			 void *raw_c)
+{
+	struct closure *c = raw_c;
+
+	errno = 0;
+
+	*result = ptrace(PTRACE_PEEKDATA, c->tid, addr);
+
+	if (errno) {
+		push_error(PATCH_ERR_SYS,
+			   "ptrace(PEEKDATA)",
+			   "#:tid %d #:addr %p #:errno %d",
+			   c->tid, cast(void *, addr), errno);
+		return false;
+	}
+
+	return true;
+}
+
+static bool set_initial_registers(Dwfl_Thread *thread, void *raw_c)
+{
+
+	struct closure *c = raw_c;
+	struct user_regs_struct user_regs;
+	Dwarf_Word dwarf_regs[17];
+
+	if (-1 == ptrace(PTRACE_GETREGS, c->tid, NULL, &user_regs)) {
+		push_error(PATCH_ERR_SYS,
+			   "ptrace(GETREGS)",
+			   "#:tid %d #:errno %d",
+			   c->tid, errno);
+		return false;
+	}
+
+	dwarf_regs[0] = user_regs.rax;
+	dwarf_regs[1] = user_regs.rdx;
+	dwarf_regs[2] = user_regs.rcx;
+	dwarf_regs[3] = user_regs.rbx;
+	dwarf_regs[4] = user_regs.rsi;
+	dwarf_regs[5] = user_regs.rdi;
+	dwarf_regs[6] = user_regs.rbp;
+	dwarf_regs[7] = user_regs.rsp;
+	dwarf_regs[8] = user_regs.r8;
+	dwarf_regs[9] = user_regs.r9;
+	dwarf_regs[10] = user_regs.r10;
+	dwarf_regs[11] = user_regs.r11;
+	dwarf_regs[12] = user_regs.r12;
+	dwarf_regs[13] = user_regs.r13;
+	dwarf_regs[14] = user_regs.r14;
+	dwarf_regs[15] = user_regs.r15;
+	dwarf_regs[16] = user_regs.rip;
+
+	return dwfl_thread_state_registers(thread, 0, 17, dwarf_regs);
+}
+
 static void close_read_side(void *raw_c)
 {
 	struct closure *c = raw_c;
+
+	c->thread_callbacks.next_thread = next_thread;
+	c->thread_callbacks.get_thread  = NULL;
+	c->thread_callbacks.memory_read  = memory_read;
+	c->thread_callbacks.set_initial_registers = set_initial_registers;
+	c->thread_callbacks.detach = NULL;
+	c->thread_callbacks.thread_detach = NULL;
+
+	if (!dwfl_attach_state(dwfl_handle, NULL, getppid(),
+			       &c->thread_callbacks,
+			       c)) {
+		panic("dwfl_attach_state");
+	}
 
 	close(c->fds[0]);
 }
 
 static patch_status run_gc(uint64_t policies, struct pflow ***pkeep)
 {
-	struct closure c;
+	struct closure c = { 0 };
 	struct pflow **keep;
 	patch_status ret = PATCH_BUG;
 

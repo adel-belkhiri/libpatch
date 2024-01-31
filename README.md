@@ -30,8 +30,7 @@ install for it.
 
 - capstone
 - liburcu
-- libdw (elfutils)
-- libunwind
+- libdw (elfutils >= 0.158)
 
 ### Compilation
 

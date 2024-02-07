@@ -10,7 +10,6 @@
        "dynamic.c"
        "generic-handlers.S"
        "init.c"
-       "olx.c"
        "patch.c"
        "ret-handlers.S")))))
 
@@ -73,6 +72,7 @@
                              conf:arch "/include")
               "-DLIBPATCH_CORE"))
    (cflags (list "-fvisibility=hidden"))
+   (ldflags (list rpath))
    (libs (list "-pthread"))
    (library? #t)
    (output "lib/libpatch.so")

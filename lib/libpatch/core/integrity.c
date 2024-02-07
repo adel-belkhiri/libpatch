@@ -92,6 +92,19 @@ static patch_status function_integrity(struct dw_module *mod, struct dw_function
 		return PATCH_OK;
 	}
 
+	/*
+	 * ret_handler_C can call mmap(2), pthread_mutex_init(3p),
+	 * pthread_setspecific(3p), pthread_mutex_lock(3p),
+	 * pthread_mutex_unlock(3p).
+	 */
+	if (0 == fnmatch("*mmap*", fn->sym, 0)) {
+		return PATCH_OK;
+	}
+
+	if (0 == fnmatch("*pthread*", fn->sym, 0)) {
+		return PATCH_OK;
+	}
+
 	for (size_t k=0; k<dfunc->insns_count; ++k) {
 		instrument_function_at(dfunc, k,
 				       PATCH_EXEC_MODEL_PROBE_AROUND);

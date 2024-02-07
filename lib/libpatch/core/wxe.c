@@ -180,7 +180,7 @@ static void drop_map(struct map **pmap)
 		dlclose(map->handle);
 	}
 
-	if (map->fd) {
+	if (map->fd >= 0) {
 		close(map->fd);
 	}
 

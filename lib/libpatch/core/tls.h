@@ -16,10 +16,8 @@
 #include "utils/list.h"
 
 struct ret_handler_info {
-	void             (*ret_probe)(struct patch_exec_context *, u8);
-	uptr               original_pc;
-	uptr              *pc_origin;
-	void              *user_data;
+	uptr  original_pc;
+	uptr *pc_origin;
 };
 
 struct ret_handler_stack {

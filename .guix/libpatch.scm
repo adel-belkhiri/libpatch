@@ -40,7 +40,7 @@
 (define-public libolx
   (package
     (name "libolx")
-    (version "1.3.1")
+    (version "1.5.0")
     (source (origin
               (method git-fetch)
               (uri (git-reference
@@ -49,7 +49,7 @@
               (file-name (git-file-name name version))
               (sha256
                (base32
-                "0mjyczmn5hwafnvcw0p6wp6j33fsd1qfpym0wxh5l04a3sppf57a"))))
+                "07w1crmb0fi037017j81mh6pvxhvkq4waxjnsji1c6f684xzi7vy"))))
     (build-system gnu-build-system)
     (propagated-inputs
      (list capstone liburcu))
@@ -60,6 +60,7 @@
       guile-3.0-latest
       pkg-config
       zlib))
+    (outputs '("out" "debug"))
     (synopsis "")
     (description "")
     (home-page "https://git.sr.ht/~old/libolx")
@@ -105,6 +106,8 @@
 
            ;; For eu-nm in test-ftrace.scm.
            (list elfutils "bin")
+
+           (list libolx "debug")
 
            guile-3.0
            gnu-make

@@ -11,10 +11,11 @@
 #include <sys/reg.h>
 #include <sys/types.h>
 
+#include <olx/olx.h>
+
 #include "arch/dwarf.h"
 #include "arch/dynamic.h"
 #include "arch/internal.h"
-#include "arch/olx.h"
 #include "arch/probe.h"
 #include "core/const.h"
 #include "core/gc.h"
@@ -65,18 +66,17 @@
  *
  * NOTE: The specification is unclear about the lifetime of the red-zone in
  * between calls.  Therefore, it is assume that the red-zone is a region that
- * must not be touched, no matter what is the instruction instrumented.  Can we
- * then consider the `trampoline_fentry_text' as correct?  To be answered.
+ * must not be touched, no matter what is the instruction instrumented.
  */
 static u8 system_v_probe_trampoline_text[] = {
 	/* 0) lea -128(%rsp), %rsp */
 	0x48, 0x8d, 0x64, 0x24, 0x80,
-	/* 1) push %rbx */
-	0x53,
-	/* 2) lea DISP(%rip), %rbx */
-	0x48, 0x8d, 0x1d, 0x00, 0x00, 0x00, 0x00,
-	/* 3) call *DISP(%rip) */
+	/* 1) push DISP */
+	0x68, -1, -1, -1, -1,
+	/* 2) call *DISP(%rip) */
 	0xff, 0x15, 0x00, 0x00, 0x00, 0x00,
+	/* 3) jmp *DISP(%rip) */
+	0xff, 0x25, 0x00, 0x00, 0x00, 0x00,
 };
 
 /*
@@ -685,16 +685,16 @@ static bool try_acquire_trampoline(struct patch_struct *patch,
 }
 
 static struct probe_descriptor *fill_trampoline_probe(struct patch_struct *patch,
-						      uint handler_tag,
-						      struct probe_descriptor *olx_descriptor)
+						      uint handler_tag)
 {
-
-	ptrdiff_t off;
-	s32 jmp_offset;
-	s32 lea_offset;
 	u8 *text;
 	size_t text_size;
 	size_t padding_size;
+	void *lea;
+	void *push;
+	void *call;
+	void *jmp;
+	void *end;
 
 	struct probe_descriptor *pd;
 
@@ -703,42 +703,75 @@ static struct probe_descriptor *fill_trampoline_probe(struct patch_struct *patch
 	padding_size = (patch_trampoline_alignment(patch) -
 			(patch->trampoline.ex % instruction_cache_line_size));
 
+	assert(padding_size <= 0xff);
+
 	assert((patch->trampoline.ex % instruction_cache_line_size) +
 	       text_size + padding_size + sizeof(struct probe_descriptor) ==
 	       instruction_cache_line_size);
 
-	offset_to_trampoline_handler(cast(void*, patch->trampoline.ex + text_size),
-				     handler_tag, &off);
-
-	if (unlikely(off < ARCH_MAX_NEG_JMP_REL ||
-		     off > ARCH_MAX_POS_JMP_REL)) {
-		panic("Handler is too far away from trampoline");
-	}
-
-	jmp_offset = off;
+	lea  = cast(void *, patch->trampoline.ex);
+	push = lea  + 5;
+	call = push + 5;
+	jmp  = call + 6;
+	end  = jmp  + 6;
 
 	/* Text */
 	memcpy(cast(void*, patch->trampoline.wr), text, text_size);
 
-	/* Descriptor offset */
-	lea_offset = ABS_CALL_SIZE + padding_size;
-	memcpy(cast(void*,
-		    patch->trampoline.wr +
-		    text_size -
-		    ABS_CALL_SIZE -
-		    sizeof(lea_offset)),
-	       &lea_offset,
-	       sizeof(lea_offset));
+	/* push displacement */
+	{
+		s32 off;
+		ptrdiff_t diff;
+
+		diff = (end - (call + 6)) + padding_size;
+
+		assert((ARCH_MAX_NEG_JMP_REL < diff) &&
+		       (diff < ARCH_MAX_POS_JMP_REL));
+
+		off = diff;
+
+		memcpy(push + 1, &off, sizeof(off));
+	}
 
 	/* call displacement */
-	memcpy(cast(void*, patch->trampoline.wr + text_size - sizeof(jmp_offset)),
-	       &jmp_offset, sizeof(jmp_offset));
+	{
+		s32 off;
+		ptrdiff_t call_off;
+
+
+		/*
+		 * Using jmp pointer for getting the call offset, because the offset is
+		 * calculated not from the instruction address but from the next
+		 * instruction address.
+		 */
+		offset_to_trampoline_handler(jmp, handler_tag, &call_off);
+
+		/*
+		 * This should not happen if trampoline pools are correcly allocated.
+		 */
+		if (unlikely(call_off < ARCH_MAX_NEG_JMP_REL ||
+			     call_off > ARCH_MAX_POS_JMP_REL)) {
+			panic("Handler is too far away from trampoline");
+		}
+
+		off = call_off;
+
+
+		memcpy(call + 2, &off, sizeof(off));
+	}
+
+	/* jmp displacement */
+	{
+		s32 off = (padding_size +
+			   offsetof(struct probe_descriptor, continuation));
+		memcpy(jmp + 2, &off, sizeof(off));
+	}
 
 	/* Padding */
 	memset(cast(void*, patch->trampoline.wr + text_size), 0xcc, padding_size);
 
 	/* Descriptor */
-	pd = cast(void*, patch->trampoline.wr + text_size + padding_size);
+	pd = cast(void*, patch->trampoline.wr + padding_size + text_size);
 
 	pd->states     = 0;
 	pd->ret_offset = patch_ret_offset(patch);
@@ -770,14 +803,6 @@ static struct probe_descriptor *fill_trampoline_probe(struct patch_struct *patch
 
 	}
 
-	if (olx_descriptor) {
-
-		memcpy(olx_descriptor, pd, sizeof(struct probe_descriptor));
-
-		olx_descriptor->real_pc  = patch_end(patch);
-		olx_descriptor->olx_addr = patch_end(patch);
-	}
-
 	return pd;
 }
 
@@ -796,17 +821,16 @@ static struct probe_descriptor *fill_trampoline_divert(struct patch_struct *patc
 	return NULL;
 }
 
-static struct probe_descriptor *fill_trampoline(struct patch_struct *patch,
-						struct probe_descriptor *olx_descriptor)
+static struct probe_descriptor *fill_trampoline(struct patch_struct *patch)
 {
 	switch (patch->exec_model.type) {
-	case PATCH_EXEC_MODEL_PROBE:
+	case PATCH_EXEC_MODEL_PROBE:             /* fall throught */
 	case PATCH_EXEC_MODEL_PROBE_AROUND:      /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP: /* fall throught */
-		return fill_trampoline_probe(patch, HANDLER_GENERIC, olx_descriptor);
+	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP:
+		return fill_trampoline_probe(patch, HANDLER_GENERIC);
 		break;
 	case PATCH_EXEC_MODEL_PROBE_RETURN:
-		return fill_trampoline_probe(patch, HANDLER_RET, olx_descriptor);
+		return fill_trampoline_probe(patch, HANDLER_RET);
 		break;
 	case PATCH_EXEC_MODEL_DIVERT:
 		return fill_trampoline_divert(patch);
@@ -816,43 +840,267 @@ static struct probe_descriptor *fill_trampoline(struct patch_struct *patch,
 	panic("invalid execution model type");
 }
 
-static void make_patch_olx(struct patch_struct *patch,
-			   struct probe_descriptor *olx_descriptor)
-{
-	uptr olx_k;
+#define ensure_olx(fn, ...)				\
+	if (OLX_OK != fn(__VA_ARGS__)) panic(#fn)
 
-	switch (patch->exec_model.type) {
-	case PATCH_EXEC_MODEL_PROBE_AROUND: /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP:
-		olx_k = cast(uptr, &generic_handler);
-		break;
-	case PATCH_EXEC_MODEL_PROBE:        /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_RETURN: /* fall through */
-	case PATCH_EXEC_MODEL_DIVERT:
-		olx_k = patch_end(patch);
-		break;
-	default:
-		panic("unknown execution model: %d", patch->exec_model.type);
+__notnull
+static void add_call_to_generic_handler(olx_stream stream,
+					struct probe_descriptor *tramp_descriptor,
+					uptr real_pc)
+{
+	u8 prologue[] = {
+		/* lea -128(%rsp), %rsp */
+		0x48, 0x8d, 0x64, 0x24, 0x80,
+	};
+
+	u8 push[] = {
+		/* push DISP */
+		0x68, -1, -1, -1, -1,
+	};
+
+	/*
+	 * No need for notrack because the handler has a endbr64 instruction.
+	 */
+	u8 call_handler[] = {
+		/* call *DISP(%rip) */
+		0xff, 0x15, -1, -1, -1, -1,
+	};
+
+	uptr continuation;
+
+	ensure_olx(olx_add_instruction, stream,
+		   &prologue, sizeof(prologue));
+	{
+
+		struct probe_descriptor olx_descriptor;
+
+		memcpy(&olx_descriptor, tramp_descriptor, sizeof(olx_descriptor));
+
+		olx_descriptor.real_pc = real_pc;
+		olx_descriptor.states |= PROBE_STATE_POST;
+
+		ensure_olx(olx_align_next_data, stream,
+			   offsetof(struct probe_descriptor, align_label));
+
+		ensure_olx(olx_add_instruction_referencing_data, stream,
+			   &push, sizeof(push),
+			   1, OLX_ENCODE32,
+			   &olx_descriptor, sizeof(olx_descriptor),
+			   -sizeof(call_handler));
+	}
+
+	continuation = cast(uptr, &generic_handler);
+
+	ensure_olx(olx_add_instruction_referencing_data, stream,
+		   &call_handler, sizeof(call_handler),
+		   2, OLX_ENCODE32,
+		   &continuation, sizeof(uptr),
+		   0);
+}
+
+static void add_jmp_to_continuation(olx_stream stream, uptr continuation)
+{
+	u8 jmp_continuation[] = {
+		/* notrack jmp *DISP(%rip) */
+		0x3e, 0xff, 0x25, -1, -1, -1, -1,
+	};
+
+	ensure_olx(olx_add_instruction_referencing_data,
+		   stream,
+		   &jmp_continuation, sizeof(jmp_continuation),
+		   3, OLX_ENCODE32,
+		   &continuation, sizeof(continuation),
+		   0);
+}
+
+/*
+ * To rebalance the shadow stack.  We need to call further ahead in the OLX to
+ * skip the return portion.  From there, we can restore the stack pointer to its
+ * correct value for the program while leaving the shadowstack with an extra
+ * value, which was already written on the stack in ret_handler_C.
+ */
+static void rebalance_shadow_stack(olx_stream stream,
+				   struct probe_descriptor *tramp_descriptor)
+{
+	struct probe_descriptor olx_descriptor;
+
+	memcpy(&olx_descriptor, tramp_descriptor, sizeof(olx_descriptor));
+
+	olx_descriptor.states |= PROBE_STATE_POST;
+
+	/* lea -0x80(%rsp), %rsp */
+	u8 save_redzone[] = {
+		0x48, 0x8d, 0x64, 0x24, 0x80,
+	};
+
+	/* call DISP */
+	u8 call_disp[] = {
+		0xe8, -1, -1, -1, -1,
+	};
+
+	/* push DISP */
+	u8 push_disp[] = {
+		0x68, -1, -1, -1, -1,
+	};
+
+	/* call *DISP(%rip) */
+	u8 call_mem_abs[] = {
+		0xff, 0x15, -1, -1, -1, -1,
+	};
+
+	/* ret 0x80 */
+	u8 ret_80[] = {
+		0xc2, 0x80, 0x00,
+	};
+
+	/* lea 136(%rsp), %rsp */
+	u8 restore_redzone_and_caller[] = {
+		0x48, 0x8d, 0xa4, 0x24, 0x88, 0x00, 0x00, 0x00,
+	};
+
+	s32 disp1 = (sizeof(save_redzone)       +
+		     sizeof(push_disp)          +
+		     sizeof(save_redzone)       +
+		     sizeof(push_disp)          +
+		     sizeof(call_mem_abs)       +
+		     sizeof(ret_80));
+
+	uptr ret_handler_addr = cast(uptr, &ret_handler);
+
+	memcpy(&call_disp[1], &disp1, sizeof(disp1));
+
+	/*
+	 * lea -128(%rsp), %rsp
+	 * call DISP1
+	 * lea -128(%rsp), %rsp
+	 * push DUMMY
+	 * lea -128(%rsp), %rsp
+	 * push DISP2
+	 * call *DISP3(%rip)
+	 * ret $0x80
+	 * goto_program_continuation:
+	 * lea 136(%rsp), %rsp
+	 */
+
+	ensure_olx(olx_add_instruction, stream,
+		   &save_redzone, sizeof(save_redzone));
+
+	ensure_olx(olx_add_instruction, stream,
+		   &call_disp, sizeof(call_disp));
+
+	ensure_olx(olx_add_instruction, stream,
+		   &save_redzone, sizeof(save_redzone));
+
+	ensure_olx(olx_add_instruction, stream,
+		   &push_disp, sizeof(push_disp));
+
+	ensure_olx(olx_add_instruction, stream,
+		   &save_redzone, sizeof(save_redzone));
+
+	ensure_olx(olx_align_next_data, stream,
+		   offsetof(struct probe_descriptor, align_label));
+
+	ensure_olx(olx_add_instruction_referencing_data, stream,
+		   &push_disp, sizeof(push_disp),
+		   1, OLX_ENCODE32,
+		   &olx_descriptor, sizeof(olx_descriptor),
+		   -sizeof(call_mem_abs));
+
+	ensure_olx(olx_add_instruction_referencing_data, stream,
+		   &call_mem_abs, sizeof(call_mem_abs),
+		   2, OLX_ENCODE32,
+		   &ret_handler_addr, sizeof(ret_handler_addr),
+		   0);
+
+	ensure_olx(olx_add_instruction, stream,
+		   &ret_80, sizeof(ret_80));
+
+	ensure_olx(olx_add_instruction, stream,
+		   &restore_redzone_and_caller,
+		   sizeof(restore_redzone_and_caller));
+}
+
+static void make_patch_olx(struct patch_struct *patch,
+			   struct probe_descriptor *tramp_descriptor)
+{
+	olx_stream stream;
+	u16 *offsets;
+	enum patch_exec_model_type exec_type;
+	size_t insns_cnt;
+
+	exec_type = patch->exec_model.type;
+
+	insns_cnt = patch->region_insns_cnt;
+	offsets   = &patch->arch.olx_offsets[0];
+
+	ensure_olx(olx_make, &stream);
+
+	/*
+	 * CFE support.
+	 */
+	{
+		u8 endbr64[] = { 0xf3, 0x0f, 0x1e, 0xfa };
+		ensure_olx(olx_add_instruction, stream,
+			   &endbr64, sizeof(endbr64));
+	}
+
+	if (PATCH_EXEC_MODEL_PROBE_RETURN == exec_type) {
+		rebalance_shadow_stack(stream, tramp_descriptor);
 	}
 
 	/*
-	 * FIXME: Probe around step.
-	 *
-	 * This does not support the probe around step execution model
-	 * correctly.
+	 * Always add first instruction.
 	 */
-	make_olx(patch_insns(patch),
-		 patch->region_insns_cnt,
-		 olx_k,
-		 patch->arch.olx_offsets,
-		 &patch->olx_addr,
-		 &patch->olx_size,
-		 olx_descriptor);
-
-	if (PATCH_EXEC_MODEL_DIVERT == patch->exec_model.type &&
-	    patch->exec_model.divertion.original) {
-		*patch->exec_model.divertion.original = patch->olx_addr;
+	{
+		u64 offset;
+		ensure_olx(olx_stream_current_instruction_offset, stream,
+			   &offset);
+		offsets[0] = offset;
 	}
+
+
+	ensure_olx(olx_add_instruction_and_relocate,
+		   stream,
+		   patch_insn_bytes(patch, 0),
+		   patch_insn_size(patch, 0),
+		   patch_insn_addr(patch, 0));
+
+	if (PATCH_EXEC_MODEL_PROBE_AROUND_STEP == exec_type) {
+		assert(patch->region_insns_cnt > 1);
+		add_call_to_generic_handler(stream, tramp_descriptor,
+					    patch_insn_addr(patch, 1));
+	}
+
+	for (size_t k=1; k<insns_cnt; ++k) {
+
+		u64 offset;
+
+		ensure_olx(olx_stream_current_instruction_offset, stream,
+			   &offset);
+
+		offsets[k] = offset;
+
+		ensure_olx(olx_add_instruction_and_relocate,
+			   stream,
+			   patch_insn_bytes(patch, k),
+			   patch_insn_size(patch, k),
+			   patch_insn_addr(patch, k));
+	}
+
+	switch (exec_type){
+	case PATCH_EXEC_MODEL_PROBE_AROUND:
+		add_call_to_generic_handler(stream, tramp_descriptor,
+					    patch_end(patch));
+		/* fall through */
+	default:
+		add_jmp_to_continuation(stream, patch_end(patch));
+		ensure_olx(olx_flush,stream, make_olx_buffer,
+		   &patch->olx_addr,
+		   &patch->olx_size);
+		break;
+	}
+
+	ensure_olx(olx_drop, stream);
 }
 
 static void compute_patch_window(struct patch_struct *patch, size_t nop_pad)
@@ -1324,25 +1572,17 @@ patch_status make_patch_arch(struct patch_struct *patch)
 
 	if (success) {
 		struct probe_descriptor *tramp_descriptor;
-		struct probe_descriptor olx_descriptor;
-		struct probe_descriptor *polx_descriptor;
-
-		switch (patch->exec_model.type) {
-		case PATCH_EXEC_MODEL_PROBE_AROUND:        /* fall through */
-		case PATCH_EXEC_MODEL_PROBE_AROUND_STEP:
-			polx_descriptor = &olx_descriptor;
-			break;
-		default:
-			polx_descriptor = NULL;
-		}
 
 		ensure_correctness(patch);
-		tramp_descriptor = fill_trampoline(patch, polx_descriptor);
+		tramp_descriptor = fill_trampoline(patch);
 
-		make_patch_olx(patch, polx_descriptor);
+		make_patch_olx(patch, tramp_descriptor);
 
+		/*
+		 * DIVERT has no OLX no trampoline descriptor.
+		 */
 		if (tramp_descriptor) {
-			tramp_descriptor->olx_addr = patch->olx_addr;
+			tramp_descriptor->continuation = patch->olx_addr;
 		}
 
 		ret = PATCH_OK;

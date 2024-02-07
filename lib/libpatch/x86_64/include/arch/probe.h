@@ -15,10 +15,13 @@ struct patch_exec_context;
 struct probe_descriptor {
 	u8      states;
 	u8      ret_offset;
-	void  (*procedure)(struct patch_exec_context *, u8);
+	union {
+		void   *align_label;
+		void  (*procedure)(struct patch_exec_context *, u8);
+	};
 	uptr    real_pc;
 	void   *user_data;
-	uptr    olx_addr;
+	uptr    continuation;
 } __packed;
 
 #endif	/* LIBPATCH_ARCH_PROBE_H */

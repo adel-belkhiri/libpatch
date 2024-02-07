@@ -2,18 +2,33 @@
 	#
 	# Copyright (c) 2023 Olivier Dion <odion@efficios.com>
 	.text
-	.global generic_handler
+        .global generic_handler
 	.type generic_handler, %function
-generic_handler:
-	.cfi_startproc
 
-	endbr64
-	# Here what the stack frame looks like.
+        # Here what the stack frame looks like.
 	#
 	# 0x98(%rsp): flags
-	# 0xa0(%rsp): PC (trampoline)
-	# 0xa8(%rsp): %rbx
-	# 0xb0(%rsp): [preseved red-zone] (128 bytes)
+	# 0xa0(%rsp): %rbx (real one)
+	# 0xa8(%rsp): PC (trampoline)
+        # 0xb0(%rsp): Displacement to probe descriptor
+	# 0xb8(%rsp): [preseved red-zone] (128 bytes)
+generic_handler:
+	.cfi_startproc
+	endbr64
+
+        push %rbx
+        .cfi_adjust_cfa_offset 0x8
+
+        # Saving flags register before subtracting stack pointer.  We could
+	# also do a load effective address on %rsp instead and save the flags
+	# register later or even conditionally.
+	pushf
+	.cfi_adjust_cfa_offset 0x8
+
+        # Load caller address.
+        mov 0x10(%rsp), %rbx
+        # Add the probe displacement
+        add 0x18(%rsp), %rbx
 
 	# Register allocations:
 	#
@@ -23,12 +38,6 @@ generic_handler:
 	# %r13	= &errno
 	# %r14d = saved errno
 	# %r15b = states
-
-	# Saving flags register before subtracting stack pointer.  We could
-	# also do a load effective address on %rsp instead and save the flags
-	# register later or even conditionally.
-	pushf
-	.cfi_adjust_cfa_offset 0x8
 	sub $0x98, %rsp
 	.cfi_adjust_cfa_offset 0x98
 
@@ -36,7 +45,7 @@ generic_handler:
 	mov %rax, 16(%rsp)
 
 	# Real %rbx is on the stack.
-	mov 0xa8(%rsp), %rax
+	mov 0xa0(%rsp), %rax
 	mov %rax, 24(%rsp)
 
 	mov %rcx,   32(%rsp)
@@ -53,7 +62,13 @@ generic_handler:
 	mov %r14,   120(%rsp)
 	mov %r15,   128(%rsp)
 
-	# Stack pointer. (0xb0 + 128 [redzone])
+	# Stack pointer.
+        # Allocation: 0x98
+        # Push flag: 0x8
+        # Push %rbx: 0x8
+        # Caller address: 0x8
+        # Caller push DISP32: 0x8
+        # Caller red-zone preserve: 0x80
 	lea 0x130(%rsp), %rsi
 	movq %rsi, 8(%rsp)
 
@@ -121,13 +136,17 @@ no_xsave:
 	mov 0x02(%rbx), %rcx
 	mov 0x0a(%rbx), %rdx
 	mov 0x12(%rbx), %r8
-	mov 0x1a(%rbx), %rbx
 
 	# Set context as first parameter.
 	mov %r12, %rdi
 	mov %rdx, 0x0(%rdi)
 	mov %r8, 0x88(%rdi)
 	xor %rsi, %rsi
+
+        # Set post state as second parameter
+        mov %r15, %rsi
+        # NOTE: This is dependant on the value of PROBE_STATE_POST.
+        and $0x4, %rsi
 
 	# Call the probe.
 	call *%rcx
@@ -158,12 +177,9 @@ no_xrstor:
 	mov %rbp, %rsp
 .cfi_def_cfa_register %rsp
 
-	# Restore continuation.
-	mov %rbx, 0xa0(%rsp)
-
 	# Restore gregs.
 	movq 16(%rsp),	%rax
-	movq 24(%rsp),	%rbx
+	# movq 24(%rsp),	%rbx
 	movq 32(%rsp),	%rcx
 	movq 40(%rsp),	%rdx
 	movq 48(%rsp),	%rsi
@@ -184,7 +200,10 @@ no_xrstor:
 	popf
 	.cfi_adjust_cfa_offset -0x8
 
-	# Unwind to preserved red-zone.
+        pop %rbx
+        .cfi_adjust_cfa_offset -0x8
+
+	# Unwind probe descritpr and red-zone .
 	retq $0x88
 	.cfi_endproc
 	.section .note.GNU-stack,"",@progbits

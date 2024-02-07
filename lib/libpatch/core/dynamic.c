@@ -8,6 +8,7 @@
 
 #include <libpatch/patch.h>
 
+#include "arch/const.h"
 #include "arch/dynamic.h"
 #include "core/api.h"
 #include "core/const.h"
@@ -17,20 +18,17 @@
 #include "utils/buf.h"
 #include "utils/list.h"
 
-static inline void push_ret_info(struct tls_infos *infos,
-				 uptr *sp, void *user_data,
-				 void (*ret_probe)(struct patch_exec_context *, u8))
+static void push_ret_info(struct tls_infos *infos, volatile uptr *sp,
+			  uptr continuation)
 {
 	struct ret_handler_info ret_info;
 
 	ret_info.original_pc = *sp;
-	ret_info.user_data   = user_data;
-	ret_info.ret_probe   = ret_probe;
-	ret_info.pc_origin   = sp;
+	ret_info.pc_origin   = cast(uptr *, sp);
 
 	push_onto_ret_stack(&infos->current_ret_stack, &ret_info);
 
-	*sp = cast(uptr, &ret_post_handler);
+	*sp = continuation;
 }
 
 static inline struct ret_handler_info *pop_ret_info(struct tls_infos *infos)
@@ -38,40 +36,35 @@ static inline struct ret_handler_info *pop_ret_info(struct tls_infos *infos)
 	return pop_from_ret_stack(&infos->current_ret_stack);
 }
 
-uptr ret_handler_generic(struct patch_exec_context *ctx,
-			 struct probe_descriptor *pd)
+void ret_handler_C(struct patch_exec_context *ctx,
+		   struct probe_descriptor *pd)
 {
-	uptr ret;
 	struct tls_infos *tls;
 
 	tls = get_tls_infos();
 
 	/* Coming from a return. */
-	if (!pd) {
+	if (PROBE_STATE_POST & pd->states) {
 		const struct ret_handler_info *info = pop_ret_info(tls);
 
-		ret = info->original_pc;
+		pd->procedure(ctx, 1);
 
-		ctx->program_counter = ret;
-		ctx->user_data       = info->user_data;
+		assert(0 != info->original_pc);
 
-		info->ret_probe(ctx, 1);
+		ctx->program_counter = info->original_pc;
 
-		goto out;
+		*cast(u64*, ctx->stack_pointer) = info->original_pc;
+#if __x86_64__
+		ctx->stack_pointer -= 8 + 128;
+#endif
+	} else {
+
+		push_ret_info(tls,
+			      cast(uptr*, ctx->stack_pointer + pd->ret_offset),
+			      pd->continuation + ARCH_OFFSETOF_RET_CONTINUATION);
+
+		pd->procedure(ctx, 0);
 	}
-
-	push_ret_info(tls,
-		      cast(uptr*, ctx->stack_pointer + pd->ret_offset),
-		      pd->user_data,
-		      pd->procedure);
-
-	ctx->program_counter  = pd->real_pc;
-	ctx->user_data        = pd->user_data;
-	ret                   = pd->olx_addr;
-
-	pd->procedure(ctx, 0);
-out:
-	return ret;
 }
 
 static void restore_frame(const struct ret_handler_info *info)

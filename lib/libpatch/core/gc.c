@@ -331,7 +331,7 @@ static int do_check_pflows(Dwfl_Frame *frame, void *closure_raw)
 			   "dwfl_frame_pc()",
 			   "#:tid %d #:message %s",
 			   closure->tid, dwfl_errmsg(dwfl_errno()));
-		return DWARF_CB_OK;
+		return -1;
 	}
 
 	if (!activation) {
@@ -353,17 +353,19 @@ static int do_check_pflows(Dwfl_Frame *frame, void *closure_raw)
 			safe_write(closure->fds[1],
 				   &pflow,
 				   sizeof(struct plow **));
-			return 2;
+			return DWARF_CB_ABORT;
 		}
 	}
 
 	return DWARF_CB_OK;
 }
 
-static int check_pflows(void *closure_raw, pid_t tid)
+static patch_status check_pflows(void *closure_raw, pid_t tid)
 {
 	int err;
 	struct closure *c = closure_raw;
+
+	assert(tid != getppid());
 
 	c->tid = tid;
 again:
@@ -373,27 +375,16 @@ again:
 
 	switch (err) {
 	case -1:
-		push_error(PATCH_ERR_GC,
-			   "dwfl_getthread_frames()",
-			   "#:tid %d #:message %s",
-			   tid, dwfl_errmsg(err));
-		return -1;
-	case DWARF_CB_OK:
-	case 2:
-		return 0;
+		return PATCH_ERR_GC;
 	case DWARF_CB_ABORT:
-		return -1;
+	case DWARF_CB_OK:
+		return PATCH_OK;
 	case 3:
 		err = resume_thread_computation_for(tid,
 						    GC_GRACE_PERIOD_US / 1000000u,
 						    GC_GRACE_PERIOD_US * 1000u);
-
 		if (err < 0) {
-			push_error(PATCH_ERR_GC,
-				   "resume_thread_computation_for()",
-				   "#:tid %d #:errno %d",
-				   tid, errno);
-			return -1;
+			return PATCH_ERR_GC;
 		}
 		goto again;
 	default:
@@ -454,10 +445,9 @@ static bool memory_read (Dwfl *dwfl, Dwarf_Addr addr, Dwarf_Word *result,
 	*result = ptrace(PTRACE_PEEKDATA, c->tid, addr);
 
 	if (errno) {
-		push_error(PATCH_ERR_SYS,
-			   "ptrace(PEEKDATA)",
-			   "#:tid %d #:addr %p #:errno %d",
-			   c->tid, cast(void *, addr), errno);
+		panic("ptrace(PEEKDATA)",
+		      "#:tid %d #:addr %p #:errno %d",
+		      c->tid, cast(void *, addr), errno);
 		return false;
 	}
 
@@ -472,10 +462,9 @@ static bool set_initial_registers(Dwfl_Thread *thread, void *raw_c)
 	Dwarf_Word dwarf_regs[17];
 
 	if (-1 == ptrace(PTRACE_GETREGS, c->tid, NULL, &user_regs)) {
-		push_error(PATCH_ERR_SYS,
-			   "ptrace(GETREGS)",
-			   "#:tid %d #:errno %d",
-			   c->tid, errno);
+		panic("ptrace(GETREGS)",
+		      "#:tid %d #:errno %d",
+		      c->tid, errno);
 		return false;
 	}
 

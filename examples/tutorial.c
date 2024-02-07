@@ -108,14 +108,18 @@ static void install_probe(void)
 			  PATCH_DUMP_FMT_TEXT);
 }
 
-static void probe(struct patch_exec_context *ctx, u8 ret)
+static void probe(struct patch_exec_context *ctx, u8 post)
 {
-	(void)ret;
-
 	int *e;
 
-	printf("probe:\tx=%d\n",
-	       (int)ctx->general_purpose_registers[PATCH_X86_64_RDI]);
+	if (post) {
+		printf("post-probe: x=%d\n",
+		       (int)ctx->general_purpose_registers[PATCH_X86_64_RDI]);
+
+	} else {
+		printf("probe: x=%d\n",
+		       (int)ctx->general_purpose_registers[PATCH_X86_64_RDI]);
+	}
 
 	e = ctx->user_data;
 
@@ -125,7 +129,7 @@ static void probe(struct patch_exec_context *ctx, u8 ret)
 __attribute__((noinline))
 int func(int x)
 {
-	printf("func:\tx=%d\n", x);
+	printf("func: x=%d\n", x);
 	return x;
 }
 
@@ -137,7 +141,7 @@ int main(void)
 
 	install_probe();
 
-	printf("main:\tx=%d\n", x);
+	printf("main: x=%d\n", x);
 
 	assert(x == func(x));
 

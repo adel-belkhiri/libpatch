@@ -20,7 +20,7 @@
 #include <libpatch/patch.h>
 
 static void probe(struct patch_exec_context *ctx, u8 ret);
-int identity(int x);
+static int identity(int x);
 
 #define die(FMT, ARGS...)				\
 	({						\
@@ -36,7 +36,7 @@ int identity(int x);
 		}					\
 	})
 
-static void stress_gc(void)
+static void stress_gc(enum patch_exec_model_type exec_model_type)
 {
 	struct patch_location location = {
 		.type        = PATCH_LOCATION_RANGE,
@@ -47,7 +47,7 @@ static void stress_gc(void)
 	};
 
 	struct patch_exec_model exec_model = {
-		.type                    = PATCH_EXEC_MODEL_PROBE_RETURN,
+		.type                    = exec_model_type,
 		.probe.read_registers    = 0,
 		.probe.write_registers   = 0,
 		.probe.clobber_registers = PATCH_REGS_ALL,
@@ -66,8 +66,7 @@ static void stress_gc(void)
 		     &patch,
 		     NULL);
 
-	(void) patch_commit();
-
+	ensure_patch(patch_commit);
 	ensure_patch(patch_fini);
 }
 
@@ -75,17 +74,17 @@ static void probe(struct patch_exec_context *ctx, u8 ret)
 {
 	(void) ctx;
 	(void) ret;
-	usleep(5);
+
+	(void) pthread_kill(pthread_self(), SIGUSR1);
 }
 
-int identity(int x)
+static int identity(int x)
 {
 	return x;
 }
 
 static bool run = true;
 
-__attribute__((optimize("O0")))
 static void *worker(void *nil)
 {
 	(void) nil;
@@ -96,20 +95,31 @@ static void *worker(void *nil)
 
 	printf("worker: %d\n", gettid());
 
-	while (__atomic_load_n(&run, __ATOMIC_ACQUIRE)) {
-		__atomic_store_n(&x, identity(x), __ATOMIC_RELAXED);
+	while (__atomic_load_n(&run, __ATOMIC_RELAXED)) {
+		assert(x == identity(x));
 	}
 
 	return NULL;
 }
 
+static void on_sigusr1(int sig, siginfo_t *info, void *ucontext)
+{
+	(void) sig;
+	(void) info;
+	(void) ucontext;
+
+	usleep(1000);
+}
+
 static void on_segv(int sig, siginfo_t *info, void *ucontext)
 {
-	(void)sig;
-	(void)info;
-	(void)ucontext;
+	(void) sig;
+	(void) info;
+	(void) ucontext;
 
-	printf("SEGV: %d\n", gettid());
+	printf("SEGV: %d %p\n", gettid(),
+	       info->si_addr);
+
 	fflush(stdout);
 	_exit(EXIT_FAILURE);
 }
@@ -121,6 +131,14 @@ static void setup_signal()
 
 	sigprocmask(SIG_SETMASK, NULL, &sa_mask);
 
+	act.sa_sigaction = on_sigusr1;
+	act.sa_flags     = SA_SIGINFO;
+	act.sa_mask      = sa_mask;
+
+	if (0 != sigaction(SIGUSR1, &act, NULL)) {
+		die("sigaction SIGUSR1: %m");
+	}
+
 	act.sa_sigaction = on_segv;
 	act.sa_flags     = SA_SIGINFO;
 	act.sa_mask      = sa_mask;
@@ -130,13 +148,14 @@ static void setup_signal()
 	}
 }
 
+static pthread_t *threads;
+static size_t threads_cnt;
 
 int main(void)
 {
 	long ncpu;
 	long max_loop;
 	const char *max_loop_env;
-	pthread_t *threads;
 
 	max_loop_env = getenv("LIBPATCH_STRESS_MAX_LOOP");
 
@@ -150,24 +169,33 @@ int main(void)
 
 	ncpu        = sysconf(_SC_NPROCESSORS_ONLN);
 	threads     = calloc(ncpu - 1, sizeof(pthread_t));
+	threads_cnt = ncpu - 1;
 
 	assert(ncpu >= 2);
 
 	printf("PID: %d\n", getpid()); fflush(NULL);
 
-	__atomic_store_n(&run, true, __ATOMIC_RELEASE);
+	__atomic_store_n(&run, true, __ATOMIC_RELAXED);
 	for (long i=0; i<ncpu-1; ++i) {
 		pthread_create(&threads[i], NULL, worker, NULL);
 	}
 
+	enum patch_exec_model_type models[] = {
+		PATCH_EXEC_MODEL_PROBE,
+		PATCH_EXEC_MODEL_PROBE_AROUND,
+		PATCH_EXEC_MODEL_PROBE_AROUND_STEP,
+		PATCH_EXEC_MODEL_PROBE_RETURN,
+	};
+
 	for (long i=0; i<max_loop; ++i) {
-		stress_gc();
+		stress_gc(models[i % array_size(models)]);
 	}
 
 	__atomic_store_n(&run, false, __ATOMIC_RELEASE);
 	for (long i=0; i<ncpu-1; ++i) {
 		pthread_join(threads[i], NULL);
 	}
+
 	printf("done!\n");
 
 	exit(EXIT_SUCCESS);

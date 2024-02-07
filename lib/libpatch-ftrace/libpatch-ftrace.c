@@ -395,7 +395,11 @@ __attribute__((destructor))
 static void fini(void)
 {
 	(void) fclose(fout);
-	(void) patch_fini();
+
+	/*
+	 * Can deadlock in some cases ...
+	 */
+	// (void) patch_fini();
 }
 
 __attribute__((constructor))

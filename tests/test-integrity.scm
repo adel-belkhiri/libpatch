@@ -18,7 +18,7 @@
                    path args))))
 
 (let ((test-count 17))
-  (unless conf:build-libpatch-ftrace
+  (unless conf:build-libpatch-integrity
     (test-skip test-count))
   (test-begin "integrity" test-count))
 
@@ -38,8 +38,8 @@
                    (let lp ((k 0) (sum 0))
                      (if (= k 100000000) sum (lp (1+ k) (+ k sum)))))
                   (newline))))
-  (test-integrity "guile" `("--no-auto-compile" "-c"
-                            ,(format #f "(~{~a ~})" program))
+  (test-integrity (basename conf:GUILE_BIN) `("--no-auto-compile" "-c"
+                                      ,(format #f "(~{~a ~})" program))
                   #:module "libguile*"))
 
 (test-begin "coreutils" 15)

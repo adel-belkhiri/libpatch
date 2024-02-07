@@ -1,0 +1,37 @@
+image: fedora/latest
+packages:
+    - capstone-devel
+    - coreutils
+    - elfutils
+    - elfutils-debuginfod
+    - elfutils-devel
+    - findutils
+    - gawk
+    - gcc
+    - gcc-c++
+    - guile30-devel    
+    - lttng-ust-devel
+    - make
+    - pkgconf
+    - userspace-rcu-devel
+sources:
+    - https://git.sr.ht/~old/libpatch
+    - https://git.sr.ht/~old/libolx
+environment:
+    DEBUGINFOD_URLS: "https://debuginfod.fedoraproject.org/"
+    LIBPATCH_STRESS_MAX_LOOP: 50
+tasks:
+    - libolx: |
+        cd libolx
+        ./configure --prefix=/usr --libdir=/lib64
+        make
+        sudo make install
+    - configure: |
+        cd libpatch
+        ./configure
+    - build: |
+        cd libpatch
+        make
+    - check: |
+        cd libpatch
+        make check

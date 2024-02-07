@@ -1,6 +1,6 @@
 #!/bin/sh
 #-*-Scheme-*-
-exec guile --no-auto-compile -e main -s "$0" "$@"
+exec @GUILE_BIN@ --no-auto-compile -e main -s "$0" "$@"
 !#
 ;;;; test-driver.scm - Guile test driver for Automake testsuite harness
 

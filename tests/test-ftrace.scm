@@ -55,7 +55,7 @@
                   (newline))))
   (test-ftrace "guile" (find-library "libguile-3.0.so")
                #:symbol-of "libguile*"
-               #:command `("guile" "--no-auto-compile" "-c"
+               #:command `(,(basename conf:GUILE_BIN) "--no-auto-compile" "-c"
                            ,(format #f "(~{~a ~})" program))))
 
 (test-begin "coreutils" 15)

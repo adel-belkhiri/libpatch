@@ -1,6 +1,6 @@
 #!/bin/sh
 #-*-Scheme-*-
-exec guile -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e main -s "$0" "$@"
+exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
@@ -148,7 +148,7 @@ exec guile -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e main -s 
         "test-natives.scm"))))
 
   (define test-driver
-    (string-append conf:srcdir "/scripts/test-driver"))
+    (string-append conf:builddir "/scripts/test-driver"))
 
   (define (run-test name)
     (mkdir-p (string-append conf:builddir "/tests"))

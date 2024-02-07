@@ -1,6 +1,16 @@
 #!/bin/sh
 #-*-Scheme-*-
-exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
+GUILE="$(command -v guile || command -v guile3.0)"
+
+if [ -z "$GUILE" ]; then
+echo "Missing guile executable."
+exit 1
+fi
+
+DIR=$(dirname "$0")
+THIS_PATH=$(realpath "$DIR")
+
+exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
@@ -69,47 +79,47 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
    (packages
     (list
      (package
-      (name "capstone"))
+       (name "capstone"))
      (package
-      (name "libdw")
-      (minimum-version "0.158"))
+       (name "libdw")
+       (minimum-version "0.158"))
      (package
        (name "libolx"))
      (package
-      (name "liburcu-bp"))
+       (name "liburcu-bp"))
      (package
-      (name "lttng-ust")
-      (required? #f))
+       (name "lttng-ust")
+       (required? #f))
      (package
-      (name "dyninst")
-      (resolver
-       (lambda (this)
-         (let* ((lib (find-library "libdyninstAPI.so"))
-                (header (find-header "BPatch.h"))
-                (exists? (and lib header #t)))
-           (set! (package-exists? this) exists?)
-           (when exists?
-             (set! (package-libs-only-l this) "-ldyninstAPI")
-             (set! (package-libs-only-L this)
-                   (string-append "-L" (dirname lib)))
-             (set! (package-cflags-only-I this)
-                   (string-append "-I" (dirname header)))))))
-      (required? #f))
+       (name "dyninst")
+       (resolver
+        (lambda (this)
+          (let* ((lib (find-library "libdyninstAPI.so"))
+                 (header (find-header "BPatch.h"))
+                 (exists? (and lib header #t)))
+            (set! (package-exists? this) exists?)
+            (when exists?
+              (set! (package-libs-only-l this) "-ldyninstAPI")
+              (set! (package-libs-only-L this)
+                    (string-append "-L" (dirname lib)))
+              (set! (package-cflags-only-I this)
+                    (string-append "-I" (dirname header)))))))
+       (required? #f))
      (package
-      (name "liteinst")
-      (resolver
-       (lambda (this)
-         (let* ((lib (find-library "libliteinst.so"))
-                (header (find-header "liteinst.hpp"))
-                (exists? (and lib header #t)))
-           (set! (package-exists? this) exists?)
-           (when exists?
-             (set! (package-libs-only-l this) "-lliteinst")
-             (set! (package-libs-only-L this)
-                   (string-append "-L" (dirname lib)))
-             (set! (package-cflags-only-I this)
-                   (string-append "-I" (dirname header)))))))
-      (required? #f))))
+       (name "liteinst")
+       (resolver
+        (lambda (this)
+          (let* ((lib (find-library "libliteinst.so"))
+                 (header (find-header "liteinst.hpp"))
+                 (exists? (and lib header #t)))
+            (set! (package-exists? this) exists?)
+            (when exists?
+              (set! (package-libs-only-l this) "-lliteinst")
+              (set! (package-libs-only-L this)
+                    (string-append "-L" (dirname lib)))
+              (set! (package-cflags-only-I this)
+                    (string-append "-I" (dirname header)))))))
+       (required? #f))))
    (variables
     (append
      (list
@@ -117,11 +127,24 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
        (name "LIBPATCH_VERSION")
        (value "1.0.0"))
       (variable
+       (name "GUILE_BIN")
+       (value
+        (delay
+          (or
+           (find-binary/progress "guile")
+           (find-binary/progress "guile3.0")
+           (push-error!
+            (make-exception
+             (make-external-error)
+             (make-exception-with-irritants "guile")
+             (make-exception-with-message
+              "missing required binary")))))))
+      (variable
        (name "CC")
        (value (delay (guess-c-toolchain))))
       (variable
        (name "CXX")
-       (value (delay (guess-c++-toolchain))))
+       (value (delay (guess-c++-toolchain #:required? #f))))
       (variable
        (name "arch")
        (value (delay (target-cpu))))
@@ -233,6 +256,9 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
       (mode #o744))
      (template-file
       (input ".project/root.in")
+      (mode #o744))
+     (template-file
+      (input "scripts/test-driver.in")
       (mode #o744))))
    (config-files
     (list
@@ -262,30 +288,30 @@ exec guile -L $(realpath $(dirname "$0")) --no-auto-compile -e main -s "$0" "$@"
             (configure libpatch-configuration))
         (lambda (variables _ errors)
           (with-nest-progress
-           "features summary"
-           (for-each
-            (match-lambda
-              ((feature-name . feature-description)
-               (let ((name+feature (assoc feature-name variables)))
-                 (if name+feature
-                     (progress "~a ~a"
-                               (if (cdr name+feature)
-                                   (colorize-string "OK" %enabled-color)
-                                   (colorize-string "NO" %disabled-color))
-                               feature-description)
-                     (raise-exception
-                      (make-exception
-                       (make-exception-with-origin
-                        "Features summary")
-                       (make-programming-error)
-                       (make-exception-with-irritants feature-name)
-                       (make-exception-with-message
-                        "Unknown feature")))))))
-            '(("build-benchmarks" . "compile benchmarks")
-              ("build-libpatch-ftrace" . "compile libpatch-ftace.so")
-              ("build-libpatch-coverage" . "compile libpatch-coverage.so")
-              ("build-libpatch-integrity" . "compile libpatch-integrity.so")
-              ("build-manpages" . "generate man pages"))))
+              "features summary"
+              (for-each
+               (match-lambda
+                 ((feature-name . feature-description)
+                  (let ((name+feature (assoc feature-name variables)))
+                    (if name+feature
+                        (progress "~a ~a"
+                                  (if (cdr name+feature)
+                                      (colorize-string "OK" %enabled-color)
+                                      (colorize-string "NO" %disabled-color))
+                                  feature-description)
+                        (raise-exception
+                         (make-exception
+                          (make-exception-with-origin
+                           "Features summary")
+                          (make-programming-error)
+                          (make-exception-with-irritants feature-name)
+                          (make-exception-with-message
+                           "Unknown feature")))))))
+               '(("build-benchmarks" . "compile benchmarks")
+                 ("build-libpatch-ftrace" . "compile libpatch-ftace.so")
+                 ("build-libpatch-coverage" . "compile libpatch-coverage.so")
+                 ("build-libpatch-integrity" . "compile libpatch-integrity.so")
+                 ("build-manpages" . "generate man pages"))))
           (exit (if (null? errors)
                     EXIT_SUCCESS
                     EXIT_FAILURE)))))))

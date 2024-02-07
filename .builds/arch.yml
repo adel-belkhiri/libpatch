@@ -7,7 +7,6 @@ packages:
     - findutils
     - gcc
     - guile
-    - libunwind
     - liburcu
     - lttng-ust
     - make

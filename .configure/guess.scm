@@ -63,15 +63,17 @@
       (make-exception-with-message
        "Could not detect a valid C toolchain"))))))
 
-(define (guess-c++-toolchain)
+(define* (guess-c++-toolchain #:key required?)
   (with-nest-progress
    "guessing C++ toolchain"
    (or
     (auto-detect-toolchain% "g++")
     (auto-detect-toolchain% "clang++")
     (auto-detect-toolchain% "c++")
-    (raise-exception
-     (make-exception
-      (make-external-error)
-      (make-exception-with-message
-       "Could not detect a valid C++ toolchain"))))))
+    (if required?
+        (raise-exception
+         (make-exception
+          (make-external-error)
+          (make-exception-with-message
+           "Could not detect a valid C++ toolchain")))
+        #f))))

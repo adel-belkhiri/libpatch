@@ -10,7 +10,6 @@ packages:
     - libcapstone-dev
     - libdw-dev
     - liblttng-ust-dev
-    - libunwind-dev
     - liburcu-dev
     - make
     - pkg-config

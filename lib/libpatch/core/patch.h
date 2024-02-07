@@ -133,6 +133,12 @@ static inline u8 patch_insn_size(const struct patch_struct *patch,
 	return patch_insn(patch, i)->size;
 }
 
+static inline u8 *patch_insn_bytes(const struct patch_struct *patch,
+					    size_t k)
+{
+	return patch_insn(patch, k)->bytes;
+}
+
 static inline uptr patch_head(const struct patch_struct *patch)
 {
 	return cast(uptr, patch->addr.wr);

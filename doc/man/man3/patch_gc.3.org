@@ -43,9 +43,7 @@
 
    This reclamation accepts the *PACH_GC_PATCH_SYNC* policy.  When enabled, it
    is guaranteed that all memories associated with all marked patches have been
-   reclaimed.  Without it, then it is possible that up to *N* patches were not
-   reclaim where *N* is the number of threads at the moment of calling
-   *patch_gc()*.  See *NOTES* for when to use the synchronization policy.
+   reclaimed.  See *NOTES* for when to use the synchronization policy.
 
 ** PATCH_GC_DFUNC
 

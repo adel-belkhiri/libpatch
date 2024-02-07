@@ -12,13 +12,13 @@
 #+begin_src c
   #include <libpatch/patch.h>
 
-  patch_status patch_state(patch_t patch,
-                           uintptr_t *address);
+  patch_status patch_address(patch_t patch,
+                             uintptr_t *address);
 #+end_src
 
 * DESCRIPTION
 
-  The *patch_address()* function poll for the address of _patch_.  The address
+  The *patch_address()* function polls for the address of _patch_.  The address
   correspond to the patch origin.
 
 * RETURN VALUE

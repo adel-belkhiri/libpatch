@@ -39,7 +39,7 @@
   *PATCH_DUMP_DWARF*, *PATCH_DUMP_GLOBAL*, *PATCH_DUMP_OLX*, *PATCH_DUMP_WXE*,
   *PATCH_DUMP_PATCH*, *PATCH_DUMP_TRAMPOLINE*.
 
-  This function is intended to be call for debugging purpose can be be very
+  This function is intended to be call for debugging purpose can be very
   verbose.
 
 * RETURN VALUE

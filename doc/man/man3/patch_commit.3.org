@@ -20,12 +20,12 @@
   The *patch_commit()* function will flush any deferred commands such as
   {{{REFMAN(patch_enable,3)}}} and {{{REFMAN(patch_disable,3)}}}.
 
-  The reason why some operations are deferred is because they incurs high
+  The reason why some operations are deferred is because they incur
   synchronization overhead on the program.  Thus, it is preferable to accumulate
   the operations then commit them all in a batch to amortize the overhead.
 
-  For these reasons, this function acts as a costly synchronization point and
-  should not be call at a high frequency.
+  For these reasons, this function acts as a synchronization point and should
+  not be call at a high frequency.
 
 * RETURN VALUE
 

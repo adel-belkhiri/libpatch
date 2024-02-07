@@ -16,8 +16,6 @@
 
     enum patch_location_type {
             PATCH_LOCATION_ADDRESS,
-            PATCH_LOCATION_PROLOGUE,
-            PATCH_LOCATION_EPILOGUE,
             PATCH_LOCATION_RANGE,
             PATCH_LOCATION_NEIGHBOURHOOD,
             PATCH_LOCATION_SEQUENCE,
@@ -48,14 +46,14 @@
                             uintptr_t upper;
                     } neighbourhood;
                     struct {
-                            uintptr_t addresses;
-                            size_t    count;
+                            uintptr_t *addresses;
+                            size_t     count;
                     } sequence;
             };
     };
 
     struct patch_location_result {
-            uintptr_t          candidates;
+            uintptr_t          candidate;
             struct patch_error error;
     };
 
@@ -79,7 +77,14 @@
             uint64_t  clobber_registers;
             void     *user_data;
             void    (*free_user_data)(void *user_data);
-            void    (*procedure)(struct patch_exec_context *ctx, _Bool post_or_ret);
+            void    (*procedure)(struct patch_exec_context *ctx,
+                                 uint8_t post_or_ret);
+    };
+
+    struct patch_divertion {
+            uintptr_t  address;
+            uintptr_t *original;
+            void     (*free_address)(uintptr_t);
     };
 
     enum patch_exec_model_type {
@@ -98,16 +103,21 @@
             enum patch_exec_model_type type;
             union {
                     struct patch_probe probe;
-                    uintptr_t          divertion;
+                    struct patch_divertion divertion;
             };
     };
 
-    patch_status patch_make(const struct patch_location *location,
-                            const struct patch_exec_model *execution_model,
-                            enum patch_abi abi,
-                            enum patch_state default_state,
-                            patch_t *patch,
-                            struct patch_location_result *location_results);
+    enum patch_state {
+            PATCH_DISABLED,
+            PATCH_ENABLED,
+    };
+
+    extern patch_status patch_make(const struct patch_location *location,
+                                   const struct patch_exec_model *execution_model,
+                                   enum patch_abi abi,
+                                   enum patch_state default_state,
+                                   patch_t *patch,
+                                   struct patch_location_results *results);
   #+end_src
 
 * DESCRIPTION
@@ -118,13 +128,8 @@
   A patch handle is stored in _patch_ if the call was succesfull.  That handle
   can then be used anywhere that require one.
 
-  The patch is in the state _default_state_, but this state is not committed.
-
-  The lifetime of an handle is bounded to its internal reference counter.  When
-  creating a new patch, the resulting handle stored in _*patch_ has a reference
-  counter of one.  Calling {{{REFMAN(patch_drop,3)}}} on the handle decrements
-  its reference counter.  The handle becomes invalid whenever the reference
-  counter is zero.
+  The patch next state is set to _default_state_, but this state is not
+  committed.
 
 ** Location
 
@@ -139,18 +144,6 @@
 
      The location is _location->address_ and it must be on an
      instruction boundary.
-
-**** PATCH_LOCATION_PROLOGUE
-
-     The location will be in prologue of the function that contains the address
-     _location->address_.  The prologue of a function depends on the
-     _abi_ and the architecture.
-
-**** PATCH_LOCATION_EPILOGUE
-
-     The location will be in epilogue of the function that contains the address
-     _location->address_.  The epilogue of a function depends on the
-     _abi_ and the architecture.
 
 **** PATCH_LOCATION_RANGE
 
@@ -225,7 +218,7 @@
 
     Execute _execution_model->probe_ before and after the instructions at the
     patch origin.  To distinguish between the two calls, the second parameter
-    passed to the probe (*post_or_ret*) is set to *true* when executing after
+    passed to the probe (*post_or_ret*) is set to *1* when executing after
     the instructions at the patch origin.
 
     But see *NOTES* about some limitations.
@@ -241,12 +234,10 @@
 
     Execute _execution_model->probe_ once at the patch origin and once after the
     function returns.  To distinguish between the two calls, the second
-    parameter passed to the probe (*post_or_ret*) is set to *true* when
-    executing after returning from the function.  This execution model can only
-    succeed if the caller address is at a constant offset on the stack.  The
-    actual location where the patch is installed can be determined by using
-    {{{REFMAN(patch_canon,3)}}}.  See *EXAMPLES* on how to use this execution
-    model to instrument function entry/exit.
+    parameter passed to the probe (*post_or_ret*) is set to *1* when executing
+    after returning from the function.  This execution model can only succeed if
+    the caller address is at a constant offset on the stack.  See *EXAMPLES* on
+    how to use this execution model to instrument function entry/exit.
 
 *** PATCH_EXEC_MODEL_DIVERT
 
@@ -274,9 +265,9 @@
 
 ** PATCH_OK
 
-   A solution was found and _*patch_ is filled with an handle that has an
-   internal reference counter set to one.  The patch is in the state
-   *PATCH_DISABLED* and thus has no effect on the program.
+   A solution was found and _*patch_ is filled with an handle.  The patch
+   current state is in the state *PATCH_DISABLED* and thus has no effect on the
+   program.
 
 ** PATCH_ERR_INVAL
 
@@ -355,8 +346,8 @@
 ** PATCH_ERR_EXEC_MODEL_VIOLATION
 
    A solution is possible, in that a trampoline has been found for that
-   location.  However, the execution model can not be respected depending
-   on_execution_model->type_.
+   location.  However, the execution model can not be respected depending on
+   _execution_model->type_.
 
 *** PATCH_EXEC_MODEL_PROBE_RETURN
 

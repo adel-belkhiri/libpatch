@@ -60,16 +60,17 @@ static int wait_until_event_stop(pid_t tid)
 	return err;
 }
 
-static void apply_to_thread(pid_t tid, int task_dir_fd, const char *pathname,
-			    int (*proc)(void *data, pid_t), void *data)
+static patch_status apply_to_thread(pid_t tid, int task_dir_fd, const char *pathname,
+				    patch_status (*proc)(void *data, pid_t), void *data)
 {
 	int task_fd;
 	int err;
+	patch_status ret = PATCH_NOP;
 
 	err = ptrace(PTRACE_SEIZE, tid, NULL, 0);
 
 	if (err < 0) {
-		return;
+		return PATCH_ERR_SYS;
 	}
 
 	task_fd = openat(task_dir_fd, pathname, O_PATH);
@@ -93,16 +94,18 @@ static void apply_to_thread(pid_t tid, int task_dir_fd, const char *pathname,
 	err = wait_until_event_stop(tid);
 
 	if (err < 0) {
-		return;
+		return PATCH_ERR_SYS;
 	}
 
 	current_tracee =  tid;
 
-	proc(data, tid);
+	ret = proc(data, tid);
 out:
 	close(task_fd);
 detach:
 	detach_from_tracee();
+
+	return ret;
 }
 
 static patch_status do_apply_to_all_threads(pid_t skip, int task_dir_fd,
@@ -120,6 +123,7 @@ static patch_status do_apply_to_all_threads(pid_t skip, int task_dir_fd,
 		goto out;
 	}
 
+	err = PATCH_OK;
 	while (NULL != (dirent = readdir(dirp))) {
 
 		pid_t tid;
@@ -136,17 +140,19 @@ static patch_status do_apply_to_all_threads(pid_t skip, int task_dir_fd,
 			continue;
 		}
 
-		apply_to_thread(tid, task_dir_fd, dirent->d_name, proc, data);
+		err = apply_to_thread(tid, task_dir_fd, dirent->d_name, proc, data);
+
+		if (PATCH_OK != err) {
+			break;
+		}
 	}
 
 	closedir(dirp);
-
-	err = PATCH_OK;
 out:
 	return err;
 }
 
-patch_status apply_to_all_threads(int (*proc)(void *data, pid_t),
+patch_status apply_to_all_threads(patch_status (*proc)(void *data, pid_t),
 				  void *data,
 				  void (*after_fork_parent)(void *data),
 				  void (*after_fork_child)(void *data),

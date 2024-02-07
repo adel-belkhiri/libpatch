@@ -67,7 +67,7 @@ int pthread_sigmask(int how, const sigset_t *set, sigset_t *oldset)
 	next = __atomic_load_n(&real_next, __ATOMIC_RELAXED);
 
 	if (unlikely(NULL == next)) {
-		void *null = NULL;
+		int (*null)(int, const sigset_t *, sigset_t *) = NULL;
 		next = dlsym(RTLD_NEXT, "pthread_sigmask");
 		if (!next) {
 			die("could not dlsym(pthread_sigmask)");

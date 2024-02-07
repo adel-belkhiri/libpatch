@@ -34,6 +34,7 @@ struct stack {
 };
 
 struct tls_infos {
+	struct tls_infos **fast_path;
 	struct ret_handler_stack  current_ret_stack;
 	struct ret_handler_stack *pcurrent;
 	struct ret_handler_stack  default_ret_stack;
@@ -44,7 +45,7 @@ struct tls_infos {
 
 extern patch_status init_tls(void);
 extern void fini_tls(void);
-extern struct tls_infos *make_tls_infos(void);
+extern struct tls_infos *make_tls_infos(struct tls_infos **);
 extern bool migrate_stack(struct stack *stack, struct tls_infos *infos);
 
 __attribute__((tls_model("global-dynamic")))
@@ -55,7 +56,7 @@ static inline struct tls_infos *get_tls_infos(void)
 	struct tls_infos *tls = tls_infos;
 
 	if (unlikely(NULL == tls)) {
-		tls = tls_infos = make_tls_infos();
+		tls = tls_infos = make_tls_infos(&tls_infos);
 	}
 
 	return tls;

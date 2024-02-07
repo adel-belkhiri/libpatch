@@ -67,7 +67,7 @@ static void drop_tls_infos(struct tls_infos *infos)
 	munmap(infos, system_page_size);
 }
 
-struct tls_infos *make_tls_infos(void)
+struct tls_infos *make_tls_infos(struct tls_infos **fast_path)
 {
 	struct tls_infos *infos;
 	size_t size;
@@ -84,6 +84,7 @@ struct tls_infos *make_tls_infos(void)
 	infos->default_ret_stack.cnt   = 0;
 	infos->default_ret_stack.len   = 16;
 	infos->default_ret_stack.infos = make_ret_infos(16);
+	infos->fast_path                = fast_path;
 
 	infos->pcurrent = &infos->default_ret_stack;
 	infos->current_ret_stack = *(infos->pcurrent);
@@ -143,6 +144,7 @@ void fini_tls(void)
 	/* Coupled with thread fence in tls.h */
 	__atomic_thread_fence(__ATOMIC_SEQ_CST);
 	cds_list_for_each_entry_safe(infos, tmp, &tls_infos_list, node) {
+		*infos->fast_path = NULL;
 		drop_tls_infos(infos);
 	}
 }

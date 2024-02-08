@@ -1066,7 +1066,6 @@ static void make_patch_olx(struct patch_struct *patch,
 		   patch_insn_addr(patch, 0));
 
 	if (PATCH_EXEC_MODEL_PROBE_AROUND_STEP == exec_type) {
-		assert(patch->region_insns_cnt > 1);
 		add_call_to_generic_handler(stream, tramp_descriptor,
 					    patch_insn_addr(patch, 1));
 	}
@@ -1095,8 +1094,8 @@ static void make_patch_olx(struct patch_struct *patch,
 	default:
 		add_jmp_to_continuation(stream, patch_end(patch));
 		ensure_olx(olx_flush,stream, make_olx_buffer,
-		   &patch->olx_addr,
-		   &patch->olx_size);
+			   &patch->olx_addr,
+			   &patch->olx_size);
 		break;
 	}
 

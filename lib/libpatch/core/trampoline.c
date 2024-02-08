@@ -7,6 +7,8 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <sys/mman.h>
+#include <limits.h>
+#include <stdlib.h>
 
 #include <libpatch/patch.h>
 
@@ -122,39 +124,72 @@ static void add_pool(const char *name, size_t size,
 
 static void add_after_null_pool(void)
 {
-	FILE *maps, *min_addr;
+	FILE *fmaps, *fmin_addr;
 	ssize_t nread;
-	void *begin, *end;
+	void *prev_end, *begin, *end;
 	u64 pool_size;
 	void *pool_write, *pool_exec;
 	uint flags;
+	char this_exec[PATH_MAX];
+	char *line;
+	size_t n;
+	uptr min_addr;
 
-	maps = fopen("/proc/self/maps", "r");
-
-	if (NULL == maps) {
+	if (NULL == realpath("/proc/self/exe", this_exec)) {
 		goto out;
 	}
 
-	min_addr = fopen("/proc/sys/vm/mmap_min_addr", "r");
+	fmaps = fopen("/proc/self/maps", "r");
 
-	if (NULL == min_addr) {
+	if (NULL == fmaps) {
+		goto out;
+	}
+
+	fmin_addr = fopen("/proc/sys/vm/mmap_min_addr", "r");
+
+	if (NULL == fmin_addr) {
 		goto failed_min_addr;
 	}
 
-	static_assert(sizeof(long unsigned) == sizeof(begin),
-		      "Invalid sizeof begin");
+	static_assert(sizeof(long unsigned) == sizeof(min_addr),
+		      "Invalid sizeof min_addr");
 
-	nread = fscanf(min_addr, "%lu", cast(long unsigned*, &begin));
+	nread = fscanf(fmin_addr, "%lu", cast(long unsigned*, &min_addr));
 
 	if (1 != nread) {
 		goto bad_min_addr;
 	}
 
-	nread = fscanf(maps, "%p", &end);
+	begin = NULL;
+	end   = cast(void*, min_addr);
 
-	if (1 != nread) {
-		goto bad_maps;
+	line = NULL;
+	n    = 0;
+	while (0 < getline(&line, &n, fmaps)) {
+
+		int rd;
+		char path[PATH_MAX];
+
+		prev_end = end;
+
+		rd = sscanf(line, "%p-%p %*c%*c%*c%*c %*x %*x:%*x %*u %s\n",
+			    &begin, &end, path);
+
+		if (rd != 3) {
+			continue;
+		}
+
+		if (!streq(path, this_exec)) {
+			continue;
+		}
+
+		end   = begin;
+		begin = prev_end;
+
+		break;
 	}
+
+	free(line);
 
 	pool_size = end - begin;
 
@@ -182,10 +217,9 @@ static void add_after_null_pool(void)
 	}
 
 bad_min_addr:
-bad_maps:
-	fclose(min_addr);
+	fclose(fmin_addr);
 failed_min_addr:
-	fclose(maps);
+	fclose(fmaps);
 out:
 	{ }
 }

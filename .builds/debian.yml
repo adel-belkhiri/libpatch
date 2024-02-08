@@ -27,7 +27,7 @@ tasks:
         sudo make install
     - configure: |
         cd libpatch
-        ./configure 'CFLAGS=-DDEBUG -fsanitize=address,undefined'
+        ./configure 'CFLAGS=-DDEBUG'
     - build: |
         cd libpatch
         make

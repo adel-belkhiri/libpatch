@@ -29,14 +29,9 @@ struct jmp_pattern {
 extern patch_status init_trampoline(void);
 extern void fini_trampoline(void);
 
-extern bool set_trampoline_handler(uint tag, uptr addr);
-extern bool offset_to_trampoline_handler(void *from, uint tag, ptrdiff_t *off);
-
 extern bool acquire_trampoline(size_t padding, void *base, struct jmp_pattern *pat, uptr *wr, uptr *ex);
 extern void release_trampoline(void *at_ex);
 
 extern void dump_trampoline(FILE *fp);
-
-
 
 #endif

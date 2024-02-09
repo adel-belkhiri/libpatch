@@ -47,8 +47,6 @@ void ret_handler_C(struct patch_exec_context *ctx,
 	if (PROBE_STATE_POST & pd->states) {
 		const struct ret_handler_info *info = pop_ret_info(tls);
 
-		pd->procedure(ctx, 1);
-
 		assert(0 != info->original_pc);
 
 		ctx->program_counter = info->original_pc;
@@ -57,11 +55,14 @@ void ret_handler_C(struct patch_exec_context *ctx,
 #if __x86_64__
 		ctx->stack_pointer -= 8 + 128;
 #endif
+
+		pd->procedure(ctx, 1);
+
 	} else {
 
 		push_ret_info(tls,
 			      cast(uptr*, ctx->stack_pointer + pd->ret_offset),
-			      pd->continuation + ARCH_OFFSETOF_RET_CONTINUATION);
+			      pd->continuation);
 
 		pd->procedure(ctx, 0);
 	}

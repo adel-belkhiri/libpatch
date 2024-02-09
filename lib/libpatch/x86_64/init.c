@@ -254,9 +254,6 @@ patch_status patch_init_arch(void)
 		goto fail_membarriers;
 	}
 
-	set_trampoline_handler(HANDLER_GENERIC, cast(uptr, &generic_handler));
-	set_trampoline_handler(HANDLER_RET, cast(uptr, &ret_handler));
-
 	goto out;
 
 fail_membarriers:

@@ -26,68 +26,11 @@
 #include "core/trampoline.h"
 #include "core/wxe.h"
 #include "sys/membarrier.h"
-#include "utils/buf.h"
 
 #define INT3     0xcc
 #define JMP8     0xeb
 #define JMP32    0xe9
 #define NOP      0x90
-
-/*
- * Trampoline that preserves the red-zone.
- *
- * The steps are the same as in the `trampoline_fentry_text' trampoline at the
- * exception of an extra step at the begining.
- *
- * 0) Preserve the red-zone as mandated by the System V ABI.  The usage of a
- * load effective address instead of subtraction is because the latter would
- * modifies the flags register.  This step is only necessary if the probe ABI
- * mandate such preservation of the red-zone.
-
- * 1) Save a minimal context.  We select %rbx here because of the calling
- * convention of the System V ABI.  See the generic handler.
- *
- * 2) Load the trampoline descriptor pointer in the preserved register in 1).
- * The trampoline descriptor is right after the trampoline instructions and in
- * the same cache line.  We could probably make it a pointer instead and replace
- * the load effective address by a move.  That would allow to allocate more data
- * in the trampoline descriptor at the expense of an extra pointer dereference.
- * To be tested and benchmarked.
- *
- * 3) Call the desired handler.  Its address is at the end of the trampoline
- * pool and can be encoded on a 32 bits displacement.  The call is actually
- * super important for the garbae collector here and can not be replaced with a
- * jump.
- *
- * See <https://refspecs.linuxbase.org/elf/x86_64-abi-0.99.pdf>.
- *
- * NOTE: According to this specification, the red-zone is not something that
- * only leaf functions can use.  Any functions is free to use the red-zone.
- *
- * NOTE: The specification is unclear about the lifetime of the red-zone in
- * between calls.  Therefore, it is assume that the red-zone is a region that
- * must not be touched, no matter what is the instruction instrumented.
- */
-static u8 system_v_probe_trampoline_text[] = {
-	/* 0) lea -128(%rsp), %rsp */
-	0x48, 0x8d, 0x64, 0x24, 0x80,
-	/* 1) push DISP */
-	0x68, -1, -1, -1, -1,
-	/* 2) call *DISP(%rip) */
-	0xff, 0x15, 0x00, 0x00, 0x00, 0x00,
-	/* 3) jmp *DISP(%rip) */
-	0xff, 0x25, 0x00, 0x00, 0x00, 0x00,
-};
-
-/*
- * The trampoline jumps directly to the divertion.  The patch flow is protected
- * by the trampoline for this instruction.  Since no call is made in the
- * trampoline, we need to add the divertion to the patch flow.
- */
-static u8 divert_trampoline_text[] = {
-	/* jmp *0x0(%rip) */
-	0xff, 0x25, 0x00, 0x00, 0x00, 0x00,
-};
 
 static inline void sync_cores(void)
 {
@@ -613,60 +556,55 @@ void uninstall_patches_arch(struct cds_list_head *patches)
 	sync_cores();
 }
 
-static size_t patch_trampoline_alignment(const struct patch_struct *patch)
+static u64 patch_trampoline_size(const struct patch_struct *patch)
 {
-	size_t total_size;
+	const u64 jmp_olx_size = 6 + 8;
+	const u64 landing_pad_size = 9;
+	u64 landing_pad;
+	u8 bytes[ARCH_MAX_REGION_SIZE];
+	size_t bytes_size;
 
-	switch (patch->exec_model.type) {
-	case PATCH_EXEC_MODEL_PROBE:             /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_AROUND:      /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP: /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_RETURN:
-		total_size = sizeof(struct probe_descriptor) + sizeof(system_v_probe_trampoline_text);
-		break;
-	case PATCH_EXEC_MODEL_DIVERT:
-		total_size = sizeof(uptr) + sizeof(divert_trampoline_text);
-		break;
-	default:
-		panic("unknown execution model: %d", patch->exec_model.type);
+	bytes_size = 0;
+	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
+		assert(bytes_size < ARCH_MAX_INSN_SIZE);
+		memcpy(bytes + bytes_size,
+		       patch_insn_bytes(patch, k),
+		       patch_insn_size(patch, k));
+		bytes_size += patch_insn_size(patch, k);
 	}
 
-	return instruction_cache_line_size - total_size;
+	(void) olx_count_relative_relocation(bytes,
+					     bytes_size,
+					     &landing_pad);
+
+	return jmp_olx_size + landing_pad_size * (landing_pad + 1);
 }
 
-static u8 *patch_trampoline_text(const struct patch_struct *patch)
+static u8 patch_probe_descriptor_states(const struct patch_struct *patch)
 {
-	switch (patch->exec_model.type) {
-	case PATCH_EXEC_MODEL_PROBE:             /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_AROUND:      /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP: /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_RETURN:
-		return system_v_probe_trampoline_text;
-	case PATCH_EXEC_MODEL_DIVERT:
-		return divert_trampoline_text;
+	u8 states = 0;
+
+	if ((patch->exec_model.probe.read_registers & PATCH_REGS_X86_64_EXTENDED)) {
+		states |= TRAMPOLINE_DO_XSAVE;
 	}
 
-	panic("unknown execution model: %d", patch->exec_model.type);
-}
-
-static size_t patch_trampoline_text_size(const struct patch_struct *patch)
-{
-	switch (patch->exec_model.type) {
-	case PATCH_EXEC_MODEL_PROBE:             /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_AROUND:      /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP: /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_RETURN:
-		return sizeof(system_v_probe_trampoline_text);
-	case PATCH_EXEC_MODEL_DIVERT:
-		return sizeof(divert_trampoline_text);
+	if (patch->exec_model.probe.write_registers & PATCH_REGS_X86_64_EXTENDED) {
+		states |= TRAMPOLINE_DO_XSAVE | TRAMPOLINE_DO_XRESTORE;
 	}
 
-	panic("unknown execution model: %d", patch->exec_model.type);
+	if (patch->dfunc->arch.touch_extended_states) {
+		if (patch->exec_model.probe.clobber_registers & PATCH_REGS_X86_64_EXTENDED) {
+			states |= TRAMPOLINE_DO_XSAVE | TRAMPOLINE_DO_XRESTORE;
+		}
+	}
+
+	return states;
 }
 
 static bool try_acquire_trampoline(struct patch_struct *patch,
 				   struct jmp_pattern *pattern,
-				   size_t origin_offset)
+				   size_t origin_offset,
+				   size_t trampoline_size)
 {
 	void *base;
 
@@ -677,167 +615,12 @@ static bool try_acquire_trampoline(struct patch_struct *patch,
 	patch->trampoline.ex = 0;
 	patch->trampoline.wr = 0;
 
-	return acquire_trampoline(patch_trampoline_alignment(patch),
+	return acquire_trampoline(instruction_cache_line_size -
+				  trampoline_size,
 				  base,
 				  pattern,
 				  &patch->trampoline.wr,
 				  &patch->trampoline.ex);
-}
-
-static struct probe_descriptor *fill_trampoline_probe(struct patch_struct *patch,
-						      uint handler_tag)
-{
-	u8 *text;
-	size_t text_size;
-	size_t padding_size;
-	void *lea;
-	void *push;
-	void *call;
-	void *jmp;
-	void *end;
-
-	struct probe_descriptor *pd;
-
-	text         = patch_trampoline_text(patch);
-	text_size    = patch_trampoline_text_size(patch);
-	padding_size = (patch_trampoline_alignment(patch) -
-			(patch->trampoline.ex % instruction_cache_line_size));
-
-	assert(padding_size <= 0xff);
-
-	assert((patch->trampoline.ex % instruction_cache_line_size) +
-	       text_size + padding_size + sizeof(struct probe_descriptor) ==
-	       instruction_cache_line_size);
-
-	lea  = cast(void *, patch->trampoline.ex);
-	push = lea  + 5;
-	call = push + 5;
-	jmp  = call + 6;
-	end  = jmp  + 6;
-
-	/* Text */
-	memcpy(cast(void*, patch->trampoline.wr), text, text_size);
-
-	/* push displacement */
-	{
-		s32 off;
-		ptrdiff_t diff;
-
-		diff = (end - (call + 6)) + padding_size;
-
-		assert((ARCH_MAX_NEG_JMP_REL < diff) &&
-		       (diff < ARCH_MAX_POS_JMP_REL));
-
-		off = diff;
-
-		memcpy(push + 1, &off, sizeof(off));
-	}
-
-	/* call displacement */
-	{
-		s32 off;
-		ptrdiff_t call_off;
-
-
-		/*
-		 * Using jmp pointer for getting the call offset, because the offset is
-		 * calculated not from the instruction address but from the next
-		 * instruction address.
-		 */
-		offset_to_trampoline_handler(jmp, handler_tag, &call_off);
-
-		/*
-		 * This should not happen if trampoline pools are correcly allocated.
-		 */
-		if (unlikely(call_off < ARCH_MAX_NEG_JMP_REL ||
-			     call_off > ARCH_MAX_POS_JMP_REL)) {
-			panic("Handler is too far away from trampoline");
-		}
-
-		off = call_off;
-
-
-		memcpy(call + 2, &off, sizeof(off));
-	}
-
-	/* jmp displacement */
-	{
-		s32 off = (padding_size +
-			   offsetof(struct probe_descriptor, continuation));
-		memcpy(jmp + 2, &off, sizeof(off));
-	}
-
-	/* Padding */
-	memset(cast(void*, patch->trampoline.wr + text_size), 0xcc, padding_size);
-
-	/* Descriptor */
-	pd = cast(void*, patch->trampoline.wr + padding_size + text_size);
-
-	pd->states     = 0;
-	pd->ret_offset = patch_ret_offset(patch);
-	pd->procedure  = patch->exec_model.probe.procedure;
-	pd->user_data  = patch->exec_model.probe.user_data;
-	pd->real_pc    = patch_origin(patch);
-
-	switch (patch->exec_model.type) {
-	case PATCH_EXEC_MODEL_PROBE:             /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_AROUND:      /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP: /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_RETURN:
-		if ((patch->exec_model.probe.read_registers & PATCH_REGS_X86_64_EXTENDED)) {
-			pd->states |= TRAMPOLINE_DO_XSAVE;
-		}
-
-		if (patch->exec_model.probe.write_registers & PATCH_REGS_X86_64_EXTENDED) {
-			pd->states |= TRAMPOLINE_DO_XSAVE | TRAMPOLINE_DO_XRESTORE;
-		}
-
-		if (patch->dfunc->arch.touch_extended_states) {
-			if (patch->exec_model.probe.clobber_registers & PATCH_REGS_X86_64_EXTENDED) {
-				pd->states |= TRAMPOLINE_DO_XSAVE | TRAMPOLINE_DO_XRESTORE;
-			}
-		}
-		break;
-	default:
-		break;
-
-	}
-
-	return pd;
-}
-
-static struct probe_descriptor *fill_trampoline_divert(struct patch_struct *patch)
-{
-	/* Jump instruction. */
-	memcpy(cast(void*, patch->trampoline.wr),
-	       &divert_trampoline_text,
-	       sizeof(divert_trampoline_text));
-
-	/* Address. */
-	memcpy(cast(void*, patch->trampoline.wr + sizeof(divert_trampoline_text)),
-	       &patch->exec_model.divertion.address,
-	       sizeof(uptr));
-
-	return NULL;
-}
-
-static struct probe_descriptor *fill_trampoline(struct patch_struct *patch)
-{
-	switch (patch->exec_model.type) {
-	case PATCH_EXEC_MODEL_PROBE:             /* fall throught */
-	case PATCH_EXEC_MODEL_PROBE_AROUND:      /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP:
-		return fill_trampoline_probe(patch, HANDLER_GENERIC);
-		break;
-	case PATCH_EXEC_MODEL_PROBE_RETURN:
-		return fill_trampoline_probe(patch, HANDLER_RET);
-		break;
-	case PATCH_EXEC_MODEL_DIVERT:
-		return fill_trampoline_divert(patch);
-		break;
-	}
-
-	panic("invalid execution model type");
 }
 
 #define ensure_olx(fn, ...)				\
@@ -845,7 +628,7 @@ static struct probe_descriptor *fill_trampoline(struct patch_struct *patch)
 
 __notnull
 static void add_call_to_generic_handler(olx_stream stream,
-					struct probe_descriptor *tramp_descriptor,
+					const struct probe_descriptor *pdesc,
 					uptr real_pc)
 {
 	u8 prologue[] = {
@@ -872,9 +655,7 @@ static void add_call_to_generic_handler(olx_stream stream,
 		   &prologue, sizeof(prologue));
 	{
 
-		struct probe_descriptor olx_descriptor;
-
-		memcpy(&olx_descriptor, tramp_descriptor, sizeof(olx_descriptor));
+		struct probe_descriptor olx_descriptor = *pdesc;
 
 		olx_descriptor.real_pc = real_pc;
 		olx_descriptor.states |= PROBE_STATE_POST;
@@ -898,18 +679,71 @@ static void add_call_to_generic_handler(olx_stream stream,
 		   0);
 }
 
-static void add_jmp_to_continuation(olx_stream stream, uptr continuation)
-{
-	u8 jmp_continuation[] = {
-		/* notrack jmp *DISP(%rip) */
-		0x3e, 0xff, 0x25, -1, -1, -1, -1,
+struct landing_pad {
+	u8 endbr64[4];
+	union {
+		u8 jmp32[5];
+		struct {
+			u8  jmp_opcode;
+			s32 jmp_disp;
+		} __packed;
 	};
+} __packed;
+
+static_assert(sizeof(struct landing_pad) == 9,
+	      "wrong sizeof landing pad");
+
+static uptr push_landing_pad(olx_stream stream,
+			     uptr base_address,
+			     uptr continuation)
+{
+	uptr origin;
+	ptrdiff_t disp;
+
+	ensure_olx(olx_stream_current_instruction_offset,
+		   stream,
+		   &origin);
+
+	origin += base_address;
+
+	disp = continuation - origin - sizeof(struct landing_pad);
+
+	assert((disp >= ARCH_MAX_NEG_JMP_REL) &&
+	       (disp <= ARCH_MAX_POS_JMP_REL));
+
+	struct landing_pad pad = {
+		.endbr64    = { 0xf3, 0x0f, 0x1e, 0xfa },
+		.jmp_opcode = JMP32,
+		.jmp_disp   = disp,
+	};
+
+	ensure_olx(olx_add_instruction, stream,
+		   &pad, sizeof(pad));
+
+	return origin;
+}
+
+static void add_jmp_to_continuation(olx_stream stream,
+				    olx_stream trampoline_stream,
+				    uptr base_address,
+				    uptr continuation)
+{
+	u8 jmp_to_tramp[] = {
+		/* jmp *DISP(%rip) */
+		0xff, 0x25, -1, -1, -1, -1,
+	};
+
+	uptr to_trampoline;
+
+	to_trampoline = push_landing_pad(trampoline_stream,
+					 base_address,
+					 continuation);
 
 	ensure_olx(olx_add_instruction_referencing_data,
 		   stream,
-		   &jmp_continuation, sizeof(jmp_continuation),
-		   3, OLX_ENCODE32,
-		   &continuation, sizeof(continuation),
+		   &jmp_to_tramp, sizeof(jmp_to_tramp),
+		   2, OLX_ENCODE32,
+		   &to_trampoline, sizeof(to_trampoline),
 		   0);
 }
 
@@ -920,11 +754,10 @@ static void add_jmp_to_continuation(olx_stream stream, uptr continuation)
  * value, which was already written on the stack in ret_handler_C.
  */
 static void rebalance_shadow_stack(olx_stream stream,
-				   struct probe_descriptor *tramp_descriptor)
+				   const struct probe_descriptor *pdesc,
+				   u64 *ret_offset)
 {
-	struct probe_descriptor olx_descriptor;
-
-	memcpy(&olx_descriptor, tramp_descriptor, sizeof(olx_descriptor));
+	struct probe_descriptor olx_descriptor = *pdesc;
 
 	olx_descriptor.states |= PROBE_STATE_POST;
 
@@ -988,6 +821,9 @@ static void rebalance_shadow_stack(olx_stream stream,
 	ensure_olx(olx_add_instruction, stream,
 		   &call_disp, sizeof(call_disp));
 
+	ensure_olx(olx_stream_current_instruction_offset, stream,
+		   ret_offset);
+
 	ensure_olx(olx_add_instruction, stream,
 		   &save_redzone, sizeof(save_redzone));
 
@@ -1020,13 +856,102 @@ static void rebalance_shadow_stack(olx_stream stream,
 		   sizeof(restore_redzone_and_caller));
 }
 
+struct relocation_closure {
+	struct patch_struct *patch;
+	olx_stream           trampoline_stream;
+};
+
+static uptr on_relative_relocation(uptr continuation,
+				   void *raw_closure)
+{
+	struct relocation_closure *closure = raw_closure;
+
+	return push_landing_pad(closure->trampoline_stream,
+				closure->patch->trampoline.ex,
+				continuation);
+}
+
+static void call_handler(const struct patch_struct *patch,
+			 struct probe_descriptor *pdesc,
+			 olx_stream stream,
+			 uptr *ret_address)
+{
+	/* lea -0x80(%rsp), %rsp */
+	u8 save_redzone[] = {
+		0x48, 0x8d, 0x64, 0x24, 0x80,
+	};
+
+	/* push DISP */
+	u8 push_disp[] = {
+		0x68, -1, -1, -1, -1,
+	};
+
+	/* call *DISP(%rip) */
+	u8 call_mem_abs[] = {
+		0xff, 0x15, -1, -1, -1, -1,
+	};
+
+	uptr handler_address;
+
+	switch (patch->exec_model.type) {
+	case PATCH_EXEC_MODEL_PROBE:              /* fall through */
+	case PATCH_EXEC_MODEL_PROBE_AROUND:       /* fall throught */
+	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP:
+		handler_address = cast(uptr, &generic_handler);
+		break;
+	case PATCH_EXEC_MODEL_PROBE_RETURN:
+		handler_address = cast(uptr, &ret_handler);
+		break;
+	default:
+		panic("execution model not implemented");
+	}
+
+	ensure_olx(olx_add_instruction, stream,
+		   &save_redzone, sizeof(save_redzone));
+
+	ensure_olx(olx_align_next_data, stream,
+		   offsetof(struct probe_descriptor, align_label));
+
+	ensure_olx(olx_add_instruction_referencing_data, stream,
+		   &push_disp, sizeof(push_disp),
+		   1, OLX_ENCODE32,
+		   pdesc, sizeof(*pdesc),
+		   -sizeof(call_mem_abs));
+
+	ensure_olx(olx_stream_current_data_offset, stream,
+		   ret_address);
+
+	*ret_address -= sizeof(uptr);
+
+	ensure_olx(olx_add_instruction_referencing_data, stream,
+		   &call_mem_abs, sizeof(call_mem_abs),
+		   2, OLX_ENCODE32,
+		   &handler_address, sizeof(handler_address),
+		   0);
+}
+
 static void make_patch_olx(struct patch_struct *patch,
-			   struct probe_descriptor *tramp_descriptor)
+			   olx_stream trampoline_stream)
 {
 	olx_stream stream;
 	u16 *offsets;
 	enum patch_exec_model_type exec_type;
 	size_t insns_cnt;
+	struct relocation_closure closure = {
+		.patch             = patch,
+		.trampoline_stream = trampoline_stream,
+	};
+
+	struct probe_descriptor pdesc = {
+		.states     = patch_probe_descriptor_states(patch),
+		.ret_offset = patch_ret_offset(patch),
+		.procedure  = patch->exec_model.probe.procedure,
+		.user_data  = patch->exec_model.probe.user_data,
+		.real_pc    = patch_origin(patch),
+	};
+
+	u64 ret_offset;
+	u64 ret_address;
 
 	exec_type = patch->exec_model.type;
 
@@ -1036,7 +961,8 @@ static void make_patch_olx(struct patch_struct *patch,
 	ensure_olx(olx_make, &stream);
 
 	/*
-	 * CFE support.
+	 * We are coming from an absolute jump in trampoline.  endbr64 is
+	 * requird for CFE support.
 	 */
 	{
 		u8 endbr64[] = { 0xf3, 0x0f, 0x1e, 0xfa };
@@ -1044,26 +970,38 @@ static void make_patch_olx(struct patch_struct *patch,
 			   &endbr64, sizeof(endbr64));
 	}
 
+	/*
+	 * This pass the hand to the handler.  A call is required to protect the
+	 * patch flow from the garbage collector.
+	 */
+	call_handler(patch, &pdesc, stream, &ret_address);
+
+	/*
+	 * Shadow stack, from CFE, needs to be rebalance because the handler has
+	 * mutate the stack directly.
+	 */
 	if (PATCH_EXEC_MODEL_PROBE_RETURN == exec_type) {
-		rebalance_shadow_stack(stream, tramp_descriptor);
+		rebalance_shadow_stack(stream, &pdesc, &ret_offset);
 	}
 
 	/*
-	 * Always add first instruction.
+	 * Always add the first instruction.
 	 */
 	{
 		u64 offset;
+
 		ensure_olx(olx_stream_current_instruction_offset, stream,
 			   &offset);
 		offsets[0] = offset;
+
+		ensure_olx(olx_add_instruction_and_relocate,
+			   stream,
+			   patch_insn_bytes(patch, 0),
+			   patch_insn_size(patch, 0),
+			   patch_insn_addr(patch, 0),
+			   on_relative_relocation,
+			   &closure);
 	}
-
-
-	ensure_olx(olx_add_instruction_and_relocate,
-		   stream,
-		   patch_insn_bytes(patch, 0),
-		   patch_insn_size(patch, 0),
-		   patch_insn_addr(patch, 0));
 
 	if (PATCH_EXEC_MODEL_PROBE_AROUND_STEP == exec_type) {
 
@@ -1075,7 +1013,7 @@ static void make_patch_olx(struct patch_struct *patch,
 			pc = patch_insn_addr(patch, 1);
 		}
 
-		add_call_to_generic_handler(stream, tramp_descriptor, pc);
+		add_call_to_generic_handler(stream, &pdesc, pc);
 	}
 
 	for (size_t k=1; k<insns_cnt; ++k) {
@@ -1091,26 +1029,122 @@ static void make_patch_olx(struct patch_struct *patch,
 			   stream,
 			   patch_insn_bytes(patch, k),
 			   patch_insn_size(patch, k),
-			   patch_insn_addr(patch, k));
+			   patch_insn_addr(patch, k),
+			   on_relative_relocation,
+			   &closure);
 	}
 
 	switch (exec_type){
 	case PATCH_EXEC_MODEL_PROBE_AROUND:
-		add_call_to_generic_handler(stream, tramp_descriptor,
-					    patch_end(patch));
+		add_call_to_generic_handler(stream, &pdesc, patch_end(patch));
 		/* fall through */
 	default:
-		add_jmp_to_continuation(stream, patch_end(patch));
-		ensure_olx(olx_flush,stream, make_olx_buffer,
-			   &patch->olx_addr,
-			   &patch->olx_size);
+		add_jmp_to_continuation(stream, trampoline_stream,
+					patch->trampoline.ex,
+					patch_end(patch));
 		break;
+	}
+
+	u64 total_instruction_byte;
+
+	ensure_olx(olx_stream_current_instruction_offset, stream,
+		   &total_instruction_byte);
+
+	ensure_olx(olx_flush, stream, make_olx_buffer, NULL,
+		   &patch->olx_addr,
+		   &patch->olx_size);
+
+	if (PATCH_EXEC_MODEL_PROBE_RETURN == exec_type) {
+		ret_address += patch->olx_addr + total_instruction_byte;
+		ret_offset  += patch->olx_addr;
+		*cast(uptr *, ret_address) = ret_offset;
 	}
 
 	ensure_olx(olx_drop, stream);
 }
 
-static void compute_patch_window(struct patch_struct *patch, size_t nop_pad)
+static void *move_to_trampoline(size_t *size, void *trampoline)
+{
+	(void) size;
+	return trampoline;
+}
+
+static void connect_patch_flow(struct patch_struct *patch)
+{
+	u8 jmp_olx[] = {
+		0xff, 0x25, 0x00, 0x00, 0x00, 0x00,
+	};
+
+	uptr continuation = 0;
+	olx_stream stream;
+
+	ensure_olx(olx_make, &stream);
+
+	/* Jump to OLX: jmp *DISP(%rip) */
+	ensure_olx(olx_add_instruction_referencing_data, stream,
+		   &jmp_olx, sizeof(jmp_olx),
+		   2, OLX_ENCODE32,
+		   &continuation, sizeof(continuation),
+		   0);
+
+	/* This add landing pads. */
+	make_patch_olx(patch, stream);
+
+	/* Add padding in instruction to align data. */
+	size_t pre_padding;
+	size_t total_instruction_byte;
+	size_t total_data_byte;
+	size_t post_padding;
+
+	pre_padding = patch->trampoline.ex % instruction_cache_line_size;
+
+	ensure_olx(olx_stream_current_instruction_offset,
+		   stream,
+		   &total_instruction_byte);
+
+	ensure_olx(olx_stream_current_data_offset,
+		   stream,
+		   &total_data_byte);
+
+	assert(total_instruction_byte + total_data_byte <=
+	       patch_trampoline_size(patch));
+
+	post_padding = (instruction_cache_line_size -
+			pre_padding -
+			total_instruction_byte -
+			total_data_byte);
+
+	/* Ensure no underflow! */
+	assert((pre_padding + total_instruction_byte + total_data_byte) <=
+	       instruction_cache_line_size);
+
+	{
+		u8 padding[post_padding];
+
+		memset(&padding, 0xcc, sizeof(padding));
+
+		ensure_olx(olx_add_instruction, stream,
+			   &padding, sizeof(padding));
+	}
+
+	/* Flush trampoline stream */
+	size_t total_size;
+
+	ensure_olx(olx_flush, stream,
+		   move_to_trampoline,
+		   cast(void *, patch->trampoline.wr),
+		   NULL, &total_size);
+
+	ensure_olx(olx_drop, stream);
+
+	assert(total_size + pre_padding == instruction_cache_line_size);
+
+	/* Store address of OLX. */
+	*cast(uptr*, patch->trampoline.wr + total_size - sizeof(uptr)) = patch->olx_addr;
+}
+
+static void compute_patch_window(struct patch_struct *patch, size_t nop_pad,
+				 size_t *trampoline_size)
 {
 	size_t i, max_i, total_size;
 
@@ -1135,9 +1169,11 @@ static void compute_patch_window(struct patch_struct *patch, size_t nop_pad)
 	patch->region_insns_cnt = i;
 
 	assert(patch_size(patch) == total_size + nop_pad);
+
+	*trampoline_size = patch_trampoline_size(patch);
 }
 
-static bool try_fit(struct patch_struct *patch)
+static bool try_fit(struct patch_struct *patch, size_t trampoline_size)
 {
 	struct jmp_pattern pattern;
 	bool ret;
@@ -1149,11 +1185,15 @@ static bool try_fit(struct patch_struct *patch)
 		goto out;
 	}
 
+	/* jmp *DISP(%rip) + ADDRES + 1|2 landing pad. */
+	assert(trampoline_size == TRAMPOLINE_ENTRY_SIZE + LANDING_PAD_SIZE ||
+	       trampoline_size == TRAMPOLINE_ENTRY_SIZE + 2 * LANDING_PAD_SIZE);
+
 	for (size_t i=0; i<ARCH_JMP_PATTERN_BYTE_CNT; ++i) {
 		pattern.bytes[i].type = PATTERN_ANY;
 	}
 
-	ret = try_acquire_trampoline(patch, &pattern, 0);
+	ret = try_acquire_trampoline(patch, &pattern, 0, trampoline_size);
 
 	if (ret) {
 		patch->arch.algo = ARCH_ALGO_FIT;
@@ -1187,7 +1227,8 @@ static u8 fix_bytes[] = {
 	0xea,
 };
 
-static bool do_try_nop_jmp_fit(struct patch_struct *patch)
+static bool do_try_nop_jmp_fit(struct patch_struct *patch,
+			       size_t trampoline_size)
 {
 	struct jmp_pattern pattern;
 	uptr nop_begin;
@@ -1211,7 +1252,8 @@ static bool do_try_nop_jmp_fit(struct patch_struct *patch)
 		pattern.bytes[i].type = PATTERN_ANY;
 	}
 
-	ret = try_acquire_trampoline(patch, &pattern, 0);
+	ret = try_acquire_trampoline(patch, &pattern, 0,
+				     trampoline_size);
 
 	if (!ret) {
 		dwarf_release_hole(nop_begin, nop_size);
@@ -1238,7 +1280,7 @@ out:
 	return ret;
 }
 
-static bool try_nop_jmp_fit(struct patch_struct *patch)
+static bool try_nop_jmp_fit(struct patch_struct *patch, size_t trampoline_size)
 {
 	/*
 	 * Only do this algorithm if the patch origin is at the last
@@ -1249,10 +1291,10 @@ static bool try_nop_jmp_fit(struct patch_struct *patch)
 		return false;
 	}
 
-	return do_try_nop_jmp_fit(patch);
+	return do_try_nop_jmp_fit(patch, trampoline_size);
 }
 
-static bool try_nop_jmp(struct patch_struct *patch)
+static bool try_nop_jmp(struct patch_struct *patch, size_t trampoline_size)
 {
 	bool success;
 	size_t nop_size;
@@ -1332,7 +1374,8 @@ found_hole:
 		pattern.bytes[i].type = PATTERN_ANY;
 	}
 
-	success = acquire_trampoline(patch_trampoline_alignment(patch),
+	success = acquire_trampoline(instruction_cache_line_size -
+				     trampoline_size,
 				     cast(void*, target + CALL_INSN_SIZE),
 				     &pattern,
 				     &patch->trampoline.wr,
@@ -1368,9 +1411,17 @@ static bool do_try_alias(struct patch_struct *patch, size_t padding)
 	bool success;
 	struct jmp_pattern pattern;
 	size_t k;
+	size_t trampoline_size;
 
 	success = false;
-	k       = 0;
+
+	compute_patch_window(patch, padding, &trampoline_size);
+
+	if (patch_size(patch) - padding < CALL_INSN_SIZE) {
+		goto out;
+	}
+
+	k = 0;
 
 	/* Any bytes for first instruction. */
 	assert(patch_insn_size(patch, 0) >= padding + 1U);
@@ -1401,7 +1452,8 @@ static bool do_try_alias(struct patch_struct *patch, size_t padding)
 	goto bad_pattern;
 
 good_pattern:
-	success = try_acquire_trampoline(patch, &pattern, padding);
+	success = try_acquire_trampoline(patch, &pattern, padding,
+					 trampoline_size);
 
 	if (success) {
 		patch->arch.algo    = ARCH_ALGO_ALIAS;
@@ -1409,6 +1461,7 @@ good_pattern:
 	}
 
 bad_pattern:
+out:
 	return success;
 }
 
@@ -1417,10 +1470,11 @@ static bool do_try_punning(struct patch_struct *patch, size_t padding)
 	struct jmp_pattern pattern;
 	bool success;
 	size_t k;
+	size_t trampoline_size;
 
 	success = false;
 
-	compute_patch_window(patch, padding);
+	compute_patch_window(patch, padding, &trampoline_size);
 
 	if (patch_size(patch) - padding < CALL_INSN_SIZE) {
 		goto out;
@@ -1470,7 +1524,8 @@ static bool do_try_punning(struct patch_struct *patch, size_t padding)
 
 	assert(k == ARCH_JMP_PATTERN_BYTE_CNT);
 
-	success = try_acquire_trampoline(patch, &pattern, padding);
+	success = try_acquire_trampoline(patch, &pattern, padding,
+					 trampoline_size);
 
 	if (success) {
 		patch->arch.algo    = ARCH_ALGO_PUNNING;
@@ -1505,14 +1560,14 @@ static bool try_punning(struct patch_struct *patch)
 	return false;
 }
 
-static bool do_make_patch_arch(struct patch_struct *patch)
+static bool do_make_patch_arch(struct patch_struct *patch, size_t trampoline_size)
 {
 	if (patch_insn_size(patch, 0) >= JMP_INSN_SIZE) {
-		return try_fit(patch);
+		return try_fit(patch, trampoline_size);
 	}
 
-	return (try_nop_jmp_fit(patch) ||
-		try_nop_jmp(patch) ||
+	return (try_nop_jmp_fit(patch, trampoline_size) ||
+		try_nop_jmp(patch, trampoline_size) ||
 		try_alias(patch) ||
 		try_punning(patch));
 }
@@ -1538,6 +1593,7 @@ patch_status make_patch_arch(struct patch_struct *patch)
 {
 	patch_status ret = PATCH_BUG;
 	bool success;
+	size_t trampoline_size;
 
 	patch->arch.algo = ARCH_ALGO_NONE;
 
@@ -1573,24 +1629,14 @@ patch_status make_patch_arch(struct patch_struct *patch)
 		goto out;
 	}
 
-	compute_patch_window(patch, 0);
+	compute_patch_window(patch, 0, &trampoline_size);
 
-	success = do_make_patch_arch(patch);
+	success = do_make_patch_arch(patch, trampoline_size);
 
 	if (success) {
-		struct probe_descriptor *tramp_descriptor;
-
 		ensure_correctness(patch);
-		tramp_descriptor = fill_trampoline(patch);
 
-		make_patch_olx(patch, tramp_descriptor);
-
-		/*
-		 * DIVERT has no OLX no trampoline descriptor.
-		 */
-		if (tramp_descriptor) {
-			tramp_descriptor->continuation = patch->olx_addr;
-		}
+		connect_patch_flow(patch);
 
 		ret = PATCH_OK;
 	} else {

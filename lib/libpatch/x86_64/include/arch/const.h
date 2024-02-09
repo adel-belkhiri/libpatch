@@ -25,20 +25,15 @@
 #define ARCH_MAX_POS_JMP_REL  2147483647 /*  2^31 - 1 */
 
 /*
- * endbr64 +
- * lea -128(%rsp), %rsp +
- * call rel32
- */
-#define ARCH_OFFSETOF_RET_CONTINUATION		\
-	(4 + 5 + 5)
-
-/*
  * Internal to x86-64.
  */
-#define CALL_INSN_SIZE 5u
-#define JMP_INSN_SIZE  5u
-#define ABS_JMP_SIZE   6u
-#define ABS_CALL_SIZE  6u
+#define ABS_CALL_SIZE              6u
+#define ABS_JMP_SIZE               6u
+#define ADDRESS_SIZE               8u
+#define CALL_INSN_SIZE             5u
+#define JMP_INSN_SIZE              5u
+#define LANDING_PAD_SIZE           9u
+#define TRAMPOLINE_ENTRY_SIZE      (ABS_JMP_SIZE + ADDRESS_SIZE)
 
 
 #endif

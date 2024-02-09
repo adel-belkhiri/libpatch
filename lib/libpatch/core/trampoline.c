@@ -35,15 +35,8 @@
  */
 #define MAX_POOL_SIZE 0x3f0000
 
-struct pool_handlers {
-	void   *wr;
-	void   *ex;
-	size_t  handler_cnt;
-};
-
 struct pool {
 	bool guard_page;
-	struct pool_handlers handlers;
 	struct pool *next;
 	const char  *name;
 	void        *write;
@@ -102,22 +95,12 @@ static void add_pool(const char *name, size_t size,
 					 &pool->exec);
 	}
 
-	pool->handlers.wr = pool->write + size - system_page_size;
-	pool->handlers.ex = pool->exec  + size - system_page_size;
-	pool->handlers.handler_cnt = system_page_size / sizeof(uptr);
 	pool->guard_page = guard_page;
 
-	memset(pool->bitmap, 0xff, (page_cnt - 1) * sizeof(pool->bitmap[0]));
-	memset(&pool->bitmap[page_cnt - 1], 0x00, sizeof(pool->bitmap[0]));
+	memset(pool->bitmap, 0xff, page_cnt * sizeof(pool->bitmap[0]));
 
 	pool->next = pools;
 	pools      = pool;
-
-	assert(pool->handlers.ex + pool->handlers.handler_cnt * sizeof(uptr) ==
-	       pool->exec + pool->size);
-
-	assert(pool->exec + size - system_page_size ==
-	       pool->handlers.ex);
 
 	wxe_report(pool->exec, pool->write, pool->size);
 }
@@ -233,8 +216,7 @@ static void drop_pool(struct pool *pool)
 {
 	size_t size;
 
-	/* Don't check handlers. */
-	for (size_t i=0; i<bitmap_cnt(pool) - 1; ++i) {
+	for (size_t i=0; i<bitmap_cnt(pool); ++i) {
 		assert(0xffffffffffffffff == pool->bitmap[i]);
 	}
 
@@ -852,34 +834,3 @@ void release_trampoline(void *at_ex)
 
 	panic("trying to release trampoline from unknown pool %p", at_ex);
 }
-
-#define ensure_tag(TAG)							\
-	if (TAG >= (system_page_size / sizeof(uptr))) return false
-
-bool set_trampoline_handler(uint tag, uptr addr)
-{
-	ensure_tag(tag);
-
-	for (struct pool *pool=pools; pool; pool=pool->next) {
-		cast(uptr*, pool->handlers.wr)[tag] = addr;
-	}
-
-	return true;
-}
-
-bool offset_to_trampoline_handler(void *from, uint tag, ptrdiff_t *off)
-{
-	ensure_tag(tag);
-
-	for (struct pool *pool=pools; pool; pool=pool->next) {
-
-		if (pool->exec <= from && from < pool->exec + pool->size) {
-			*off = cast(void*, &cast(uptr*, pool->handlers.ex)[tag]) - from;
-			return true;
-		}
-	}
-
-	return false;
-}
-
-#undef ensure_tag

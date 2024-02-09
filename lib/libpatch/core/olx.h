@@ -16,7 +16,7 @@ extern void fini_olx(void);
 
 extern void diet_olx(void);
 
-extern void *make_olx_buffer(size_t *size);
+extern void *make_olx_buffer(size_t *size, void *state);
 extern void drop_olx_buffer(void *olx, size_t size);
 
 extern void dump_olx(FILE *fp);

@@ -66,7 +66,6 @@
 (define-public PATCH_EXEC_MODEL_PROBE_AROUND 1)
 (define-public PATCH_EXEC_MODEL_PROBE_AROUND_STEP 2)
 (define-public PATCH_EXEC_MODEL_PROBE_RETURN 3)
-(define-public PATCH_EXEC_MODEL_DIVERT 4)
 
 (define-public PATCH_ABI_SYSV 0)
 (define-public PATCH_ABI_OS PATCH_ABI_SYSV)

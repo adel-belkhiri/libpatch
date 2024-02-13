@@ -27,7 +27,6 @@
             make-exec-model-probe-around
             make-exec-model-probe-around-step
             make-exec-model-probe-return
-            make-exec-model-divert
             print-errors
             print-results
             init
@@ -289,11 +288,6 @@
 
 (define (make-exec-model-probe-return . args)
   (apply make-exec-model-probe% ffi:PATCH_EXEC_MODEL_PROBE_RETURN args))
-
-(define (make-exec-model-divert address)
-  (make-c-struct/protected
-   (list int uintptr_t)
-   (list ffi:PATCH_EXEC_MODEL_DIVERT address)))
 
 (define (print-results results)
   (let lp ((k 0))

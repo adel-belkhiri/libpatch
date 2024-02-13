@@ -155,18 +155,11 @@ struct patch_probe {
 			     uint8_t post_or_ret);
 };
 
-struct patch_divertion {
-	uintptr_t  address;
-	uintptr_t *original;
-	void     (*free_address)(uintptr_t);
-};
-
 enum patch_exec_model_type {
         PATCH_EXEC_MODEL_PROBE,
         PATCH_EXEC_MODEL_PROBE_AROUND,
         PATCH_EXEC_MODEL_PROBE_AROUND_STEP,
         PATCH_EXEC_MODEL_PROBE_RETURN,
-        PATCH_EXEC_MODEL_DIVERT,
 };
 
 libpatch_static_assert(sizeof(enum patch_exec_model_type) == sizeof(int),
@@ -183,7 +176,6 @@ struct patch_exec_model {
         enum patch_exec_model_type type;
         union {
                 struct patch_probe probe;
-		struct patch_divertion divertion;
         };
 };
 

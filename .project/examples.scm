@@ -11,5 +11,4 @@
 
 (define examples
   (map make-example
-       '("tutorial.c"
-         "divertion.c")))
+       '("tutorial.c")))

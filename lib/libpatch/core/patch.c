@@ -320,8 +320,6 @@ static const char *exec_model_to_string(enum patch_exec_model_type type)
 		return "probe-around-step";
 	case PATCH_EXEC_MODEL_PROBE_RETURN:
 		return "probe-return";
-	case PATCH_EXEC_MODEL_DIVERT:
-		return "divert";
 	}
 
 	panic("invalid patch execution model: %d", type);

@@ -67,34 +67,3 @@ void drop_dfunc_arch(struct dfunc_arch *dfunca)
 {
 
 }
-
-patch_status arch_get_divert_candidate(const struct dfunc *dfunc, size_t *candidates)
-{
-	u8 endbr64[] = {
-		0xf3, 0x0f, 0x1e, 0xfa,
-	};
-
-	struct insn *insn = &dfunc->insns[0];
-
-	if (sizeof(endbr64) == insn->size ||
-	    (0 == memcmp(insn->bytes, endbr64, sizeof(endbr64)))) {
-		if (dfunc->insns_cnt == 1) {
-			return push_error(PATCH_ERR_FAIL,
-					  "trying to divert function with single endb64",
-					  "#:function %p",
-					  cast(void*, insn->address));
-		}
-		size_t one = 1;
-		buf_push(candidates, &one);
-		return PATCH_OK;
-	} else {
-		size_t zero = 0;
-		buf_push(candidates, &zero);
-		return PATCH_OK;
-	}
-
-	return push_error(PATCH_ERR_FAIL,
-			  "could not find divertion point of function",
-			  "#:function %p",
-			  cast(void*, insn->address));
-}

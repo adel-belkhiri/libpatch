@@ -1701,15 +1701,6 @@ struct pflow *drop_patch_arch(struct patch_struct *patch)
 			    instruction_cache_line_size);
 	}
 
-	/* FIXME: We need to protect the patch flow by using the divertion. */
-#if 0
-	if (PATCH_EXEC_MODEL_DIVERT == patch->exec_model.type) {
-		chain_pflow_foreign(pflow,
-				    patch->exec_model.divertion.address,
-				    patch->exec_model.divertion.free_address);
-	}
-#endif
-
 	if (patch->olx_size > 0) {
 		chain_pflow(pflow,
 			    patch->olx_addr,

@@ -81,18 +81,11 @@
                                  uint8_t post_or_ret);
     };
 
-    struct patch_divertion {
-            uintptr_t  address;
-            uintptr_t *original;
-            void     (*free_address)(uintptr_t);
-    };
-
     enum patch_exec_model_type {
             PATCH_EXEC_MODEL_PROBE,
             PATCH_EXEC_MODEL_PROBE_AROUND,
             PATCH_EXEC_MODEL_PROBE_AROUND_STEP,
             PATCH_EXEC_MODEL_PROBE_RETURN,
-            PATCH_EXEC_MODEL_DIVERT,
     };
 
     enum patch_abi {
@@ -103,7 +96,6 @@
             enum patch_exec_model_type type;
             union {
                     struct patch_probe probe;
-                    struct patch_divertion divertion;
             };
     };
 
@@ -239,20 +231,6 @@
     the caller address is at a constant offset on the stack.  See *EXAMPLES* on
     how to use this execution model to instrument function entry/exit.
 
-*** PATCH_EXEC_MODEL_DIVERT
-
-    Branch to _execution_model->divertion.address_ and fill
-    _execution_model->divertion.original_ with the address to call the original
-    function.  This model is intended for replacing whole function and still be
-    able to call the original function.
-
-    The _location->type_ must be *PATCH_LOCATION_ADDRESS* where
-    _location->address_ must be an address within the desired function to
-    divert.  Caller should not assume that the patch will be installed at this
-    location.
-
-    A function divertion can only be done on a function that has no patch on it.
-
 ** ABI
 
    The _abi_ stipulates what calling convention is used at the location.  Some
@@ -294,12 +272,6 @@
      _location->range.lower_ is greater or equal than _location->range.upper_
      or _location->range.around_ is lower than _location->range.lower_ or
      _location->range.around_ is greater or equal than _location->range.upper_.
-
-   * _execution_model->type_ is not *PATCH_EXEC_MODEL_DIVERT* and
-     _execution_model->probe.procedure_ is *NULL*.
-
-   * _execution_model->type_ is *PATCH_EXEC_MODEL_DIVERT* and
-     _location->type_ is not *PATCH_LOCATION_ADDRESS*.
 
    * _default_state_* is not *PATCH_DISABLED* nor *PATCH_ENABLED*.
 

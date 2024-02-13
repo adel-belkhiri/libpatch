@@ -79,7 +79,7 @@ static void install_probe(void)
 	};
 
 	struct patch_exec_model exec_model = {
-		.type                    = PATCH_EXEC_MODEL_PROBE,
+		.type                    = PATCH_EXEC_MODEL_PROBE_AROUND,
 		.probe.read_registers    = 0,
 		.probe.write_registers   = 0,
 		.probe.clobber_registers = PATCH_REGS_ALL,

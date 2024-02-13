@@ -76,8 +76,7 @@
       (patch:make-range-location function-address
                                  (+ function-address function-size)
                                  'forward 'first)
-      exec-model
-      #:patch? #t))
+      exec-model))
    (lambda (errors)
      (patch:print-errors "resolve" errors)
      (exit #f))

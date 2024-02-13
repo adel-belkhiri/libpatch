@@ -78,6 +78,8 @@
 (define-public PATCH_OPT_DEBUG_PATH 2)
 (define-public PATCH_OPT_ENABLE_WXE 3)
 
+(define-public PATCH_MAKE_ALLOW_TRAP (ash 1 0))
+
 (define-foreign patch-last-error "patch_last_error" '*)
 
 (define-foreign patch-init "patch_init" '* size_t)
@@ -86,7 +88,7 @@
 
 (define-foreign patch-configure "patch_configure" '*)
 
-(define-foreign patch-make "patch_make" '* '* int int '* '*)
+(define-foreign patch-make "patch_make" '* '* int int uint64 '* '*)
 
 (define-foreign patch-drop "patch_drop" uint64)
 

@@ -22,7 +22,7 @@
 /*
  * Architecture specific.
  */
-extern patch_status make_patch_arch(struct patch_struct *patch);
+extern patch_status make_patch_arch(struct patch_struct *patch, u64 flags);
 extern struct pflow *drop_patch_arch(struct patch_struct *patch);
 extern void dump_patch_struct_arch(const struct patch_struct *patch, FILE *fp);
 
@@ -33,6 +33,7 @@ patch_status make_patch(size_t dfunc_insn_offset,
 			const struct patch_exec_model *exec_model,
 			enum patch_abi abi,
 			bool enable,
+			u64 flags,
 			struct patch_struct **ppatch)
 {
 	patch_status ret = PATCH_BUG;
@@ -73,7 +74,7 @@ patch_status make_patch(size_t dfunc_insn_offset,
 	patch->next_state    = PATCH_DISABLED;
 	patch->last_state    = PATCH_DISABLED;
 
-	ret = make_patch_arch(patch);
+	ret = make_patch_arch(patch, flags);
 
 	if (PATCH_OK != ret) {
 		dfunc_down_ref(patch->dfunc);

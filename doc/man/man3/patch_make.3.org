@@ -14,6 +14,8 @@
 
     #define PATCH_REGS_ALL
 
+    #define PATCH_MAKE_ALLOW_TRAP
+
     enum patch_location_type {
             PATCH_LOCATION_ADDRESS,
             PATCH_LOCATION_RANGE,
@@ -108,6 +110,7 @@
                                    const struct patch_exec_model *execution_model,
                                    enum patch_abi abi,
                                    enum patch_state default_state,
+                                   uint64_t flags,
                                    patch_t *patch,
                                    struct patch_location_results *results);
   #+end_src
@@ -115,7 +118,8 @@
 * DESCRIPTION
 
   The *patch_make()* function creates a new patch at _location_ with
-  _execution_model_ following the _abi_.
+  _execution_model_ following the _abi_.  _flags_ is a bitwise-or'd selector of
+  *PATCH_MAKE_ALLOW_TRAP* or zero.
 
   A patch handle is stored in _patch_ if the call was succesfull.  That handle
   can then be used anywhere that require one.
@@ -238,6 +242,18 @@
    interacting with the system or libc.  When in doubt, use *PATCH_ABI_OS*.
 
    On Unix systems, *PATCH_ABI_OS* is *PATCH_ABI_SYSV*.
+
+** Flags
+
+   Flags give hint to Libpatch about various thing.
+
+*** PATCH_MAKE_ALLOW_TRAP
+
+    If Libpatch is unable to patch the location with a relative jump to a
+    trampoline, allow Libpatch to use a software interruption at the location.
+
+    Note software interruption might happen on some architecture even if this
+    flag is not set because of instructions punning.
 
 * RETURN VALUE
 

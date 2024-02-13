@@ -691,6 +691,60 @@ out:
 	return ret;
 }
 
+static bool acquire_pool_any_trampoline(size_t padding,
+					struct pool *pool,
+					void *base,
+					uptr *wr, uptr *ex)
+{
+	ptrdiff_t min_dist;
+	ptrdiff_t max_dist;
+
+	min_dist = pool->exec - base;
+	max_dist = min_dist + pool->size;
+
+	if ((min_dist > ARCH_MAX_POS_JMP_REL) ||
+	    (max_dist < ARCH_MAX_NEG_JMP_REL)) {
+		return false;
+	}
+
+	for (size_t i=0; i<bitmap_cnt(pool); ++i) {
+
+		void *page = pool->exec + i * system_page_size;
+		ptrdiff_t dist = page - base;
+		u64 bits;
+		u64 mask;
+		int k;
+		void *target;
+
+		if ((dist < ARCH_MAX_NEG_JMP_REL) ||
+		    (dist > ARCH_MAX_POS_JMP_REL)) {
+			continue;
+		}
+
+		bits = pool->bitmap[i];
+		k    = __builtin_ffsll(cast(long long, bits));
+
+		if (0 == k) {
+			continue;
+		}
+
+		target = pool->exec + (i * system_page_size) + 64ul * (k - 1ul);
+
+		mask = ~(1ul << (k + - 1ul));
+		assert(k + - 1ul ==
+		       ((target - (pool->exec + i * system_page_size))) / 64ul);
+		assert(pool->bitmap[i] != (pool->bitmap[i] & mask));
+		pool->bitmap[i] &= mask;
+
+		*ex = cast(uptr, target);
+		*wr = cast(uptr, pool->write + (target - pool->exec));
+
+		return true;
+	}
+
+	return false;
+}
+
 /*
  * We calcule all the possibility of alignment within a page and store this as a
  * mask.  We then simply have to use that mask to check for free slots in a
@@ -796,6 +850,24 @@ bool acquire_trampoline(size_t padding,
 		}
 	}
 out:
+	return false;
+}
+
+bool acquire_any_trampoline(size_t padding, void *base, uptr *wr, uptr *ex)
+{
+	for (struct pool *pool=pools; pool; pool=pool->next) {
+
+		bool ret;
+
+		ret = acquire_pool_any_trampoline(padding,
+						  pool,
+						  base,
+						  wr, ex);
+		if (ret) {
+			return true;
+		}
+	}
+
 	return false;
 }
 

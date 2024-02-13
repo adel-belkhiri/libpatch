@@ -16,6 +16,7 @@ enum patch_arch_algo {
 	ARCH_ALGO_ALIAS,
 	ARCH_ALGO_NOP_JMP,
 	ARCH_ALGO_NOP_JMP_FIT,
+	ARCH_ALGO_TRAP,
 };
 
 struct patch_struct_arch {

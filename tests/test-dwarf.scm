@@ -21,8 +21,7 @@
           (patch:print-errors "make" errors)
           (patch:print-results results))
         (patch:make-range-location scm-gc 0 'forward 'first)
-        (patch:make-exec-model-probe (const #t))
-        #:patch? #t)))
+        (patch:make-exec-model-probe (const #t)))))
    (lambda (errors)
      (patch:print-errors "init" errors))))
 

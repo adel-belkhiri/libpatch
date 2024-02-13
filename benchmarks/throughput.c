@@ -180,6 +180,7 @@ static void *spam_libpatch(void *barrier)
 			     &exec_model,
 			     PATCH_ABI_OS,
 			     PATCH_DISABLED,
+			     0,
 			     &patch,
 			     NULL);
 	}

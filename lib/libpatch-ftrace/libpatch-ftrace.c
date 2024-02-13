@@ -241,6 +241,7 @@ static void install_critical(const char *func_sym, uptr func, void *probe)
 			 &exec_model,
 			 PATCH_ABI_OS,
 			 PATCH_DISABLED,
+			 0,
 			 &patch,
 			 &results);
 
@@ -310,6 +311,7 @@ static bool try_install(const char *function_sym, uptr function)
 			 &exec_model,
 			 PATCH_ABI_OS,
 			 PATCH_DISABLED,
+			 0,
 			 &patch,
 			 &results);
 

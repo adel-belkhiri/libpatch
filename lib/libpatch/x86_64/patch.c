@@ -186,6 +186,11 @@ static void compute_patched_region(struct patch_struct *patch)
 		memcpy(&region[k], &jmp_off, sizeof(jmp_off));
 		k += sizeof(jmp_off);
 		break;
+	case ARCH_ALGO_TRAP:
+		assert(k == 0);
+		memset(&region[k], INT3, patch_size(patch));
+		k += patch_size(patch);
+		break;
 	}
 
 	assert(k <= patch_size(patch));
@@ -614,6 +619,8 @@ static bool try_acquire_trampoline(struct patch_struct *patch,
 
 	patch->trampoline.ex = 0;
 	patch->trampoline.wr = 0;
+
+	assert(instruction_cache_line_size >= trampoline_size);
 
 	return acquire_trampoline(instruction_cache_line_size -
 				  trampoline_size,
@@ -1374,6 +1381,8 @@ found_hole:
 		pattern.bytes[i].type = PATTERN_ANY;
 	}
 
+	assert(instruction_cache_line_size >= trampoline_size);
+
 	success = acquire_trampoline(instruction_cache_line_size -
 				     trampoline_size,
 				     cast(void*, target + CALL_INSN_SIZE),
@@ -1560,7 +1569,25 @@ static bool try_punning(struct patch_struct *patch)
 	return false;
 }
 
-static bool do_make_patch_arch(struct patch_struct *patch, size_t trampoline_size)
+static bool try_trap(struct patch_struct *patch)
+{
+	size_t trampoline_size;
+
+	patch->region_insns_cnt = 1;
+	patch->arch.algo        = ARCH_ALGO_TRAP;
+
+	trampoline_size = patch_trampoline_size(patch);
+
+	assert(instruction_cache_line_size >= trampoline_size);
+
+	return acquire_any_trampoline(instruction_cache_line_size - trampoline_size,
+				      cast(void*, patch_origin(patch)),
+				      &patch->trampoline.wr, &patch->trampoline.ex);
+}
+
+static bool do_make_patch_arch(struct patch_struct *patch,
+			       size_t trampoline_size,
+			       u64 flags)
 {
 	if (patch_insn_size(patch, 0) >= JMP_INSN_SIZE) {
 		return try_fit(patch, trampoline_size);
@@ -1569,7 +1596,8 @@ static bool do_make_patch_arch(struct patch_struct *patch, size_t trampoline_siz
 	return (try_nop_jmp_fit(patch, trampoline_size) ||
 		try_nop_jmp(patch, trampoline_size) ||
 		try_alias(patch) ||
-		try_punning(patch));
+		try_punning(patch) ||
+		((PATCH_MAKE_ALLOW_TRAP & flags) && try_trap(patch)));
 }
 
 static bool check_head(const struct patch_struct *patch)
@@ -1589,7 +1617,7 @@ static void ensure_correctness(struct patch_struct *patch)
 #define MIN_CFA_OFFSET 0x00
 #define MAX_CFA_OFFSET 0xff
 
-patch_status make_patch_arch(struct patch_struct *patch)
+patch_status make_patch_arch(struct patch_struct *patch, u64 flags)
 {
 	patch_status ret = PATCH_BUG;
 	bool success;
@@ -1631,7 +1659,7 @@ patch_status make_patch_arch(struct patch_struct *patch)
 
 	compute_patch_window(patch, 0, &trampoline_size);
 
-	success = do_make_patch_arch(patch, trampoline_size);
+	success = do_make_patch_arch(patch, trampoline_size, flags);
 
 	if (success) {
 		ensure_correctness(patch);
@@ -1726,6 +1754,8 @@ static const char *algorithm_to_string(enum patch_arch_algo algo)
 		return "nop-jump";
 	case ARCH_ALGO_NOP_JMP_FIT:
 		return "nop-jump-fit";
+	case ARCH_ALGO_TRAP:
+		return "trap";
 	}
 
 	panic("invalid value for algorithm: %d", algo);

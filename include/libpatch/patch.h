@@ -71,6 +71,8 @@ struct patch_error {
 #define PATCH_DUMP_TRAMPOLINE     (1 << 7)
 #define PATCH_DUMP_EVERYTHING     0xFFFFFFFFFFFFFFFF
 
+#define PATCH_MAKE_ALLOW_TRAP     (1 << 0)
+
 typedef uint64_t patch_t;
 typedef uint64_t patch_task_t;
 typedef uint64_t patch_stack_t;
@@ -241,6 +243,7 @@ extern patch_status patch_make(const struct patch_location *location,
 			       const struct patch_exec_model *execution_model,
 			       enum patch_abi abi,
 			       enum patch_state default_state,
+			       uint64_t flags,
 			       patch_t *patch,
 			       struct patch_location_results *results);
 

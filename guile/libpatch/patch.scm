@@ -382,12 +382,19 @@
                (lp (+ head (sizeof (list uintptr_t '*)))
                    (1+ k)))))))))
 
+(define (parse-make-flags flags)
+  (apply logior (map
+                 (lambda (flag)
+                   (case flag
+                     ((allow-trap) ffi:PATCH_MAKE_ALLOW_TRAP)
+                     (else 0)))
+                 flags)))
+
 (define* (make success failure location* exec-model*
-               #:key (patch? #t) (results? #t) (abi 'os) (enable? #f))
+               #:key (results? #t) (abi 'os) (enable? #f) (flags '()))
   (let ((abi* (make-c-abi abi))
-        (patch* (or (and patch?
-                         (make-c-struct (list uint64) (list 0)))
-                    %null-pointer))
+        (patch* (make-c-struct (list uint64) (list 0)))
+        (flags* (parse-make-flags flags))
         (results* (or (and results?
                            (make-c-struct
                             location-results-types
@@ -399,10 +406,11 @@
       (c-struct-unwrap exec-model*)
       abi*
       (if enable? ffi:PATCH_ENABLED ffi:PATCH_DISABLED)
+      flags*
       patch*
       results*)
      (success
-      (and patch? (car (parse-c-struct patch* (list uint64)))))
+      (car (parse-c-struct patch* (list uint64))))
      (failure
       (and results? (make-location-results results*))))))
 

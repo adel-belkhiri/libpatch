@@ -472,6 +472,7 @@ static patch_status find_solution(const size_t *const candidates,
 				  const struct patch_exec_model *execution_model,
 				  enum patch_abi abi,
 				  bool enable,
+				  u64 flags,
 				  patch_t *patch_h,
 				  struct patch_location_results *results)
 {
@@ -497,6 +498,7 @@ static patch_status find_solution(const size_t *const candidates,
 					       execution_model,
 					       abi,
 					       enable,
+					       flags,
 					       &patch);
 
 			if (PATCH_OK == sub_ret) {
@@ -545,6 +547,7 @@ static patch_status do_patch_make(const struct patch_location *location,
 				  const struct patch_exec_model *execution_model,
 				  enum patch_abi abi,
 				  bool enable,
+				  u64 flags,
 				  patch_t *patch,
 				  struct patch_location_results *results)
 {
@@ -575,7 +578,7 @@ static patch_status do_patch_make(const struct patch_location *location,
 
 	ret = find_solution(candidates, dfunc,
 			    location->algorithm,
-			    execution_model, abi, enable,
+			    execution_model, abi, enable, flags,
 			    patch, results);
 drop_candidates:
 	buf_del(candidates);
@@ -589,6 +592,7 @@ patch_status patch_make(const struct patch_location *location,
 			const struct patch_exec_model *execution_model,
 			enum patch_abi abi,
 			enum patch_state default_state,
+			uint64_t flags,
 			patch_t *patch,
 			struct patch_location_results *results)
 {
@@ -688,7 +692,7 @@ patch_status patch_make(const struct patch_location *location,
 		goto out;
 	}
 
-	api_ret = do_patch_make(location, execution_model, abi, enable,
+	api_ret = do_patch_make(location, execution_model, abi, enable, flags,
 				patch, results);
 out:
 	API_EXIT(api_ret);

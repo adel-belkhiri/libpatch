@@ -141,6 +141,7 @@ static void init_libpatch(bool ret)
 		     &exec_model,
 		     PATCH_ABI_OS,
 		     PATCH_DISABLED,
+		     0,
 		     &patch,
 		     NULL);
 

@@ -35,8 +35,7 @@
       (patch:make-range-location function-address
                                  (+ function-address function-size)
                                  'forward 'first)
-      (patch:make-exec-model-probe (const #t))
-      #:patch? #t))
+      (patch:make-exec-model-probe (const #t))))
    (lambda (errors)
      (patch:print-errors "resolve" errors)
      #f)
@@ -73,8 +72,7 @@
       (patch:make-range-location function-address
                                  (+ function-address function-size)
                                  'forward 'first)
-      (patch:make-exec-model-probe (const #t))
-      #:patch? #t))
+      (patch:make-exec-model-probe (const #t))))
    (lambda (errors)
      (patch:print-errors "resolve" errors))
    "scm_gc"

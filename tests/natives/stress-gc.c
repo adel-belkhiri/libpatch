@@ -63,6 +63,7 @@ static void stress_gc(enum patch_exec_model_type exec_model_type)
 		     &exec_model,
 		     PATCH_ABI_OS,
 		     PATCH_ENABLED,
+		     0,
 		     &patch,
 		     NULL);
 

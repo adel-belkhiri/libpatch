@@ -39,6 +39,7 @@ static void instrument_function_at(struct dfunc *dfunc, size_t k,
 			  &exec_model,
 			  PATCH_ABI_OS,
 			  false,
+			  0,
 			  &patch);
 }
 

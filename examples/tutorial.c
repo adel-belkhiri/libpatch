@@ -96,6 +96,7 @@ static void install_probe(void)
 		     &exec_model,
 		     PATCH_ABI_OS,
 		     PATCH_DISABLED,
+		     0,
 		     &patch,
 		     NULL);
 

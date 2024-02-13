@@ -41,7 +41,9 @@ patch_status make_patch(size_t dfunc_insn_offset,
 
 	assert(dfunc_insn_offset < dfunc->insns_cnt);
 
-	/* Collision! */
+	/*
+	 * Collision!  A patch is already at that address.
+	 */
 	if (find_patch(dfunc->insns[dfunc_insn_offset].address)) {
 		ret = PATCH_ERR_FAIL;
 		goto out;
@@ -77,14 +79,26 @@ patch_status make_patch(size_t dfunc_insn_offset,
 	ret = make_patch_arch(patch, flags);
 
 	if (PATCH_OK != ret) {
+	collision:
 		dfunc_down_ref(patch->dfunc);
 		xfree(patch);
 		--patch_id;
 		goto out;
 	}
 
+	/* Check for collision in patch window. */
+	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
+		/*
+		 * Collision in patch window.
+		 */
+		if (find_patch(patch_insn_addr(patch, k))) {
+			goto collision;
+		}
+	}
+
 	/* Add to lookup table. */
 	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
+
 		struct cds_hlist_node *async_node;
 		struct patch_struct_ref *ref;
 		struct cds_hlist_head *head;
@@ -97,8 +111,12 @@ patch_status make_patch(size_t dfunc_insn_offset,
 
 		ref->patch = patch;
 
+		assert(!find_patch(patch_insn_addr(patch, k)));
+
 		cds_hlist_init(async_node);
 		cds_hlist_add_head_rcu(async_node, head);
+
+		assert(find_patch(patch_insn_addr(patch, k)));
 	}
 
 	/* Commit handle. */
@@ -259,29 +277,24 @@ struct patch_struct *handle_to_patch(patch_t patch_h)
 /*
  * Must be protected by RCU read-side lock.
  */
-struct patch_struct *find_patch(uptr at)
+struct patch_struct *find_patch(uptr addr)
 {
 	struct patch_struct_ref *ref;
 	struct cds_hlist_head *head;
 	size_t hash_index;
 
-	assert_pow2(hash_table_bucket_count);
-
-	hash_index = at & (hash_table_bucket_count - 1);
+	hash_index = fast_modpow2(addr, hash_table_bucket_count);
 	head       = &patches_addresses_lookup[hash_index];
 
 	cds_hlist_for_each_entry_rcu_2(ref, head, async_node) {
 
 		struct patch_struct *patch = ref->patch;
-		uptr addr                  = cast(uptr, patch->addr.ex);
+		uptr begin_addr            = cast(uptr, patch->addr.ex);
+		uptr end_addr              = begin_addr + patch_size(patch);
 
-		for (size_t k=0; k<patch->region_insns_cnt; ++k) {
-
-			if (addr == at) {
-				return patch;
-			}
-
-			addr += patch_insn_size(patch, k);
+		if ((begin_addr <= addr) &&
+		    (addr < end_addr)) {
+			return patch;
 		}
 	}
 

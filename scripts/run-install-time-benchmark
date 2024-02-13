@@ -1,0 +1,199 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+(use-modules
+ ((config) #:prefix conf:)
+ (ice-9 exceptions)
+ (ice-9 textual-ports)
+ (srfi srfi-1)
+ (srfi srfi-26)
+ (srfi srfi-37)
+ (tools benchmark-utils)
+ (tools invoke)
+ (tools fs))
+
+(define (plot-benchmark output results)
+
+  (define series
+    (string-join
+     (map
+      (lambda (serie)
+        (let ((tmp (make-tmpfile))
+              (name (car serie))
+              (data (cdr serie)))
+          (for-each
+           (lambda (x+y)
+             (format tmp "~f ~f\n" (car x+y) (cdr x+y)))
+           data)
+          (format #f "'~a' title '~a' with linespoints"
+                  (port-filename tmp) name)))
+      results)
+     ", "
+     'infix))
+
+  (define (make-plot-script)
+    (let ((script (make-tmpfile)))
+      (set-port-encoding! script "UTF-8")
+      (format script "\
+set encoding utf8
+set terminal pngcairo transparent enhanced font 'arial,12' fontscale 1.0 size 600, 400
+set output '~a'
+set key outside below center horizontal
+set xtics nomirror
+set ytics nomirror
+
+set xlabel 'Number of patches' font ',10'
+set ylabel 'Time [ns] ' font ',10'
+
+plot ~a
+"
+              output
+              series)
+      (force-output script)
+      (seek script 0 SEEK_SET)
+      script))
+
+  (gnuplot (make-plot-script)))
+
+(define (benchmark-bin path)
+  (false-if-exception
+   (canonicalize-path
+    (string-append conf:builddir "/benchmarks/install-time/" path))))
+
+(define (benchmark-script path)
+  (false-if-exception
+   (canonicalize-path
+    (string-append conf:srcdir "/benchmarks/install-time/" path))))
+
+(define (make-benchmark-runner/internal path)
+  (and path
+       (lambda (N)
+         (invoke path (list N)
+                 (compose string->number get-line)
+                 raise-invoke-exception))))
+
+(define (make-benchmark-runner/external path target)
+  (and target
+       path
+       (lambda (N)
+         (invoke path (list N target)
+                 (compose string->number get-line)
+                 raise-invoke-exception))))
+
+(define +benchmarks+
+  (if conf:build-benchmarks
+      (filter
+       (cut cdr <>)
+       `(("dyninst"  . ,(make-benchmark-runner/external (benchmark-bin "dyninst")
+                                                        (benchmark-bin "for-dyninst")))
+         ("gdb"      . ,(make-benchmark-runner/external (benchmark-script "gdb")
+                                                        (benchmark-bin "for-gdb")))
+         ("libpatch" . ,(make-benchmark-runner/internal (benchmark-bin "for-libpatch")))
+         ("liteinst" . ,(make-benchmark-runner/internal (benchmark-bin "for-liteinst")))))
+      '()))
+
+(define +supported-formats+
+  `((json . ,print-benchmark/json)
+    (png . ,plot-benchmark)))
+
+(define (run-benchmark benchmark)
+  (printf "running benchmark ~a ... " benchmark)
+  (let lp ((k 1)
+           (results '()))
+    (cond
+     ((> k (expt 2 15))
+      (printf "\n")
+      (reverse results))
+     (else
+      (printf "~a " k)
+      (lp (* 2 k)
+          (acons k
+                 (/ ((assoc-ref +benchmarks+ benchmark) (number->string k)) k)
+                 results))))))
+
+(define (main% options benchmarks)
+  (cond
+   ((null? benchmarks)
+    (main% options (map car +benchmarks+)))
+   (else
+    (printf "running the following benchmarks: ~{~a ~}\n" benchmarks)
+    (let* ((fmt (assq-ref options 'format))
+           (formatter (assq-ref +supported-formats+ fmt))
+           (output (or (assq-ref options 'output)
+                       (format #f "install-time-benchmark.~a" fmt))))
+      (printf "generating output format `~a' to '~a`\n" fmt output)
+      (formatter output
+                 (fold
+                  (lambda (benchmark results)
+                    (acons benchmark
+                           (run-benchmark benchmark)
+                           results))
+                  '()
+                  benchmarks))))))
+
+(define (main args)
+
+  (define* (usage #:optional (error-code EXIT_SUCCESS))
+    (printf "\
+Usage: ~a [OPTIONS] BENCHMARKS ...
+
+OPTIONS:
+  -f, --format=FORMAT             generate output in FORMAT instead of png
+  -h, --help                      display this message
+      --list-benchmarks           list possible benchmarks
+      --list-formats              list available output formats
+  -o, --output=PATH               write results to PATH
+" (car (program-arguments)))
+    (exit error-code))
+
+  (define options
+    (list
+     (make-simple-option "format"
+                         #:short-name #\f
+                         #:require-arg? #t
+                         #:transform
+                         (lambda (fmt)
+                           (let ((fmt (string->symbol fmt)))
+                             (if (assoc-ref +supported-formats+ fmt)
+                                 fmt
+                                 (begin
+                                   (eprintf "Format `~a' not supported.\n" fmt)
+                                   (exit EXIT_FAILURE))))))
+     (option '(#\h "help") #f #f
+             (lambda _ (usage)))
+     (option '("list-benchmarks") #f #f
+             (lambda _
+               (printf "Available benchmarks are:\n\n~{  - ~a\n~}\n"
+                       (map car +benchmarks+))
+               (exit EXIT_SUCCESS)))
+     (option '("list-formats") #f #f
+             (lambda _
+               (printf "Available formats are:\n\n~{  - ~a\n~}\n"
+                       (map car +supported-formats+))
+               (exit EXIT_SUCCESS)))))
+
+  (sigaction SIGINT
+    (lambda _
+      (when (abort?)
+        (exit EXIT_SUCCESS))))
+
+  (call-with-values
+      (lambda ()
+        (args-fold
+         (cdr args)
+         options
+         (lambda (_ name . rest)
+           (eprintf "Unknown option `~a'.\n" name)
+           (usage EXIT_FAILURE))
+         (lambda (operand options args)
+           (if (assoc-ref +benchmarks+ operand)
+               (values options (cons operand args))
+               (begin
+                 (eprintf "Unsupported benchmark ~a\n" operand)
+                 (exit EXIT_FAILURE))))
+         `((output . #f)
+           (format . png))
+         '()))
+    main%))

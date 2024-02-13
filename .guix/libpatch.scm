@@ -226,8 +226,8 @@ char *symbol_demangle(const char *symName, int includeParams)
 ")))))))))))
 
 (define-public liteinst
-  (let ((commit "a4429365c37e295d9afb0f484951bf3f4fc3fd53")
-        (revision "1"))
+  (let ((commit "88deb2d9a3d314163fd848276bbc07699a4605ab")
+        (revision "10"))
     (package
       (name "liteinst")
       (version (git-version "1.0" revision commit))
@@ -239,7 +239,7 @@ char *symbol_demangle(const char *symName, int includeParams)
                 (file-name (git-file-name name version))
                 (sha256
                  (base32
-                  "0bp52n66385giib7i55q60h045fzwca5a1dd18hpm9793mwmb873"))))
+                  "03j7m6v22s5gxvlqhb5xhv5zxa4a77d02ik8514wn47wkngwqyqm"))))
       (build-system gnu-build-system)
       (arguments
        `(#:tests? #f

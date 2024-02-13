@@ -1,0 +1,82 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+;; SPDX-License-Identifier: GPL-3.0-or-later
+;;
+;; Copyright (c) 2024 Olivier Dion <odion@efficios.com>
+;;
+;; Commentary:
+;;
+;; Script driving GDB to compute the time it takes for patching a
+;; number of location.
+;;
+;; Code:
+
+(use-modules
+ (ice-9 binary-ports)
+ (ice-9 format)
+ (ice-9 match)
+ (ice-9 textual-ports)
+ (srfi srfi-1)
+ (srfi srfi-26))
+
+(define (main args)
+  (match args
+    ((_ N prog-name)
+     (let* ((N (string->number N))
+            (commands
+             (string-join
+              (unfold
+               (cut = <> N)
+               (cut format #f "ftrace dummy_~a_for_gdb" <>)
+               1+
+               0)
+              "\n"
+              'infix)))
+       (match (pipe)
+         ((gdb-input . our-output)
+          (letrec* ((null-dev (open-output-file "/dev/null"))
+                    (gdbserver:port 55555)
+                    (prog-pid (spawn "gdbserver"
+                                     (list "gdbserver"
+                                           (format #f ":~a" gdbserver:port)
+                                           prog-name)
+                                     #:input (open-input-file "/dev/null")
+                                     #:output null-dev
+                                     #:error null-dev))
+                    (gdb-pid (spawn "gdb" (list
+                                           "gdb"
+                                           prog-name
+                                           "--init-eval-command=set non-stop on"
+                                           "--init-eval-command=set sysroot"
+                                           (format #f "--eval-command=target remote :~a" gdbserver:port))
+                                    #:input gdb-input
+                                    #:output  null-dev
+                                    #:error null-dev))
+                    (ask-gdb (lambda something
+                               (for-each
+                                (lambda (stuff)
+                                  (put-string our-output stuff)
+                                  (put-char our-output #\newline))
+                                something)
+                               (force-output our-output))))
+
+            (sigaction SIGINT
+              (lambda _
+                (kill gdb-pid SIGTERM)
+                (waitpid gdb-pid)))
+
+            (ask-gdb "break main"
+                     "continue")
+            (ask-gdb commands)
+            (ask-gdb "ftrace"
+                     "detach"
+                     "quit")
+            (let ((then (get-internal-real-time)))
+              (waitpid gdb-pid)
+              (let ((now (get-internal-real-time)))
+                (waitpid prog-pid)
+                (format (current-output-port)
+                        "~d\n" (- now then)))))))))))

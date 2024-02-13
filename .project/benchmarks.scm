@@ -52,6 +52,55 @@
         (output
          (string-drop-right source 4)))))))
 
+(define (make-benchmarks% directory extra-inputs extra-libs)
+  (list
+   ;; For Libpatch.
+   (let ((source (string-append directory "/libpatch.c" )))
+     (c-binary
+      (enabled? conf:build-benchmarks)
+      (inputs (cons* source libpatch extra-inputs))
+      (ldflags (list "-Llib" "-rdynamic" rpath))
+      (libs extra-libs)
+      (output (string-append directory "/for-libpatch"))))
+   ;; For Dyninst.
+   (let ((source (string-append directory "/base.c")))
+     (c-binary
+      (enabled? conf:build-benchmarks)
+      (inputs (cons source extra-inputs))
+      (ldflags (list "-rdynamic"))
+      (libs extra-libs)
+      (output (string-append directory "/for-dyninst"))))
+   ;; For GDB.
+   (let ((source (string-append directory "/base.c")))
+     (c-binary
+      (enabled? conf:build-benchmarks)
+      (inputs (cons source extra-inputs))
+      (ldflags (list "-linproctrace" "-rdynamic"))
+      (libs extra-libs)
+      (output (string-append directory "/for-gdb"))))
+   ;; For Liteinst
+   (let ((source (string-append directory "/liteinst.cpp")))
+     (parameterize ((base-cppflags '()))
+       (c++-binary
+        (enabled? (and conf:build-benchmarks conf:has-liteinst))
+        (inputs (cons source extra-inputs))
+        (external-dependencies
+         (list conf:liteinst))
+        (cflags (list "-Wno-reorder"
+                      "-Wno-pointer-arith"))
+        (ldflags (list "-rdynamic"))
+        (output (string-append directory "/for-liteinst")))))
+   ;; Dyninst driver.
+   (let ((source (string-append directory "/dyninst.cpp")))
+     (parameterize ((base-cppflags '()))
+       (c++-binary
+        (enabled? (and conf:build-benchmarks conf:has-dyninst))
+        (inputs (list source))
+        (external-dependencies
+         (list conf:dyninst))
+        (libs (list "-pthread"))
+        (output (string-drop-right source 4)))))))
+
 (define benchmark-dummy
   (generate-file
    (enabled? #t)
@@ -60,6 +109,9 @@
 
 (define benchmarks
   (append
+   (make-benchmarks% "benchmarks/install-time"
+                     (list benchmark-dummy)
+                     '("-ldl"))
    (make-benchmarks "benchmarks/memory-usage.c"
                     (list benchmark-dummy)
                     '("-ldl"))

@@ -21,9 +21,11 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
         (unless (= i 32768)
           (format port "\
 dummy_~a:
-movabs ~a, %rax
+~/endbr64
+dummy_~a_for_gdb:
+~/push ~a
 ~/ret
 ~/.size dummy_~a, .-dummy_~a
 "
-                  i i i i)
+                  i i i i i)
           (lp (1+ i)))))))

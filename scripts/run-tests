@@ -11,7 +11,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (tools common))
 
 (define test-driver
-  (string-append conf:srcdir "/scripts/test-driver"))
+  (string-append conf:builddir "/scripts/test-driver"))
 
 (define (run-test name)
   (success-value

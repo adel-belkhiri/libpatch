@@ -174,6 +174,8 @@ void drop_patch(struct patch_struct *patch)
 		cds_list_add(&patch->pending_node,
 			     &patches_to_reclaim);
 		return;
+	} else if (!cds_list_empty(&patch->pending_node)) {
+		cds_list_del_init(&patch->pending_node);
 	}
 
 	/* Remove from addresses lookup table. */

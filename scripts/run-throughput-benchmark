@@ -4,16 +4,17 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
+ ((config) #:prefix conf:)
  (ice-9 control)
  (ice-9 exceptions)
  (ice-9 format)
- (ice-9 getopt-long)
  (ice-9 match)
  (ice-9 textual-ports)
  (ice-9 threads)
  (rnrs bytevectors)
  (srfi srfi-1)
  (srfi srfi-26)
+ (srfi srfi-37)
  (system foreign)
  (system foreign-library)
  (tools benchmark-utils)
@@ -222,13 +223,46 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                         0))
               samples)))))))
 
-(define (run-benchmark patches threads spamming stack-depth duration frequency)
+(define (benchmark-bin path)
+  (false-if-exception
+   (canonicalize-path
+    (string-append conf:builddir "/benchmarks/throughput/" path))))
 
-  (define n-threads (string->number threads))
+(define (benchmark-script path)
+  (false-if-exception
+   (canonicalize-path
+    (string-append conf:srcdir "/benchmarks/throughput/" path))))
 
-  (define* (run-benchmark% variant name . prog-args)
+(define +benchmarks+
+  (let ((require-paths
+         (lambda paths
+           (let/ec k
+             (for-each
+              (lambda (path)
+                (unless path
+                  (k #f)))
+              paths)
+             paths))))
+    (if conf:build-benchmarks
+        (filter
+         (cut cdr <>)
+         `(("base"     . ,(require-paths (benchmark-bin "for-base")))
+           ("dyninst"  . ,(require-paths (benchmark-bin "dyninst")
+                                         (benchmark-bin "for-dyninst")))
+           ("gdb"      . ,(require-paths (benchmark-script "gdb")
+                                         (benchmark-bin "for-gdb")))
+           ("libpatch" . ,(require-paths (benchmark-bin "for-libpatch")))
+           ("liteinst" . ,(require-paths (benchmark-bin "for-liteinst")))))
+        '())))
+
+(define (run-benchmark benchmark patches threads spamming stack-depth duration frequency)
+
+  (define n-threads
+    (string->number threads))
+
+  (define* (run-benchmark% name . prog-args)
     (printf "Running benchmark ~a ..\n" name)
-    (let* ((shm-name "/libpatch-throughput-benchmark")
+    (let* ((shm-name (format #f "/libpatch-throughput-benchmark-~a" benchmark))
            (shm (shm-open shm-name
                           (* n-threads (cache-line-size))
                           #:create? #t
@@ -237,7 +271,6 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
            (args (append
                   prog-args
                   (list
-                   variant
                    threads
                    shm-name)))
            (cpid (primitive-fork)))
@@ -268,32 +301,18 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
        (frequency->delay/ns
         (string->number spamming))))))
 
-   (printf "Running throughput-benchmark T=~a/~a;P=~a;F=~a;D=~a ..\n"
-           n-threads (current-processor-count)
-           patches
-           spamming
-           stack-depth)
+   (apply run-benchmark% benchmark (assoc-ref +benchmarks+ benchmark))))
 
-   `(("base" .
-      ,(run-benchmark% "base" "base" "throughput"))
-     ("dyninst" .
-      ,(run-benchmark% "base" "dyninst"
-                       "dyninst"
-                       "dyninst-toggle"
-                       (find-binary "throughput-for-dyninst")))
-     ("gdb" .
-      ,(run-benchmark% "base" "gdb"
-                       "gdb-throughput"
-                       (find-binary "throughput-for-gdb")))
-     ("libpatch" .
-      ,(run-benchmark% "libpatch" "libpatch" "throughput"))
-     ("liteinst" .
-      ,(run-benchmark% "liteinst" "liteinst"
-                       (find-binary "throughput-liteinst"))))))
+(define (run-benchmarks benchmarks . parameters)
+  (fold
+   (lambda (benchmark results)
+     (acons benchmark (apply run-benchmark benchmark parameters) results))
+   '()
+   benchmarks))
 
-(define *terminal-formats*
-  '(("png" . "pngcairo")
-    ("svg" . "svg")))
+(define +supported-formats+
+  '((png . "pngcairo")
+    (svg . "svg")))
 
 (define (make-plot-script title sampling-frequency fmt output series)
   (let ((script (make-tmpfile)))
@@ -312,7 +331,7 @@ set ylabel 'Throughput [increment/ns] (sampling at ~a Hz)' font ',10'
 
 plot ~a
 "
-            (assoc-ref *terminal-formats* fmt)
+            (assq-ref +supported-formats+ fmt)
             output
             title
             sampling-frequency
@@ -344,25 +363,44 @@ plot ~a
     (gnuplot
      (make-plot-script title sampling-frequency fmt output series))))
 
+(define* (main% benchmarks
+                #:key depth duration frequency fmt output patches repl? spamming threads
+                #:allow-other-keys
+                #:rest rest)
+  (cond
+   ((null? benchmarks)
+    (apply main% (map car +benchmarks+) rest))
+   (else
+    (printf "Running the following benchmarks: ~{~a ~}\n" benchmarks)
+    (let ((output (or output
+                       (format #f "throughput-T=~a-P=~a-F=~a-D=~a-benchmark.~a"
+                               threads patches spamming depth fmt))))
+      (printf "Running throughput-benchmark T=~a/~a;P=~a;F=~a;D=~a ..\n"
+              threads (current-processor-count)
+              patches
+              spamming
+              depth)
+      (printf "Generating output format `~a' to '~a`\n" fmt output)
+      (let ((results (run-benchmarks benchmarks
+                                     patches threads spamming depth duration frequency)))
+        (plot-benchmark
+         (format #f "T=~a/~a;P=~a;F=~a;D=~a"
+                 threads (current-processor-count)
+                 patches
+                 spamming
+                 depth)
+         frequency
+         fmt
+         output
+         results)
+        (when repl?
+          (launch-repl `(("Throughput results" +the-results+ ,results)))))))))
+
 (define (main args)
-
-  (define option-spec
-    '((depth (single-char #\D) (value #t))
-      (duration (single-char #\d) (value #t))
-      (frequency (single-char #\f) (value #t))
-      (format (value #t))
-      (list-formats (value #f))
-      (help (single-char #\h) (value #f))
-      (output (single-char #\o) (value #t))
-      (patches (single-char #\p) (value #t))
-      (repl (single-char #\r) (value #f))
-      (spamming (single-char #\s) (value #t))
-      (threads (single-char #\t) (value #t))))
-
 
   (define (usage)
     (printf "\
-Usage: ~a [OPTIONS]
+Usage: ~a [OPTIONS] BENCHMARKS ...
 
 OPTIONS
   -D, --depth=N            stack depth of benchmarks
@@ -370,6 +408,7 @@ OPTIONS
   -f, --frequency=HZ       frequency of sampling in hertz
       --format=FORMAT      output in FORMAT
   -h, --help               display this message
+      --list-benchmarks    list possible benchmarks
       --list-formats       list available formats
   -o, --output=PATH        write results to PATH
   -p, --patches=N          run benchmarks with N patches
@@ -379,49 +418,69 @@ OPTIONS
 " (car (program-arguments)))
     (exit EXIT_SUCCESS))
 
-  (define (list-formats)
-    (printf "Available formats are:\n\n~{  - ~a\n~}\n"
-            (map car *terminal-formats*))
-    (exit EXIT_SUCCESS))
+  (define options
+    (list
+     (make-simple-option "depth" #:short-name #\d #:require-arg? #t)
+     (make-simple-option "duration" #:short-name #\D #:require-arg? #t)
+     (make-simple-option "frequency" #:short-name #\f #:require-arg? #t)
+     (make-simple-option "format"
+                         #:require-arg? #t
+                         #:transform
+                         (lambda (fmt)
+                           (let ((fmt (string->symbol fmt)))
+                             (if (assoc-ref +supported-formats+ fmt)
+                                 fmt
+                                 (begin
+                                   (eprintf "Format `~a' not supported.\n" fmt)
+                                   (exit EXIT_FAILURE))))))
+     (option '(#\h "help") #f #f
+             (lambda _ (usage)))
+     (option '("list-benchmarks") #f #f
+             (lambda _
+               (printf "Available benchmarks are:\n\n~{  - ~a\n~}\n"
+                       (map car +benchmarks+))
+               (exit EXIT_SUCCESS)))
+     (option '("list-formats") #f #f
+             (lambda _
+               (printf "Available formats are:\n\n~{  - ~a\n~}\n"
+                       (map car +supported-formats+))
+               (exit EXIT_SUCCESS)))
+     (make-simple-option "output" #:short-name #\o #:require-arg? #t)
+     (make-simple-option "patches" #:short-name #\p #:require-arg? #t)
+     (make-simple-option "repl" #:short-name #\r)
+     (make-simple-option "spamming" #:short-name #\s #:require-arg? #t)
+     (make-simple-option "threads" #:short-name #\t #:require-arg? #t)))
 
   (sigaction SIGINT
     (lambda _
       (when (abort?)
         (exit EXIT_SUCCESS))))
 
-  (let* ((options (getopt-long args option-spec))
-         (depth (option-ref options 'depth "128"))
-         (duration (option-ref options 'duration "10"))
-         (frequency (option-ref options 'frequency "10"))
-         (fmt (option-ref options 'format "png"))
-         (help-wanted (option-ref options 'help #f))
-         (formats-wanted (option-ref options 'list-formats #f))
-         (output (option-ref options 'output #f))
-         (patches (option-ref options 'patches "4096"))
-         (repl? (option-ref options 'repl #f))
-         (spamming (option-ref options 'spamming "0.2"))
-         (threads (option-ref options 'threads
-                              (number->string (current-processor-count)))))
-    (cond
-     (help-wanted
-      (usage))
-     (formats-wanted
-      (list-formats)))
-
-    (let* ((results (run-benchmark patches threads spamming depth
-                                   duration frequency)))
-      (printf "Plotting benchmark ..\n")
-      (if repl?
-          (launch-repl `(("Throughput results" the-results ,results)))
-          (plot-benchmark
-           (format #f "T=~a/~a;P=~a;F=~a;D=~a"
-                   threads (current-processor-count)
-                   patches
-                   spamming
-                   depth)
-           frequency
-           fmt
-           (or output
-               (format #f "throughput-T=~a-P=~a-F=~a-D=~a-benchmark.~a"
-                       threads patches spamming depth fmt))
-           results)))))
+  (call-with-values
+      (lambda ()
+        (args-fold
+         (cdr args)
+         options
+         (lambda (_ name . rest)
+           (eprintf "Unknown option `~a'.\n" name)
+           (usage EXIT_FAILURE))
+         (lambda (operand options args)
+           (if (assoc-ref +benchmarks+ operand)
+               (values options (cons operand args))
+               (begin
+                 (eprintf "Unsupported benchmark ~a\n" operand)
+                 (exit EXIT_FAILURE))))
+         `((depth     . "128")
+           (duration  . "10")
+           (frequency . "10")
+           (format    . png)
+           (output    . #f)
+           (patches   . "4096")
+           (repl?     . #f)
+           (spamming  . "0.2")
+           (threads   . ,(number->string (current-processor-count))))
+         '()))
+    (lambda (options benchmarks)
+      (apply main% benchmarks
+             (options->keywords options
+                                '((format . fmt)))))))

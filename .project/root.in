@@ -103,7 +103,6 @@ exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e ma
     libpatch-coverage
     libpatch-integrity)
    benchmarks
-   dyninst-wrappers
    examples
    manpages
    native-tests
@@ -241,12 +240,9 @@ exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e ma
   (let ((pre-inst-env (canonicalize-path "./pre-inst-env")))
     (with-working-directory results-directory
 
-      (display "Running memory usage benchmark.")
-      (newline)
       (system* pre-inst-env "run-memory-usage-benchmark")
+      (system* pre-inst-env "run-install-time-benchmark")
 
-      (display "Running throughput benchmarks.")
-      (newline)
       (letrec ((threads (/ (current-processor-count) 2))
                (patches 4096)
                (spamming 1)
@@ -269,8 +265,6 @@ exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e ma
         (run-throughput-benchmark #:spamming* (inf))
         (run-throughput-benchmark #:depth* 8))
 
-      (display "Running micro benchmarks")
-      (newline)
       (system* pre-inst-env
                "run-micro-benchmark"
                "--output=micro-benchmark.png"
@@ -305,8 +299,6 @@ exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e ma
                "dyninst-ret"
                "liteinst-ret")
 
-      (display "Running coverage benchmarks")
-      (newline)
       (system* pre-inst-env
                "run-coverage-benchmark"
                "--parallel"

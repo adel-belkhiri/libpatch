@@ -31,10 +31,10 @@
 		}					\
 	})
 
-void empty_probe(struct patch_exec_context *ctx, u8 ret_or_probe)
+void empty_probe(struct patch_exec_context *ctx, u8 ret_or_post)
 {
 	(void) ctx;
-	(void) ret_or_probe;
+	(void) ret_or_post;
 }
 
 static uptr find_dummy(size_t k)

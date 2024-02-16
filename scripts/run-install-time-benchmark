@@ -110,7 +110,7 @@ plot ~a
       (printf "~a " k)
       (lp (* 2 k)
           (acons k
-                 (/ ((assoc-ref +benchmarks+ benchmark) (number->string k)) k)
+                 ((assoc-ref +benchmarks+ benchmark) (number->string k))
                  results))))))
 
 (define (main% options benchmarks)
@@ -125,13 +125,14 @@ plot ~a
                        (format #f "install-time-benchmark.~a" fmt))))
       (printf "generating output format `~a' to '~a`\n" fmt output)
       (formatter output
-                 (fold
-                  (lambda (benchmark results)
-                    (acons benchmark
-                           (run-benchmark benchmark)
-                           results))
-                  '()
-                  benchmarks))))))
+                 (reverse
+                  (fold
+                   (lambda (benchmark results)
+                     (acons benchmark
+                            (run-benchmark benchmark)
+                            results))
+                   '()
+                   benchmarks)))))))
 
 (define (main args)
 
@@ -199,4 +200,5 @@ OPTIONS:
          `((output . #f)
            (format . png))
          '()))
-    main%))
+    (lambda (options benchmarks)
+      (main% options (reverse benchmarks)))))

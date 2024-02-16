@@ -32,13 +32,20 @@ static void do_patching(size_t from, size_t to, liteinst::ProbeProvider *p)
     for (size_t i=from; i<to; ++i) {
 
         char fn[80];
+        void *addr;
+        char address[80];
 
         snprintf(fn, sizeof(fn), "dummy_%zu", i);
 
+        addr = dlsym(RTLD_DEFAULT, fn);
+
+        assert(addr);
+
+        snprintf(address, sizeof(address), "%p", addr);
+
         liteinst::Coordinates coords;
 
-        coords.setFunction(liteinst::Function(fn));
-
+        coords.setAddress(liteinst::VMAddress(address));
         coords.setProbePlacement(liteinst::ProbePlacement::ENTRY);
 
         auto pr = p->registerProbes(coords, "IProvider");

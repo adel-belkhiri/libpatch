@@ -1,0 +1,47 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+;; SPDX-License-Identifier: GPL-3.0-or-later
+;;
+;; Copyright (c) 2023 Olivier Dion <odion@efficios.com>
+;;
+;; Commentary:
+;;
+;;
+;;
+;; Code:
+
+(use-modules
+ (ice-9 match)
+ (ice-9 textual-ports)
+ (srfi srfi-1)
+ (srfi srfi-26))
+
+(define (main args)
+  (match (cdr args)
+    (prog-args
+     (match (pipe)
+       ((gdb-input . our-output)
+        (letrec* ((null-dev (open-output-file "/dev/null"))
+                  (gdbserver:port 55555)
+                  (prog-pid (spawn "gdbserver"
+                                   (append
+                                    `("gdbserver" ,(format #f ":~a" gdbserver:port))
+                                    prog-args)
+                                   #:error null-dev)))
+          (waitpid
+           (spawn "gdb"
+                  `("gdb"
+                    "--batch-silent"
+                    "--eval-command=set sysroot"
+                    ,(format #f "--eval-command=target remote :~a" gdbserver:port)
+                    "--eval-command=break main" ; Need libinproctrace.so to be loaded
+                    "--eval-command=continue"
+                    "--eval-command=ftrace target_for_gdb"
+                    "--eval-command=tstart"
+                    "--eval-command=continue")
+                  #:output null-dev
+                  #:error null-dev))
+          (waitpid prog-pid)))))))

@@ -131,7 +131,7 @@ int main(int argc, char *argv[])
     size_t min, max;
 
     if (argc < 4) {
-        die("Usage: dyninst-memory-usage MIN MAX PROG [ARGS] ...\n");
+        die("Usage: %s MIN MAX PROG [ARGS] ...\n", argv[0]);
     }
 
     min = (size_t)atoll(argv[1]);
@@ -149,6 +149,8 @@ int main(int argc, char *argv[])
 
     path = argv[3];
     argv = &argv[3];
+
+    printf("%s\n", path);
 
     do_main(min, max, path, (const char**)argv);
 

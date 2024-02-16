@@ -67,6 +67,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
               (lambda _
                 (kill gdb-pid SIGTERM)
                 (waitpid gdb-pid)
+                (kill prog-pid SIGKILL)
+                (waitpid prog-pid)
                 (exit #t)))
 
             (ask-gdb "break main"

@@ -4,11 +4,12 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
+ ((config) #:prefix conf:)
+ (ice-9 binary-ports)
  (ice-9 control)
  (ice-9 exceptions)
  (ice-9 format)
  (ice-9 match)
- (ice-9 binary-ports)
  (ice-9 textual-ports)
  (ice-9 threads)
  (srfi srfi-1)
@@ -108,7 +109,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 
 (define MIN_DUMMY 1)
 (define MAX_DUMMY 32768)
-;(define MAX_DUMMY (* 2 4096))
+                                        ;(define MAX_DUMMY (* 2 4096))
 
 (define* (forward-usage in+out #:optional (sample? #t))
   (put-u8 (cdr in+out) 0)
@@ -131,48 +132,81 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                    (cons n (forward-usage in+out))
                    rss)))))))
 
-(define (run-benchmark)
-  (letrec* ((min-dummy (number->string MIN_DUMMY))
-            (max-dummy (number->string MAX_DUMMY))
-            (dyninst
-             (with-cgroup
-              "dyninst"
-              (lambda ()
-                (printf "Running Dyninst benchmark ..\n")
-                (monitor-command-rss-usage
-                 "dyninst-memory-usage" min-dummy max-dummy
-                 (find-binary "memory-usage-for-dyninst")))))
-            (gdb
-             (with-cgroup
-              "gdb"
-              (lambda ()
-                (printf "Running GDB benchmark ..\n")
-                (monitor-command-rss-usage
-                 "gdb-memory-usage" min-dummy max-dummy
-                 (find-binary "memory-usage-for-gdb")))))
-            (libpatch
-             (with-cgroup
-              "libpatch"
-              (lambda ()
-                (printf "Running Libpatch benchmark ..\n")
-                (monitor-command-rss-usage
-                 "memory-usage" min-dummy max-dummy))))
-            (liteinst
-             (with-cgroup
-              "liteinst"
-              (lambda ()
-                (printf "Running LiteInst benchmark ..\n")
-                (monitor-command-rss-usage
-                 "memory-usage-liteinst" min-dummy max-dummy)))))
-    `(("dyninst"  . ,dyninst)
-      ("gdb"      . ,gdb)
-      ("libpatch" . ,libpatch)
-      ("liteinst" . ,liteinst))))
+(define (run-benchmark benchmark)
+  (define command
+    (match (assoc-ref +benchmarks+ benchmark)
+      ((head . rest)
+       (cons* head
+              (number->string MIN_DUMMY)
+              (number->string MAX_DUMMY)
+              rest))))
+  (printf "Running ~a benchmark ...\n" benchmark)
+  (with-cgroup benchmark
+    (lambda ()
+      (apply monitor-command-rss-usage command))))
 
-(define (make-plot-script output series)
-  (let ((script (make-tmpfile)))
-    (set-port-encoding! script "UTF-8")
-    (format script "\
+(define (run-benchmarks benchmarks)
+  (reverse
+   (fold
+    (lambda (benchmark results)
+      (acons benchmark (run-benchmark benchmark) results))
+    '()
+    benchmarks)))
+
+(define (benchmark-bin path)
+  (false-if-exception
+   (canonicalize-path
+    (string-append conf:builddir "/benchmarks/memory-usage/" path))))
+
+(define (benchmark-script path)
+  (false-if-exception
+   (canonicalize-path
+    (string-append conf:srcdir "/benchmarks/memory-usage/" path))))
+
+(define +benchmarks+
+  (let ((require-paths
+         (lambda paths
+           (let/ec k
+             (for-each
+              (lambda (path)
+                (unless path
+                  (k #f)))
+              paths)
+             paths))))
+    (if conf:build-benchmarks
+        (filter
+         (cut cdr <>)
+         `(("dyninst"  . ,(require-paths (benchmark-bin "dyninst")
+                                         (benchmark-bin "for-dyninst")))
+           ("gdb"      . ,(require-paths (benchmark-script "gdb")
+                                         (benchmark-bin "for-gdb")))
+           ("libpatch" . ,(require-paths (benchmark-bin "for-libpatch")))
+           ("liteinst" . ,(require-paths (benchmark-bin "for-liteinst")))))
+        '())))
+
+(define (plot-benchmark output results)
+
+  (define series
+    (string-join
+     (map
+      (lambda (serie)
+        (let ((tmp (make-tmpfile))
+              (name (car serie))
+              (data (cdr serie)))
+          (for-each
+           (lambda (x+y)
+             (format tmp "~f ~f\n" (car x+y) (cdr x+y)))
+           data)
+          (format #f "'~a' title '~a'"
+                  (port-filename tmp) name)))
+      results)
+     ", "
+     'infix))
+
+  (define (make-plot-script)
+    (let ((script (make-tmpfile)))
+      (set-port-encoding! script "UTF-8")
+      (format script "\
 set encoding utf8
 set terminal pngcairo transparent enhanced font 'arial,12' fontscale 1.0 size 600, 400
 set output '~a'
@@ -185,68 +219,79 @@ set ylabel 'RSS usage [MB]' font ',10'
 
 plot ~a
 "
-            output
-            series)
-    (force-output script)
-    (seek script 0 SEEK_SET)
-    script))
+              output
+              series)
+      (force-output script)
+      (seek script 0 SEEK_SET)
+      script))
 
-(define (plot-benchmark output results)
-  (let ((series
-         (string-join
-          (map
-           (lambda (serie)
-             (let ((tmp (make-tmpfile))
-                   (name (car serie))
-                   (data (cdr serie)))
-               (for-each
-                (lambda (x+y)
-                  (format tmp "~f ~f\n" (car x+y) (cdr x+y)))
-                data)
-               (format #f "'~a' title '~a'"
-                       (port-filename tmp) name)))
-           results)
-          ", "
-          'infix)))
-    (gnuplot
-     (make-plot-script output series))))
+  (gnuplot (make-plot-script)))
+
+(define +supported-formats+
+  `((json . ,print-benchmark/json)
+    (png  . ,plot-benchmark)))
+
+(define* (main% benchmarks
+                #:key fmt output repl?
+                #:allow-other-keys
+                #:rest rest)
+  (cond
+   ((null? benchmarks)
+    (apply main% (map car +benchmarks+) rest))
+   (else
+    (let ((format-procedure (assq-ref +supported-formats+ fmt))
+          (output (or output
+                      (format #f "memory-usage-benchmark.~a" fmt))))
+      (format-procedure output (run-benchmarks benchmarks))
+      (when repl?
+        (launch-repl `(("Memory-usage results" +the-results+ ,results))))))))
 
 (define (main args)
 
-  (define *supported-formats*
-    `((json . ,print-benchmark/json)
-      (png . ,plot-benchmark)))
-
   (define (usage)
     (printf "\
-Usage: ~a [OPTIONS]
+Usage: ~a [OPTIONS] BENCHMARKS ...
 Generate results for memory usage of Libpatch and Dyninst.
 
 OPTIONS:
   -f, --format=FORMAT             generate output in FORMAT instead of png
   -h, --help                      display this message
+      --list-benchmarks           list available benchmarks
       --list-formats              list available output formats
   -o, --output=PATH               write result to PATH
+  -r, --repl                      manipulate results in a REPL
 " (car (program-arguments))))
 
-  (define options-desc
+  (define options
     (list
-     (make-simple-option "format"
-                         #:short-name #\f
-                         #:require-arg? #t
-                         #:transform string->symbol)
+     (make-simple-option
+      "format"
+      #:require-arg? #t
+      #:transform
+      (lambda (fmt)
+        (let ((fmt (string->symbol fmt)))
+          (if (assoc-ref +supported-formats+ fmt)
+              fmt
+              (begin
+                (eprintf "Format `~a' not supported.\n" fmt)
+                (exit EXIT_FAILURE))))))
      (option '(#\h "help") #f #f
              (lambda _
                (usage)
                (exit EXIT_SUCCESS)))
+     (option '("list-benchmarks") #f #f
+             (lambda _
+               (printf "Available benchmarks are:\n\n~{  - ~a\n~}\n"
+                       (map car +benchmarks+))
+               (exit EXIT_SUCCESS)))
      (option '("list-formats") #f #f
              (lambda _
                (printf "Available formats are:\n\n~{  - ~a\n~}\n"
-                       (map car *supported-formats*))
+                       (map car +supported-formats+))
                (exit EXIT_SUCCESS)))
-     (make-simple-option "output"
-                         #:short-name #\o
-                         #:require-arg? #t)))
+     (make-simple-option "output" #:short-name #\o #:require-arg? #t)
+     (make-simple-option "repl" #:short-name #\r)))
+
   (sigaction SIGINT
     (lambda _
       (when (abort?)
@@ -255,30 +300,17 @@ OPTIONS:
   (call-with-values
       (lambda ()
         (args-fold (cdr args)
-                   options-desc
+                   options
                    (lambda (_ name . rest)
                      (eprintf "Unknown option `~a'.\n" name)
                      (usage EXIT_FAILURE))
                    (lambda (operand options args)
                      (values options (cons operand args)))
                    '((format . png)
-                     (output . #f))
+                     (output . #f)
+                     (repl   . #f))
                    '()))
-    (lambda (options args)
-      (let* ((fmt (assq-ref options 'format))
-             (format-procedure
-              (assq-ref *supported-formats* fmt))
-             (output (or (assq-ref options 'output)
-                         (format #f "memory-usage-benchmark.~a" fmt))))
-        (if format-procedure
-            (format-procedure
-             output
-             (run-benchmark))
-            (raise-exception
-             (make-exception
-              (make-external-error)
-              (make-exception-with-origin
-               (list "Program arguments." (program-arguments)))
-              (make-exception-with-irritants fmt)
-              (make-exception-with-message
-               "Unsupported formats."))))))))
+    (lambda (options benchmarks)
+      (apply main% (reverse benchmarks)
+             (options->keywords options '((format . fmt)
+                                          (repl   . repl?)))))))

@@ -63,38 +63,6 @@ static BPatch_funcCallExpr make_snippet(BPatch_process *process,
     return BPatch_funcCallExpr(probes[0][0], args);
 }
 
-static std::vector<BPatch_point*> get_spam_points(BPatch_image *image)
-{
-    std::vector<BPatch_function*> functions;
-    std::vector<BPatch_point*> points;
-    char *spam_count;
-    size_t max_functions;
-
-    spam_count = getenv("BENCHMARK_SPAM_COUNT");
-
-    assert(spam_count);
-
-    max_functions = atoll(spam_count);
-
-    for (size_t i=0; i<max_functions; ++i) {
-
-        char func[32];
-
-        snprintf(func, sizeof(func), "dummy_%d", static_cast<int>(i));
-
-        image->findFunction(func, functions);
-    }
-
-    assert(max_functions == functions.size());
-
-    for (auto fn : functions) {
-        auto tmp = fn->findPoint(BPatch_locEntry);
-        points.push_back((*tmp)[0]);
-    }
-
-    return points;
-}
-
 static void instrument_simple(BPatch_process *process)
 {
     std::vector<BPatch_function*> targets;
@@ -173,8 +141,6 @@ static void sleep_for(time_t sec, long nsec)
 static int instrument(const char *how, const char *path, char **argv)
 {
     BPatch bpatch;
-    std::atomic<bool> spam {true};
-    std::thread spammer;
 
     auto process = bpatch.processCreate(path, (const char **)argv);
 
@@ -187,70 +153,12 @@ static int instrument(const char *how, const char *path, char **argv)
         instrument_simple(process);
     } else if (0 == strcmp(how, "dyninst-ret")) {
         instrument_ret(process);
-    } else if (0 == strcmp(how, "dyninst-toggle")) {
-
-	struct sigaction act;
-        time_t delay_s;
-        uint64_t delay_ns;
-        char *delay;
-
-	inferior_pid = process->getPid();
-
-	memset(&act, '\0', sizeof(act));
-
-	act.sa_sigaction = on_term;
-	act.sa_flags     = SA_SIGINFO;
-
-	sigaction(SIGTERM, &act, NULL);
-
-        process->continueExecution();
-
-        delay = getenv("BENCHMARK_SPAM_DELAY");
-
-        assert(delay);
-
-        delay_ns = atoll(delay);
-
-        delay_s  = delay_ns / MAX_NSEC;
-        delay_ns = delay_ns % MAX_NSEC;
-
-        spammer = std::thread([&] {
-            while (not process->isTerminated()) {
-
-                auto image = process->getImage();
-                auto points = get_spam_points(image);
-                auto snippet = make_snippet(process, "empty_probe");
-
-                std::vector<BPatchSnippetHandle*> snippets;
-
-                process->beginInsertionSet();
-                for (auto point : points) {
-                    snippets.push_back(process->insertSnippet(snippet, *point, BPatch_callBefore));
-                }
-                process->finalizeInsertionSet(true);
-
-                process->beginInsertionSet();
-                for ( auto h : snippets) {
-                    process->deleteSnippet(h);
-                }
-                process->finalizeInsertionSet(true);
-
-                sleep_for(delay_s, delay_ns);
-
-                bpatch.pollForStatusChange();
-            }
-        });
-
     } else {
         fprintf(stderr, "Unknown instrumentation type: %s\n", how);
         return EXIT_FAILURE;
     }
 
-    if (spammer.joinable()) {
-        spammer.join();
-    } else {
-        wait_for_tracee(bpatch, process);
-    }
+    wait_for_tracee(bpatch, process);
 
     return EXIT_SUCCESS;
 }

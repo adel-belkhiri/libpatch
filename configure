@@ -175,6 +175,11 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
        (name "has-dyninst")
        (value has-dyninst?))
       (variable
+       (name "has-gdb-inproctrace")
+       (value (delay
+                (and (find-binary/progress "gdb")
+                     (find-library "libinproctrace.so")))))
+      (variable
        (name "has-liteinst")
        (value has-liteinst?))
       (variable

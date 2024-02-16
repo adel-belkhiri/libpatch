@@ -34,4 +34,5 @@
    (eval . (put 'with-mutex 'scheme-indent-function 1))
    (eval . (put 'with-working-directory 'scheme-indent-function 1))
    (eval . (put 'package/inherit 'scheme-indent-function 1))
-   (eval . (put 'cond-list 'scheme-indent-function 1)))))
+   (eval . (put 'cond-list 'scheme-indent-function 1))
+   (eval . (put 'with-cgroup 'scheme-indent-function 1)))))

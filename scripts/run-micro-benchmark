@@ -4,6 +4,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
+ ((config) #:prefix conf:)
  (ice-9 control)
  (ice-9 exceptions)
  (ice-9 format)
@@ -17,44 +18,50 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (srfi srfi-26)
  (srfi srfi-37)
  (tools benchmark-utils)
+ (tools invoke)
  (tools fs))
 
-(define *benchmarks*
-  '("base"
-    "libpatch"
-    "libpatch-ret"
-    "uprobe"
-    "uprobe-ret"
-    "dyninst"
-    "dyninst-ret"
-    "gdb"
-    "uftrace"
-    "liteinst"
-    "liteinst-ret"))
+(define (benchmark-bin path)
+  (string-append conf:builddir "/benchmarks/micro/" path))
 
-(define micro-benchmark-program
-  (find-binary "micro"))
+(define (benchmark-script path)
+  (string-append conf:srcdir "/benchmarks/micro/" path))
 
-(define micro-benchmark-for-dyninst
-  (find-binary "micro-for-dyninst"))
-
-(define micro-benchmark-for-gdb
-  (find-binary "micro-for-gdb"))
-
-(define micro-benchmark-for-liteinst
-  (find-binary "micro-liteinst"))
-
-(define dyninst-wrapper
-  (find-binary "dyninst"))
-
-(define (reset-tracing)
-  (false-if-exception
-   (call-with-output-file "/sys/kernel/debug/tracing/tracing_on"
-     (cut display "0\n" <>)))
-  (fini-uprobe))
+(define +benchmarks+
+  (let ((require-paths
+         (lambda paths
+           (let/ec k
+             (map
+              (lambda (path)
+                (let ((real-path (false-if-exception
+                                  (canonicalize-path path))))
+                  (if real-path
+                      real-path
+                      (k #f))))
+              paths)))))
+    (if conf:build-benchmarks
+        (filter
+         (cut cdr <>)
+         `(("base"         . ,(require-paths (benchmark-bin "for-base")))
+           ("dyninst"      . ,(require-paths (benchmark-bin "dyninst") (benchmark-bin "for-dyninst")))
+           ("dyninst-ret"  . ,(require-paths (benchmark-bin "dyninst") (benchmark-bin "for-dyninst")))
+           ("gdb"          . ,(require-paths (benchmark-script "gdb") (benchmark-bin "for-gdb")))
+           ("libpatch"     . ,(require-paths (benchmark-bin "for-libpatch")))
+           ("libpatch-ret" . ,(require-paths (benchmark-bin "for-libpatch")))
+           ("liteinst"     . ,(require-paths (benchmark-bin "for-liteinst")))
+           ("liteinst-ret" . ,(require-paths (benchmark-bin "for-liteinst")))
+           ("uftrace"      . ,(require-paths (find-binary "uftrace") (benchmark-bin "for-base")))
+           ("uprobe"       . ,(require-paths (benchmark-bin "for-base")
+                                             "/sys/kernel/debug/tracing/uprobe_events"))
+           ("uprobe-ret"   . ,(require-paths (benchmark-bin "for-base")
+                                             "/sys/kernel/debug/tracing/uprobe_events"))))
+        '())))
 
 ;; Copied from perf-tools uprobe
 (define* (init-uprobe path sym #:key ret?)
+  (false-if-exception
+   (call-with-output-file "/sys/kernel/debug/tracing/tracing_on"
+     (cut display "0\n" <>)))
   (let ((addr (get-line (pipeline `(("objdump" "-tT" ,path)
                                     ("awk" "-v" ,(string-append "sym=" sym)
                                      "$NF == sym && $4 == \".text\"  { print $1; exit }")))))
@@ -72,6 +79,9 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
         (cut display "1\n" <>)))))
 
 (define (fini-uprobe)
+  (false-if-exception
+   (call-with-output-file "/sys/kernel/debug/tracing/tracing_on"
+     (cut display "0\n" <>)))
   (false-if-exception
    (call-with-output-file "/sys/kernel/debug/tracing/events/uprobes/enable"
      (cut display "0\n" <>)))
@@ -129,81 +139,86 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
         (false-if-exception (delete-file (port-filename output)))
         (close-port output)))))
 
-(define (run-benchmark name loop thread)
-  (reset-tracing)
-  (match name
-    ((or "base" "libpatch" "libpatch-ret")
-     (run-benchmark% (list micro-benchmark-program name loop thread)))
-    ("uprobe"
+(define (run-benchmark benchmark loops thread-count)
+  (printf "Running benchmark `~a' with #:threads ~a\n" benchmark thread-count)
+  (define benchmark-paths
+    (assoc-ref +benchmarks+ benchmark))
+  (match (cons benchmark benchmark-paths)
+    (((or "base" "libpatch" "libpatch-ret" "liteinst" "liteinst-ret") program)
+     (invoke program (list benchmark loops thread-count)
+             get-line
+             raise-invoke-exception))
+    (("uprobe" target-program . rest)
+     (fini-uprobe)
      (dynamic-wind
-       (lambda () (init-uprobe micro-benchmark-program "powmod"))
-       (lambda () (run-benchmark% (list micro-benchmark-program "base" loop thread)))
+       (lambda () (init-uprobe target-program "powmod"))
+       (lambda ()
+         (invoke target-program `("base" ,loops ,thread-count)
+                 get-line
+                 raise-invoke-exception))
        fini-uprobe))
-    ("uprobe-ret"
+    (("uprobe-ret" target-program . rest)
      (dynamic-wind
-       (lambda () (init-uprobe micro-benchmark-program "powmod" #:ret? #t))
-       (lambda () (run-benchmark% (list micro-benchmark-program "base" loop thread)))
+       (lambda () (init-uprobe target-program "powmod" #:ret? #t))
+       (lambda ()
+         (invoke target-program `("base" ,loops ,thread-count)
+                 get-line
+                 raise-invoke-exception))
        fini-uprobe))
-    ((or "dyninst" "dyninst-ret")
-     (run-benchmark% (list dyninst-wrapper
-                           name
-                           micro-benchmark-for-dyninst
-                           "base" loop thread)))
-    ((or "liteinst" "liteinst-ret")
-     (run-benchmark% (list micro-benchmark-for-liteinst name loop thread)))
-    ("gdb"
+    (((or "dyninst" "dyninst-ret") wrapper program)
+     (invoke wrapper (list benchmark program "base" loops thread-count)
+             get-line
+             raise-invoke-exception))
+    (("gdb" gdb-script target-program)
      (let ((gdbserver:port 55555))
-       (run-benchmark%
-        (list "gdbserver"
-              (format #f ":~a" gdbserver:port)
-              micro-benchmark-for-gdb
-              "base"
-              loop thread)
-        #:before-wait
-        (lambda _
-          (system*
-           "gdb"
-           "--batch-silent"
-           "--eval-command=set sysroot"
-           (format #f "--eval-command=target remote :~a" gdbserver:port)
-           "--eval-command=break main" ; Need libinproctrace.so to be loaded
-           "--eval-command=continue"
-           "--eval-command=ftrace target_for_gdb"
-           "--eval-command=tstart"
-           "--eval-command=continue"
-           micro-benchmark-for-gdb)))))
-    ("uftrace"
-      (run-benchmark%
-       (list "uftrace"
-             "--disable"
-             "--force"
-             "--no-libcall"
-             "-P" "powmod"
-             micro-benchmark-program
-             "base"
-             loop
-             thread)))))
+       (invoke gdb-script `(,target-program "base" ,loops ,thread-count)
+               get-line
+               raise-invoke-exception)))
+    (("uftrace" bin target-program)
+     (invoke bin `("record" "--disable" "--force" "--no-libcall" "-P" "powmod"
+                   ,target-program "base" ,loops ,thread-count)
+             get-line
+             raise-invoke-exception))))
 
-(define* (run-benchmarks benchmarks #:key loops threads)
-  (map
-   (lambda (benchmark)
-     (cons
-      benchmark
-      (map
-       (lambda (thread)
-         (cons thread
-               (string->number
-                (run-benchmark
-                 benchmark
-                 (number->string loops)
-                 (number->string thread)))))
-       threads)))
-   benchmarks))
+(define (run-benchmarks benchmarks loops threads-list)
+  (reverse
+   (fold
+    (lambda (benchmark results)
+      (acons benchmark
+             (fold
+              (lambda (thread-count sub-results)
+                (acons thread-count
+                       (run-benchmark benchmark loops thread-count)
+                       sub-results))
+              '()
+              threads-list)
+             results))
+    '()
+    benchmarks)))
 
-(define (make-plot-script output series)
-  (let ((script (make-tmpfile)))
-    (set-port-encoding! script "UTF-8")
-    (format script "\
+(define (plot-benchmark output results)
+
+  (define series
+    (string-join
+     (map
+      (lambda (serie)
+        (let ((tmp (make-tmpfile))
+              (name (car serie))
+              (data (cdr serie)))
+          (for-each
+           (lambda (x+y)
+             (format tmp "~f ~f\n" (car x+y) (cdr x+y)))
+           data)
+          (format #f "'~a' title '~a' with linespoints"
+                  (port-filename tmp) name)))
+      results)
+     ", "
+     'infix))
+
+  (define (make-plot-script)
+    (let ((script (make-tmpfile)))
+      (set-port-encoding! script "UTF-8")
+      (format script "\
 set encoding utf8
 set terminal pngcairo transparent enhanced font 'arial,12' fontscale 1.0 size 600, 400
 set output '~a'
@@ -216,73 +231,41 @@ set ylabel 'Time [ns] ' font ',10'
 
 plot ~a
 "
-            output
-            series)
-    (force-output script)
-    (seek script 0 SEEK_SET)
-    script))
+              output
+              series)
+      (force-output script)
+      (seek script 0 SEEK_SET)
+      script))
 
-(define (plot-benchmark output results)
-  (let ((series
-         (string-join
-          (map
-           (lambda (serie)
-             (let ((tmp (make-tmpfile))
-                   (name (car serie))
-                   (data (cdr serie)))
-               (for-each
-                (lambda (x+y)
-                  (format tmp "~f ~f\n" (car x+y) (cdr x+y)))
-                data)
-               (format #f "'~a' title '~a' with linespoints"
-                       (port-filename tmp) name)))
-           results)
-          ", "
-          'infix)))
-    (gnuplot
-     (make-plot-script output series))))
+  (gnuplot (make-plot-script)))
 
-(define *supported-formats*
+(define +supported-formats+
   `((json . ,print-benchmark/json)
-    (png . ,plot-benchmark)))
+    (png  . ,plot-benchmark)))
 
-(define (main% options args)
-  (let* ((fmt (assq-ref options 'format))
-         (formatter (assq-ref *supported-formats* fmt))
-         (invalid-benchmarks
-          (lset-difference string=? args *benchmarks*))
-         (output (or (assq-ref options 'output)
-                     (format #f "micro-benchmark.~a" fmt))))
-    (cond
-     ((not (null? invalid-benchmarks))
-      (raise-exception
-       (make-external-error)
-       (make-exception-with-irritants invalid-benchmarks)
-       (make-exception-with-message
-        "Invalid benchmarks.")))
-     ((not formatter)
-      (raise-exception
-       (make-exception
-        (make-external-error)
-        (make-exception-with-irritants fmt)
-        (make-exception-with-message
-         "Unsupported format."))))
-     (else
-      (formatter
-       output
-       (dynamic-wind
-         (const #f)
-         (lambda ()
-           (run-benchmarks args
-                           #:loops (assq-ref options 'loops)
-                           #:threads (assq-ref options 'threads)))
-         reset-tracing))))))
+(define* (main% benchmarks
+                #:key fmt output loops threads repl?
+                #:allow-other-keys
+                #:rest rest)
+  (cond
+   ((null? benchmarks)
+    (apply main% (map car +benchmarks+) rest))
+   (else
+    (let ((formatter (assq-ref +supported-formats+ fmt))
+          (output (or output (format #f "micro-benchmark.~a" fmt))))
+      (printf "Running the following benchmarks:~{ ~a~}\n" benchmarks)
+      (printf "Parameters #:loops ~a #:threads ~a\n" loops threads)
+      (let ((results (run-benchmarks benchmarks loops threads)))
+        (printf "Generating output format `~a' to ~a\n" fmt output)
+        (formatter output results)
+        (when repl?
+          (launch-repl `(("Micro-benchmark results" +the-results+ ,results)))))))))
 
 (define (main args)
 
   (define* (usage #:optional (error-code EXIT_SUCCESS))
     (printf "\
-Usage: ~a [OPTIONS] BENCHMARKS ...
+Usage: run-micro-benchmark [OPTIONS] BENCHMARKS ...
 
 OPTIONS:
   -f, --format=FORMAT             generate output in FORMAT instead of png
@@ -290,33 +273,43 @@ OPTIONS:
       --list-benchmarks           list possible benchmarks
       --list-formats              list available output formats
   -l, --loops=N                   run benchmarks with N loops
+  -r, --repl                      manipulate results in a REPL
   -o, --output=PATH               write results to PATH
   -t, --threads=<list>            comma-seperated list of number of threads
-" (car (program-arguments)))
+")
     (exit error-code))
 
   (define options
     (list
-     (make-simple-option "format"
-                         #:short-name #\f
-                         #:require-arg? #t
-                         #:transform string->symbol)
+     (make-simple-option
+      "format"
+      #:require-arg? #t
+      #:transform
+      (lambda (fmt)
+        (let ((fmt (string->symbol fmt)))
+          (if (assoc-ref +supported-formats+ fmt)
+              fmt
+              (begin
+                (eprintf "Format `~a' not supported\n" fmt)
+                (exit EXIT_FAILURE))))))
      (option '(#\h "help") #f #f
              (lambda _ (usage)))
      (option '("list-benchmarks") #f #f
              (lambda _
                (printf "Available benchmarks are:\n\n~{  - ~a\n~}\n"
-                       *benchmarks*)
+                       (map car +benchmarks+))
                (exit EXIT_SUCCESS)))
      (option '("list-formats") #f #f
              (lambda _
                (printf "Available formats are:\n\n~{  - ~a\n~}\n"
-                       (map car *supported-formats*))
+                       (map car +supported-formats+))
                (exit EXIT_SUCCESS)))
      (make-simple-option "loops"
                          #:short-name #\l
-                         #:require-arg? #t
-                         #:transform string->number)
+                         #:require-arg? #t)
+     (make-simple-option "repl"
+                         #:short-name #\r
+                         #:transform (const #t))
      (make-simple-option "output"
                          #:short-name #\o
                          #:require-arg? #t)
@@ -325,8 +318,7 @@ OPTIONS:
                          #:require-arg? #t
                          #:transform
                          (lambda (value)
-                           (map string->number
-                                (string-split value #\,))))))
+                           (string-split value #\,)))))
   (sigaction SIGINT
     (lambda _
       (when (abort?)
@@ -338,13 +330,22 @@ OPTIONS:
          (cdr args)
          options
          (lambda (_ name . rest)
-           (eprintf "Unknown option `~a'.\n" name)
+           (eprintf "Unknown option `~a'\n" name)
            (usage EXIT_FAILURE))
          (lambda (operand options args)
-           (values options (cons operand args)))
-         `((format . png)
-           (loops . 1000000)
-           (threads . ,(iota (current-processor-count) 1))
-           (output . #f))
+           (if (assoc-ref +benchmarks+ operand)
+               (values options (cons operand args))
+               (begin
+                 (eprintf "Unknown benchmark `~a'\n" operand)
+                 (exit EXIT_FAILURE))))
+         `((format  . png)
+           (loops   . "1000000")
+           (repl    . #f)
+           (output  . #f)
+           (threads . ,(map number->string (iota (current-processor-count) 1))))
          '()))
-    main%))
+    (lambda (options benchmarks)
+      (apply main%
+             (reverse benchmarks)
+             (options->keywords options '((format . fmt)
+                                          (repl   . repl?)))))))

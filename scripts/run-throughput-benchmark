@@ -304,11 +304,12 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
    (apply run-benchmark% benchmark (assoc-ref +benchmarks+ benchmark))))
 
 (define (run-benchmarks benchmarks . parameters)
-  (fold
-   (lambda (benchmark results)
-     (acons benchmark (apply run-benchmark benchmark parameters) results))
-   '()
-   benchmarks))
+  (reverse
+   (fold
+    (lambda (benchmark results)
+      (acons benchmark (apply run-benchmark benchmark parameters) results))
+    '()
+    benchmarks)))
 
 (define +supported-formats+
   '((png . "pngcairo")
@@ -373,8 +374,8 @@ plot ~a
    (else
     (printf "Running the following benchmarks: ~{~a ~}\n" benchmarks)
     (let ((output (or output
-                       (format #f "throughput-T=~a-P=~a-F=~a-D=~a-benchmark.~a"
-                               threads patches spamming depth fmt))))
+                      (format #f "throughput-T=~a-P=~a-F=~a-D=~a-benchmark.~a"
+                              threads patches spamming depth fmt))))
       (printf "Running throughput-benchmark T=~a/~a;P=~a;F=~a;D=~a ..\n"
               threads (current-processor-count)
               patches
@@ -423,16 +424,17 @@ OPTIONS
      (make-simple-option "depth" #:short-name #\d #:require-arg? #t)
      (make-simple-option "duration" #:short-name #\D #:require-arg? #t)
      (make-simple-option "frequency" #:short-name #\f #:require-arg? #t)
-     (make-simple-option "format"
-                         #:require-arg? #t
-                         #:transform
-                         (lambda (fmt)
-                           (let ((fmt (string->symbol fmt)))
-                             (if (assoc-ref +supported-formats+ fmt)
-                                 fmt
-                                 (begin
-                                   (eprintf "Format `~a' not supported.\n" fmt)
-                                   (exit EXIT_FAILURE))))))
+     (make-simple-option
+      "format"
+      #:require-arg? #t
+      #:transform
+      (lambda (fmt)
+        (let ((fmt (string->symbol fmt)))
+          (if (assoc-ref +supported-formats+ fmt)
+              fmt
+              (begin
+                (eprintf "Format `~a' not supported.\n" fmt)
+                (exit EXIT_FAILURE))))))
      (option '(#\h "help") #f #f
              (lambda _ (usage)))
      (option '("list-benchmarks") #f #f
@@ -476,11 +478,12 @@ OPTIONS
            (format    . png)
            (output    . #f)
            (patches   . "4096")
-           (repl?     . #f)
+           (repl      . #f)
            (spamming  . "0.2")
            (threads   . ,(number->string (current-processor-count))))
          '()))
     (lambda (options benchmarks)
-      (apply main% benchmarks
+      (apply main% (reverse benchmarks)
              (options->keywords options
-                                '((format . fmt)))))))
+                                '((format . fmt)
+                                  (repl   . repl?)))))))

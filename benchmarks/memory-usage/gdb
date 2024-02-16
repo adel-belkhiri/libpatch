@@ -57,10 +57,10 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                                (put-char our-output #\newline)
                                (force-output our-output)))
                     (teardown (lambda ()
-                                (kill prog-pid SIGTERM)
                                 (kill gdb-pid SIGTERM)
-                                (waitpid prog-pid)
                                 (waitpid gdb-pid)
+                                (kill prog-pid SIGKILL)
+                                (waitpid prog-pid)
                                 (exit 0))))
             (sigaction SIGTERM
               (lambda _
@@ -68,7 +68,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 
             (ask-gdb "break main")
             (ask-gdb "continue")
-;            (ask-gdb "tstart")
+            (ask-gdb "tstart")
 
             (define (patch! from to)
               (get-u8 (current-input-port))

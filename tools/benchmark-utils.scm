@@ -81,7 +81,8 @@
      ((key . value)
       (let ((key (or (assq-ref renames key) key)))
         (list (symbol->keyword key) value))))
-   options))
+   (delete-duplicates options (lambda (a b)
+                                (equal? (car a) (car b))))))
 
 
 ;;; Environment.

@@ -4,21 +4,25 @@
   #:use-module (ice-9 textual-ports)
   #:use-module (ice-9 top-repl)
   #:use-module (json)
+  #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
   #:use-module (srfi srfi-37)
   #:export (abort?
-            bytes->mega-bytes
-            make-simple-option
-            with-environment
-            make-tmpfile
             average
-            standard-deviation
-            printf
+            bytes->mega-bytes
             eprintf
-            launch-repl
             gnuplot
-            print-benchmark/json))
+            launch-repl
+            make-simple-option
+            make-tmpfile
+            options->keywords
+            print-benchmark/json
+            printf
+            standard-deviation
+            with-environment))
 
+
+;;; Syntaxes.
 (define-syntax printf
   (syntax-rules ()
     ((_ msg)
@@ -33,6 +37,7 @@
     ((_ fmt args ...)
      (format (current-error-port) fmt args ...))))
 
+
 ;;; Helpers.
 (define (abort?)
   (printf "Ctrl-C pressed.  Abort benchmark? [y/N] ")
@@ -48,6 +53,9 @@
 (define (bytes->mega-bytes bytes)
   (/ bytes 1024 1024))
 
+
+
+;;; Options parsing.
 (define* (make-simple-option long-name
                              #:key
                              short-name
@@ -56,7 +64,7 @@
                              (transform identity))
   (option (if short-name
               (list short-name long-name)
-              long-name)
+              (list long-name))
           require-arg?
           optional-arg?
           (lambda (option name value options . args)
@@ -67,6 +75,16 @@
                     options)
                    args))))
 
+(define* (options->keywords options #:optional (renames '()))
+  (append-map
+   (match-lambda
+     ((key . value)
+      (let ((key (or (assq-ref renames key) key)))
+        (list (symbol->keyword key) value))))
+   options))
+
+
+;;; Environment.
 (define-syntax-rule (with-environment ((name value) ...) expr expr* ...)
   (dynamic-wind
     (lambda () (setenv name value) ...)

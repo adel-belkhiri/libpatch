@@ -161,6 +161,9 @@ OPTIONS:
                                  (begin
                                    (eprintf "Format `~a' not supported.\n" fmt)
                                    (exit EXIT_FAILURE))))))
+     (make-simple-option "output"
+                         #:short-name #\o
+                         #:require-arg? #t)
      (option '(#\h "help") #f #f
              (lambda _ (usage)))
      (option '("list-benchmarks") #f #f

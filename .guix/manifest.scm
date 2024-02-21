@@ -90,5 +90,5 @@
     (@gnu/debug base coreutils)
     (@gnu/debug-if-extra base glibc)
     (@gnu/debug-if-extra version-control git)
-    (@ (libpatch) dyninst/latest)
-    (@ (libpatch) liteinst)))))
+    (@@ (libpatch) dyninst/latest)
+    (@@ (libpatch) liteinst)))))

@@ -3,7 +3,7 @@ sources:
     - https://git.sr.ht/~old/libpatch
 environment:
     LIBPATCH_STRESS_MAX_LOOP: 50
-    GUIX_PACKAGE_PATH: libpatch/.guix
+    GUIX_PACKAGE_PATH: libpatch/.guix/modules
 tasks:
     - libpatch-asan: >
         guix build
@@ -19,94 +19,68 @@ tasks:
         libpatch-tsan
     - libpatch-gcc-12: >
         guix build
-        --with-source=libpatch-latest=libpatch
-        --with-c-toolchain=libpatch-latest=gcc-toolchain@12
-        libpatch-latest
+        --with-c-toolchain=libpatch@checkout=gcc-toolchain@12
+        libpatch@checkout
     - libpatch-gcc-11: >
         guix build
-        --with-source=libpatch-latest=libpatch
-        --with-c-toolchain=libpatch-latest=gcc-toolchain@11
-        --with-configure-flag=libpatch-latest=--without-benchmarks
-        --with-configure-flag=libpatch-latest=--without-dyninst
-        --with-configure-flag=libpatch-latest=--without-manpages
-        libpatch-latest
+        --with-c-toolchain=libpatch@checkout=gcc-toolchain@11
+        --with-configure-flag=libpatch@checkout=--without-benchmarks
+        libpatch@checkout
     - libpatch-gcc-10: >
         guix build
-        --with-source=libpatch-latest=libpatch
-        --with-c-toolchain=libpatch-latest=gcc-toolchain@10
-        --with-configure-flag=libpatch-latest=--without-benchmarks
-        --with-configure-flag=libpatch-latest=--without-dyninst
-        --with-configure-flag=libpatch-latest=--without-manpages
-        libpatch-latest
+        --with-c-toolchain=libpatch@checkout=gcc-toolchain@10
+        --with-configure-flag=libpatch@checkout=--without-benchmarks
+        libpatch@checkout
     - libpatch-gcc-9: >
         guix build
-        --with-source=libpatch-latest=libpatch
-        --with-c-toolchain=libpatch-latest=gcc-toolchain@9
-        --with-configure-flag=libpatch-latest=--without-benchmarks
-        --with-configure-flag=libpatch-latest=--without-dyninst
-        --with-configure-flag=libpatch-latest=--without-manpages
-        libpatch-latest
+        --with-c-toolchain=libpatch@checkout=gcc-toolchain@9
+        --with-configure-flag=libpatch@checkout=--without-benchmarks
+        libpatch@checkout
     - libpatch-gcc-8: >
         guix build
-        --with-source=libpatch-latest=libpatch
-        --with-c-toolchain=libpatch-latest=gcc-toolchain@8
-        --with-configure-flag=libpatch-latest=--without-benchmarks
-        --with-configure-flag=libpatch-latest=--without-dyninst
-        --with-configure-flag=libpatch-latest=--without-manpages
-        libpatch-latest
+        --with-c-toolchain=libpatch@checkout=gcc-toolchain@8
+        --with-configure-flag=libpatch@checkout=--without-benchmarks
+        libpatch@checkout
     - libpatch-clang-14: >
        guix build
-       --with-source=libpatch-latest=libpatch
-       --with-c-toolchain=libpatch-latest=clang-toolchain@14
-       --with-configure-flag=libpatch-latest=--without-benchmarks
-       --with-configure-flag=libpatch-latest=--without-dyninst
-       --with-configure-flag=libpatch-latest=--without-manpages
-       libpatch-latest
+       --with-source=libpatch@checkout=libpatch
+       --with-c-toolchain=libpatch@checkout=clang-toolchain@14
+       --with-configure-flag=libpatch@checkout=--without-benchmarks
+       libpatch@checkout
     - libpatch-clang-13: >
         guix build
-        --with-source=libpatch-latest=libpatch
-        --with-c-toolchain=libpatch-latest=clang-toolchain@13
-        --with-configure-flag=libpatch-latest=--without-benchmarks
-        --with-configure-flag=libpatch-latest=--without-dyninst
-        --with-configure-flag=libpatch-latest=--without-manpages
-        libpatch-latest
+        --with-c-toolchain=libpatch@checkout=clang-toolchain@13
+        --with-configure-flag=libpatch@checkout=--without-benchmarks
+        libpatch@checkout
     - libpatch-clang-12: >
         guix build
-        --with-source=libpatch-latest=libpatch
-        --with-c-toolchain=libpatch-latest=clang-toolchain@12
-        --with-configure-flag=libpatch-latest=--without-benchmarks
-        --with-configure-flag=libpatch-latest=--without-dyninst
-        --with-configure-flag=libpatch-latest=--without-manpages
-        libpatch-latest
+        --with-c-toolchain=libpatch@checkout=clang-toolchain@12
+        --with-configure-flag=libpatch@checkout=--without-benchmarks
+        libpatch@checkout
     - libpatch-clang-11: >
         guix build
-        --with-source=libpatch-latest=libpatch
-        --with-c-toolchain=libpatch-latest=clang-toolchain@11
-        --with-configure-flag=libpatch-latest=--without-benchmarks
-        --with-configure-flag=libpatch-latest=--without-dyninst
-        --with-configure-flag=libpatch-latest=--without-manpages
-        libpatch-latest
+        --with-c-toolchain=libpatch@checkout=clang-toolchain@11
+        --with-configure-flag=libpatch@checkout=--without-benchmarks
+        libpatch@checkout
     - libpatch-clang-10: >
         guix build
-        --with-source=libpatch-latest=libpatch
-        --with-c-toolchain=libpatch-latest=clang-toolchain@10
-        --with-configure-flag=libpatch-latest=--without-benchmarks
-        --with-configure-flag=libpatch-latest=--without-dyninst
-        --with-configure-flag=libpatch-latest=--without-manpages
-        libpatch-latest
+        --with-c-toolchain=libpatch@checkout=clang-toolchain@10
+        --with-configure-flag=libpatch@checkout=--without-benchmarks
+        libpatch@checkout
     - libpatch-clang-9: >
         guix build
-        --with-source=libpatch-latest=libpatch
-        --with-c-toolchain=libpatch-latest=clang-toolchain@9
-        --with-configure-flag=libpatch-latest=--without-benchmarks
-        --with-configure-flag=libpatch-latest=--without-dyninst
-        --with-configure-flag=libpatch-latest=--without-manpages
-        libpatch-latest
+        --with-c-toolchain=libpatch@checkout=clang-toolchain@9
+        --with-configure-flag=libpatch@checkout=--without-benchmarks
+        libpatch@checkout
     - libpatch-clang-8: >
         guix build
-        --with-source=libpatch-latest=libpatch
-        --with-c-toolchain=libpatch-latest=clang-toolchain@8
-        --with-configure-flag=libpatch-latest=--without-benchmarks
-        --with-configure-flag=libpatch-latest=--without-dyninst
-        --with-configure-flag=libpatch-latest=--without-manpages
-        libpatch-latest
+        --with-c-toolchain=libpatch@checkout=clang-toolchain@8
+        --with-configure-flag=libpatch@checkout=--without-benchmarks
+        libpatch@checkout
+    - libpatch-dev: >
+        mkdir build
+        cd build
+        ../libpatch/dev-env
+        ../libpatch/configure --srcdir=../libpatch
+        make
+        make check

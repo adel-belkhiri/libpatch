@@ -3,6 +3,7 @@
 ;; Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
 
 (define-module (libpatch)
+  #:use-module (ice-9 exceptions)
   #:use-module (gnu packages)
   #:use-module (gnu packages base)
   #:use-module (gnu packages code)
@@ -37,7 +38,33 @@
   #:use-module (srfi srfi-1)
   #:use-module (gnu packages cross-base))
 
-(define-public libolx
+
+;;; Helpers.
+(define vcs-root
+  (letrec ((find-git
+            (lambda (root)
+              (if (false-if-exception (canonicalize-path (string-append root "/.git")))
+                  (canonicalize-path root)
+                  (let ((parent (dirname root)))
+                    (if (string=? parent root)
+                        #f
+                        (find-git parent)))))))
+    (and=>
+     (or (current-source-directory)
+         (assq-ref (current-source-location) 'filename)
+         (raise-exception
+          (make-exception
+           (make-external-error)
+           (make-exception-with-origin 'source-location)
+           (make-exception-with-message "could not find filename source location"))))
+     (compose find-git canonicalize-path))))
+
+(define vcs-file?
+  (or (git-predicate vcs-root)
+      (const #t)))
+
+;;; Libpatch package.
+(define libolx
   (package
     (name "libolx")
     (version "1.6.0")
@@ -66,19 +93,13 @@
     (home-page "https://git.sr.ht/~old/libolx")
     (license (list license:lgpl2.1 license:expat license:gpl3+))))
 
-(define-public libpatch/latest
+(define-public libpatch/checkout
   (package
-    (name "libpatch-latest")
-    (version "1.0.0")
-    (source (origin
-              (method git-fetch)
-              (uri (git-reference
-                    (url "https://git.sr.ht/~old/libpatch")
-                    (commit (string-append "v" version))))
-              (file-name (git-file-name name version))
-              (sha256
-               (base32
-                "1sx1sichnnqfi84z37gd04h41vpr8i2vg6yg0jkqxlrv3dys489a"))))
+    (name "libpatch")
+    (version "checkout")
+    (source (local-file vcs-root "libpatch-checkout"
+                        #:recursive? #t
+                        #:select? vcs-file?))
     (build-system gnu-build-system)
     (arguments
      `(#:configure-flags
@@ -107,6 +128,7 @@
            ;; For eu-nm in test-ftrace.scm.
            (list elfutils "bin")
 
+           lttng-ust
            (list libolx "debug")
 
            guile-3.0
@@ -127,48 +149,39 @@ coverage.")
     ;; that list in further version.
     (supported-systems (list "x86_64-linux"))))
 
+
+;;; Libpatch variants.
 ;;; Note that this build is not deterministic because of ASAN.
 (define-public libpatch/asan
-  (package/inherit libpatch/latest
+  (package/inherit libpatch/checkout
     (name "libpatch-asan")
     (arguments
      (substitute-keyword-arguments
-         (package-arguments libpatch/latest)
+         (package-arguments libpatch/checkout)
        ((#:configure-flags flags)
-        `(,@flags "CFLAGS=-O2 -ggdb3 -DDEBUG -fsanitize=address,alignment,bounds,bounds-strict,leak,null,signed-integer-overflow,undefined,vla-bound -ftrapv"))))
-    (native-inputs
-     (modify-inputs (package-native-inputs libpatch/latest)
-       (prepend lcov tar guile-quickcheck)))))
+        `(,@flags "CFLAGS=-O2 -ggdb3 -DDEBUG -fsanitize=address,alignment,bounds,bounds-strict,leak,null,signed-integer-overflow,undefined,vla-bound -ftrapv"))))))
 
 (define-public libpatch/ubsan
-  (package/inherit libpatch/latest
+  (package/inherit libpatch/checkout
     (name "libpatch-ubsan")
     (arguments
      (substitute-keyword-arguments
-         (package-arguments libpatch/latest)
+         (package-arguments libpatch/checkout)
        ((#:configure-flags flags)
-        `(,@flags "CFLAGS=-fsanitize=undefined -fsanitize=shift-exponent -fsanitize=shift-base -fsanitize=integer-divide-by-zero -fsanitize=unreachable -fsanitize=vla-bound -fsanitize=null -fsanitize=return -fsanitize=signed-integer-overflow -fsanitize=bounds -fsanitize=bounds-strict -fsanitize=alignment -fsanitize=object-size -fsanitize=float-divide-by-zero -fsanitize=float-cast-overflow -fsanitize=nonnull-attribute -fsanitize=returns-nonnull-attribute -fsanitize=bool -fsanitize=enum -fsanitize=vptr -fsanitize=pointer-overflow -fsanitize=builtin -fno-sanitize-recover=all -O2 -ggdb3 -DDEBUG"))))
-    (native-inputs
-     (modify-inputs (package-native-inputs libpatch/latest)
-       (prepend lcov tar guile-quickcheck)))))
+        `(,@flags "CFLAGS=-fsanitize=undefined -fsanitize=shift-exponent -fsanitize=shift-base -fsanitize=integer-divide-by-zero -fsanitize=unreachable -fsanitize=vla-bound -fsanitize=null -fsanitize=return -fsanitize=signed-integer-overflow -fsanitize=bounds -fsanitize=bounds-strict -fsanitize=alignment -fsanitize=object-size -fsanitize=float-divide-by-zero -fsanitize=float-cast-overflow -fsanitize=nonnull-attribute -fsanitize=returns-nonnull-attribute -fsanitize=bool -fsanitize=enum -fsanitize=vptr -fsanitize=pointer-overflow -fsanitize=builtin -fno-sanitize-recover=all -O2 -ggdb3 -DDEBUG"))))))
 
 (define-public libpatch/tsan
-  (package/inherit libpatch/latest
+  (package/inherit libpatch/checkout
     (name "libpatch-tsan")
     (arguments
      (substitute-keyword-arguments
-         (package-arguments libpatch/latest)
+         (package-arguments libpatch/checkout)
        ((#:configure-flags flags)
-        `(,@flags "--enable-tsan-on-native-benchmarks -O2 -ggdb3"))))
-    (native-inputs
-     (modify-inputs (package-native-inputs libpatch/latest)
-       (prepend lcov tar guile-quickcheck)))))
+        `(,@flags "--enable-tsan-on-native-benchmarks -O2 -ggdb3"))))))
 
-(define-public libpatch/test
-  (package/inherit libpatch
-    (name "libpatch-test")))
-
-(define-public dyninst/latest
+
+;;; Packages not mendatory for Libpatch but only for benchmark.
+(define dyninst/latest
   (package/inherit dyninst
     (name "dyninst")
     (version "12.3.0")
@@ -187,10 +200,13 @@ coverage.")
     (native-inputs
      (list (@ (gnu packages gcc) libiberty)))
     (arguments
-     (substitute-keyword-arguments (package-arguments dyninst)
+     (substitute-keyword-arguments
+         (package-arguments dyninst)
        ((#:phases phases)
-        `(modify-phases ,phases
-           (add-after 'patch-bad-logic 'patch-demangle
+        `(modify-phases
+             ,phases
+           (add-after
+               'patch-bad-logic 'patch-demangle
              (lambda _
                (with-output-to-file "common/src/symbolDemangleWithCache.C"
                  (lambda ()
@@ -225,7 +241,7 @@ char *symbol_demangle(const char *symName, int includeParams)
 }
 ")))))))))))
 
-(define-public liteinst
+(define liteinst
   (let ((commit "88deb2d9a3d314163fd848276bbc07699a4605ab")
         (revision "10"))
     (package
@@ -257,3 +273,7 @@ char *symbol_demangle(const char *symName, int includeParams)
       (home-page "")
       (license (list license:asl2.0))
       (supported-systems (list "x86_64-linux" "aarch64-linux-gnu")))))
+
+
+;; Return libpatch-checkout.
+libpatch/checkout

@@ -2,9 +2,10 @@
 
 HERE="$(dirname $0)"
 
-GUIX_PACKAGE_PATH="$HERE/.guix"       \
-guix shell                            \
-     --pure                           \
-     --development libpatch-latest    \
-     --manifest="$HERE/.manifest.scm" \
+GUIX_PACKAGE_PATH="$HERE/.guix/modules"        \
+guix shell                                     \
+     --pure                                    \
+     --development                             \
+     --file="$HERE/.guix/modules/libpatch.scm" \
+     --manifest="$HERE/.guix/manifest.scm"     \
      -- $@

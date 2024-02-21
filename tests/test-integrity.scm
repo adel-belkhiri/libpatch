@@ -34,10 +34,11 @@
 
 
 (let ((program '(begin
-                  (display
-                   (let lp ((k 0) (sum 0))
-                     (if (= k 100000000) sum (lp (1+ k) (+ k sum)))))
-                  (newline))))
+                  (let ((n 10000000))
+                    (unless (= (/ (* n (1+ n)) 2)
+                               (let lp ((k 0) (sum 0))
+                                 (if (> k n) sum (lp (1+ k) (+ k sum)))))
+                      (throw 'error))))))
   (test-integrity (basename conf:GUILE_BIN) `("--no-auto-compile" "-c"
                                       ,(format #f "(~{~a ~})" program))
                   #:module "libguile*"))

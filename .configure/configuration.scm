@@ -208,7 +208,7 @@ VAR=VALUE.  See below for descriptions of some of the useful variables.
              (make-exception
               (make-external-error)
               (make-exception-with-origin
-               (list "programm agruments" args))
+               (list "program agruments" args))
               (make-exception-with-irritants operand)
               (make-exception-with-message
                "Bad format of option"))))

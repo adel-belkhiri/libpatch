@@ -138,6 +138,7 @@ exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e ma
         "test-init.scm"
         "test-integrity.scm"
         "test-linkage.scm"
+        "test-manpages.scm"
         "test-misc.scm"
         "test-resolve.scm"
         "test-states.scm"

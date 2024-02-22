@@ -168,6 +168,10 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
        (value
         (delay (and (find-binary/progress "emacs") #t))))
       (variable
+       (name "has-man")
+       (value
+        (delay (and (find-binary/progress "man") #t))))
+      (variable
        (name "manpages-source-highlight")
        (value
         (delay (and (find-binary/progress "source-highlight") #t))))

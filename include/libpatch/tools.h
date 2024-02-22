@@ -22,4 +22,8 @@ extern patch_status patch_coverage(const char *module, int out,
 
 extern patch_status patch_integrity(const char *module);
 
+#include <signal.h>
+
+extern void libpatch_on_trap(int sig, siginfo_t *info, void *ucontext);
+
 #endif /* LIBPATCH_TOOLS_H */

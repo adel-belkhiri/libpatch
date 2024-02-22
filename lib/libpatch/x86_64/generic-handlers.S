@@ -2,33 +2,33 @@
 	#
 	# Copyright (c) 2023 Olivier Dion <odion@efficios.com>
 	.text
-        .global generic_handler
+	.global generic_handler
 	.type generic_handler, %function
 
-        # Here what the stack frame looks like.
+	# Here what the stack frame looks like.
 	#
 	# 0x98(%rsp): flags
 	# 0xa0(%rsp): %rbx (real one)
 	# 0xa8(%rsp): PC (trampoline)
-        # 0xb0(%rsp): Displacement to probe descriptor
+	# 0xb0(%rsp): Displacement to probe descriptor
 	# 0xb8(%rsp): [preseved red-zone] (128 bytes)
 generic_handler:
 	.cfi_startproc
 	endbr64
 
-        push %rbx
-        .cfi_adjust_cfa_offset 0x8
+	push %rbx
+	.cfi_adjust_cfa_offset 0x8
 
-        # Saving flags register before subtracting stack pointer.  We could
+	# Saving flags register before subtracting stack pointer.  We could
 	# also do a load effective address on %rsp instead and save the flags
 	# register later or even conditionally.
 	pushf
 	.cfi_adjust_cfa_offset 0x8
 
-        # Load caller address.
-        mov 0x10(%rsp), %rbx
-        # Add the probe displacement
-        add 0x18(%rsp), %rbx
+	# Load caller address.
+	mov 0x10(%rsp), %rbx
+	# Add the probe displacement
+	add 0x18(%rsp), %rbx
 
 	# Register allocations:
 	#
@@ -63,12 +63,12 @@ generic_handler:
 	mov %r15,   128(%rsp)
 
 	# Stack pointer.
-        # Allocation: 0x98
-        # Push flag: 0x8
-        # Push %rbx: 0x8
-        # Caller address: 0x8
-        # Caller push DISP32: 0x8
-        # Caller red-zone preserve: 0x80
+	# Allocation: 0x98
+	# Push flag: 0x8
+	# Push %rbx: 0x8
+	# Caller address: 0x8
+	# Caller push DISP32: 0x8
+	# Caller red-zone preserve: 0x80
 	lea 0x130(%rsp), %rsi
 	movq %rsi, 8(%rsp)
 
@@ -108,7 +108,7 @@ generic_handler:
 	mov (%r13), %r14d
 
 	# Load states.
-	movb (%rbx), %r15b
+	movb 0x20(%rbx), %r15b
 
 	# Maybe xsave.
 	test $0x1, %r15b
@@ -133,9 +133,9 @@ no_xsave:
 	# %rcx = probe
 	# %rdx = real_pc
 	# %r8  = user_data
-	mov 0x02(%rbx), %rcx
-	mov 0x0a(%rbx), %rdx
-	mov 0x12(%rbx), %r8
+	mov 0x00(%rbx), %rcx
+	mov 0x08(%rbx), %rdx
+	mov 0x10(%rbx), %r8
 
 	# Set context as first parameter.
 	mov %r12, %rdi
@@ -143,10 +143,10 @@ no_xsave:
 	mov %r8, 0x88(%rdi)
 	xor %rsi, %rsi
 
-        # Set post state as second parameter
-        mov %r15, %rsi
-        # NOTE: This is dependant on the value of PROBE_STATE_POST.
-        and $0x4, %rsi
+	# Set post state as second parameter
+	mov %r15, %rsi
+	# NOTE: This is dependant on the value of PROBE_STATE_POST.
+	and $0x4, %rsi
 
 	# Call the probe.
 	call *%rcx
@@ -200,8 +200,8 @@ no_xrstor:
 	popf
 	.cfi_adjust_cfa_offset -0x8
 
-        pop %rbx
-        .cfi_adjust_cfa_offset -0x8
+	pop %rbx
+	.cfi_adjust_cfa_offset -0x8
 
 	# Unwind probe descritpr and red-zone .
 	retq $0x88

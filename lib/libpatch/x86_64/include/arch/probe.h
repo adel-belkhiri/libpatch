@@ -13,15 +13,12 @@ struct patch_exec_context;
  * NOTE!  Do not re-order members of this struct!
  */
 struct probe_descriptor {
-	u8      states;
-	u8      ret_offset;
-	union {
-		void   *align_label;
-		void  (*procedure)(struct patch_exec_context *, u8);
-	};
+	void  (*procedure)(struct patch_exec_context *, u8);
 	uptr    real_pc;
 	void   *user_data;
 	uptr    continuation;
+	u8      states;
+	u8      ret_offset;
 } __packed;
 
 #endif	/* LIBPATCH_ARCH_PROBE_H */

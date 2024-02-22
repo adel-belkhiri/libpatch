@@ -11,6 +11,7 @@
   #:use-module (gnu packages compression)
   #:use-module (gnu packages datastructures)
   #:use-module (gnu packages elf)
+  #:use-module (gnu packages emacs)
   #:use-module (gnu packages engineering)
   #:use-module (gnu packages gdb)
   #:use-module (gnu packages guile)
@@ -19,6 +20,7 @@
   #:use-module (gnu packages libunwind)
   #:use-module (gnu packages linux)
   #:use-module (gnu packages llvm)
+  #:use-module (gnu packages man)
   #:use-module (gnu packages package-management)
   #:use-module (gnu packages pkg-config)
   #:use-module (gnu packages python)
@@ -62,12 +64,13 @@
 (define vcs-file?
   (or (git-predicate vcs-root)
       (const #t)))
+
 
 ;;; Libpatch package.
 (define libolx
   (package
     (name "libolx")
-    (version "1.6.0")
+    (version "1.7.0")
     (source (origin
               (method git-fetch)
               (uri (git-reference
@@ -76,7 +79,7 @@
               (file-name (git-file-name name version))
               (sha256
                (base32
-                "001b28q6f639w5g59qq0b02jdiyn679yxfmaijcrvnyra005n0x6"))))
+                "10fqbyx5vj0ilw7h879k5j0nw9k7lmxmpgpwvk8fvms0szx8pa3f"))))
     (build-system gnu-build-system)
     (propagated-inputs
      (list capstone liburcu))
@@ -87,6 +90,8 @@
       guile-3.0-latest
       pkg-config
       zlib))
+    (arguments
+     '(#:configure-flags '("CFLAGS=-O0 -ggdb3")))
     (outputs '("out" "debug"))
     (synopsis "")
     (description "")
@@ -122,6 +127,7 @@
      (list coreutils
            ;; test-ftrace.scm
            (list coreutils "debug")
+           emacs-no-x
            (list guile-3.0 "debug")
            (list gnu-make "debug")
 
@@ -133,6 +139,7 @@
 
            guile-3.0
            gnu-make
+           man-db
            pkg-config
            ;; zlib is required by libdw.  This can be removed if zlib is put
            ;; as a propagated-input of elfutils.

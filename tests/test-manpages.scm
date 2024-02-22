@@ -40,7 +40,7 @@
 
 (test-begin "manpages" (length manpages))
 
-(unless conf:build-manpages
+(unless (and conf:build-manpages conf:has-man)
   (test-skip (length manpages)))
 
 (for-each test-manpage manpages)

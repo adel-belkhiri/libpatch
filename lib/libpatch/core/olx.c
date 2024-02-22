@@ -254,7 +254,7 @@ void fini_olx(void)
 }
 
 /* FIXME: Returning none WXE address. */
-void *make_olx_buffer(size_t *psize, void *state)
+void *make_olx_buffer(size_t *psize, size_t alignment, void *state)
 {
 	(void) state;
 
@@ -281,6 +281,8 @@ void *make_olx_buffer(size_t *psize, void *state)
 	olx = alloc_olx(new_pool, size);
 
 	assert(olx);
+
+	assert(0 == cast(uptr, olx) % alignment);
 found:
 	*psize = size;
 

@@ -15,7 +15,7 @@ packages:
     - pkg-config
 sources:
     - https://git.sr.ht/~old/libpatch
-    - https://git.sr.ht/~old/libolx
+    - https://git.sr.ht/~old/libolx#v1.7.0
 environment:
     DEBUGINFOD_URLS: "https://debuginfod.debian.net"
     LIBPATCH_STRESS_MAX_LOOP: 50

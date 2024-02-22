@@ -28,7 +28,8 @@
  *  thread is resume at that location.  Otherwise, the thread is moved to the
  *  address of the instruction that trapped for retry.
  */
-void on_trap(int sig, siginfo_t *info, void *ucontext)
+__public
+void libpatch_on_trap(int sig, siginfo_t *info, void *ucontext)
 {
 	(void) sig;
 	(void) info;

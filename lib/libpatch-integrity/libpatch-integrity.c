@@ -59,6 +59,69 @@ static void *toggle_patches(void *nil)
 }
 
 __public
+int sigaction(int signum,
+	      const struct sigaction *restrict act,
+	      struct sigaction *restrict oldact)
+{
+	static int (*real_next)(int, const struct sigaction *restrict, struct sigaction *restrict);
+	int (*next)(int, const struct sigaction *restrict, struct sigaction *restrict);
+
+	next = __atomic_load_n(&real_next, __ATOMIC_RELAXED);
+
+	if (unlikely(NULL == next)) {
+		int (*null)(int, const struct sigaction *restrict, struct sigaction *restrict) = NULL;
+		next = dlsym(RTLD_NEXT, "sigaction");
+		if (!next) {
+			panic("could not dlsym(sigaction)");
+		}
+		__atomic_compare_exchange_n(&real_next, &null, next, 0,
+					    __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+	}
+
+	switch (signum) {
+	case SIGILL:		/* fall through */
+	case SIGTRAP:
+		if (act) {
+			if (act->sa_sigaction != libpatch_on_trap) {
+				return next(signum, NULL, oldact);
+			}
+			return next(signum, act, oldact);
+		}
+		/* fall through */
+	default:
+		return next(signum, act, oldact);
+	}
+}
+
+__public
+sighandler_t signal(int signum, sighandler_t handler)
+{
+	static sighandler_t (*real_next)(int, sighandler_t);
+	sighandler_t (*next)(int, sighandler_t);
+
+	next = __atomic_load_n(&real_next, __ATOMIC_RELAXED);
+
+	if (unlikely(NULL == next)) {
+		sighandler_t (*null)(int, sighandler_t) = NULL;
+		next = dlsym(RTLD_NEXT, "signal");
+		if (!next) {
+			panic("could not dlsym(signal)");
+		}
+		__atomic_compare_exchange_n(&real_next, &null, next, 0,
+					    __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+	}
+
+	switch (signum) {
+	case SIGILL:		/* fall through */
+	case SIGTRAP:
+		return SIG_DFL;
+		/* fall through */
+	default:
+		return next(signum, handler);
+	}
+}
+
+__public
 int pthread_sigmask(int how, const sigset_t *set, sigset_t *oldset)
 {
 	static int (*real_next)(int, const sigset_t *, sigset_t *) = NULL;
@@ -106,8 +169,6 @@ static void init(void)
 	};
 
 	static pthread_t spammer_thread;
-
-	unsetenv("LD_PRELOAD");
 
 	pthread_create(&spammer_thread, NULL, toggle_patches, NULL);
 

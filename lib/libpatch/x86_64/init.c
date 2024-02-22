@@ -9,6 +9,8 @@
 #include <signal.h>
 #include <string.h>
 
+#include <dlfcn.h>
+
 #include <libpatch/patch.h>
 
 #include "arch/internal.h"
@@ -82,7 +84,7 @@ static patch_status init_sigtrap(void)
 
 		struct sigaction act;
 
-		act.sa_sigaction = on_trap;
+		act.sa_sigaction = libpatch_on_trap;
 		act.sa_flags     = SA_SIGINFO;
 		act.sa_mask      = sa_mask;
 

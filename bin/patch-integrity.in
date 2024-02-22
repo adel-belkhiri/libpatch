@@ -54,6 +54,7 @@ exec @GUILE_BIN@ --no-auto-compile -e main -s "$0" "$@"
     (strace?
      (cons*
       "strace"
+      "-f"
       "-E" ldpreload
       path
       args))

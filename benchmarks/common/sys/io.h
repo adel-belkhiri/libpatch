@@ -5,7 +5,7 @@
  */
 
 #ifndef BENCHMARKS_IO_H
-#define BENCHARKSS_IO_H
+#define BENCHMARKS_IO_H
 
 #include <errno.h>
 #include <errno.h>

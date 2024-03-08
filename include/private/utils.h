@@ -7,7 +7,7 @@
 static inline uint64_t pow2_padding(uint64_t x, uint64_t p)
 {
 	assert_pow2(p);
-	return (p - (x & (p - 1u))) & (p - 1u);
+	return (p - x) & (p - 1u);
 }
 
 static inline uint64_t fast_modpow2(uint64_t x, uint64_t p)

@@ -121,7 +121,6 @@
       capstone
       elfutils
       libolx
-      libunwind
       liburcu))
     (native-inputs
      (list coreutils

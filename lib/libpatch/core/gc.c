@@ -343,18 +343,11 @@ static int do_check_pflows(Dwfl_Frame *frame, void *closure_raw)
 	if (pflow) {
 
 		if (PATCH_GC_PATCH_SYNC & closure->policies) {
-			return 3;
-		} else {
-			/*
-			 * Detach now from tracee to avoid imposing latency dues
-			 * to our write.
-			 */
-			detach_from_tracee();
-			safe_write(closure->fds[1],
-				   &pflow,
-				   sizeof(struct plow **));
-			return DWARF_CB_ABORT;
+			return DWARF_CB_OK;
 		}
+
+		/* Preserve node. */
+		safe_write(closure->fds[1], &pflow, sizeof(struct plow **));
 	}
 
 	return DWARF_CB_OK;
@@ -376,10 +369,9 @@ again:
 	switch (err) {
 	case -1:
 		return PATCH_ERR_GC;
-	case DWARF_CB_ABORT:
 	case DWARF_CB_OK:
 		return PATCH_OK;
-	case 3:
+	case DWARF_CB_ABORT:
 		err = resume_thread_computation_for(tid,
 						    GC_GRACE_PERIOD_US / 1000000u,
 						    GC_GRACE_PERIOD_US * 1000u);

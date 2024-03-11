@@ -186,7 +186,6 @@ static void *spam_libpatch(void *barrier)
 		(void) patch_commit();
 		(void) patch_disable_all();
 		(void) patch_commit();
-		(void) patch_gc(PATCH_GC_PATCH, 0);
 
 		sleep_for(delay_s, delay_ns);
 	}

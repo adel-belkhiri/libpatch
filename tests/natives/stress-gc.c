@@ -21,6 +21,7 @@
 
 static void probe(struct patch_exec_context *ctx, u8 ret);
 static int identity(int x);
+static void identity2(int *x);
 
 #define die(FMT, ARGS...)				\
 	({						\
@@ -52,11 +53,24 @@ static void stress_gc(enum patch_exec_model_type exec_model_type)
 		.probe.write_registers   = 0,
 		.probe.clobber_registers = PATCH_REGS_ALL,
 		.probe.procedure         = &probe,
+		.probe.user_data         = NULL,
 	};
 
 	patch_t patch;
 
 	ensure_patch(patch_init, NULL, 0);
+
+	ensure_patch(patch_make,
+		     &location,
+		     &exec_model,
+		     PATCH_ABI_OS,
+		     PATCH_ENABLED,
+		     0,
+		     &patch,
+		     NULL);
+
+	location.range.lower = cast(uptr, &identity2);
+	exec_model.probe.user_data = cast(void *, 1);
 
 	ensure_patch(patch_make,
 		     &location,
@@ -76,11 +90,21 @@ static void probe(struct patch_exec_context *ctx, u8 ret)
 	(void) ctx;
 	(void) ret;
 
-	(void) pthread_kill(pthread_self(), SIGUSR1);
+	if (ctx->user_data) {
+		(void) pthread_kill(pthread_self(), SIGUSR1);
+	}
 }
 
+__noinline
+static void identity2(int *x)
+{
+	__atomic_store_n(x, *x, __ATOMIC_SEQ_CST);
+}
+
+__noinline
 static int identity(int x)
 {
+	identity2(&x);
 	return x;
 }
 
@@ -90,14 +114,17 @@ static void *worker(void *nil)
 {
 	(void) nil;
 
-	int x;
-
-	x = random();
+	int x, y;
 
 	printf("worker: %d\n", gettid());
 
 	while (__atomic_load_n(&run, __ATOMIC_RELAXED)) {
-		assert(x == identity(x));
+		x = random();
+		__atomic_store_n(&y, identity(x), __ATOMIC_SEQ_CST);
+		if (y != x) {
+			abort();
+		}
+
 	}
 
 	return NULL;

@@ -343,7 +343,7 @@ static int do_check_pflows(Dwfl_Frame *frame, void *closure_raw)
 	if (pflow) {
 
 		if (PATCH_GC_PATCH_SYNC & closure->policies) {
-			return DWARF_CB_OK;
+			return DWARF_CB_ABORT;
 		}
 
 		/* Preserve node. */

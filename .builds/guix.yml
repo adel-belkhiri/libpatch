@@ -4,6 +4,10 @@ sources:
 environment:
     LIBPATCH_STRESS_MAX_LOOP: 50
     GUIX_PACKAGE_PATH: libpatch/.guix/modules
+triggers:
+    - action: email
+      condition: failure
+      to: odion@efficios.com
 tasks:
     - libpatch-asan: >
         guix build

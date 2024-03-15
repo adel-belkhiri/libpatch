@@ -19,6 +19,10 @@ sources:
 environment:
     DEBUGINFOD_URLS: "https://debuginfod.ubuntu.com"
     LIBPATCH_STRESS_MAX_LOOP: 50
+triggers:
+    - action: email
+      condition: failure
+      to: odion@efficios.com
 tasks:
     - libolx: |
         cd libolx
@@ -34,4 +38,3 @@ tasks:
     - check: |
         cd libpatch
         make check
-

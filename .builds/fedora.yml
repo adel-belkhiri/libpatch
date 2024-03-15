@@ -9,7 +9,7 @@ packages:
     - gawk
     - gcc
     - gcc-c++
-    - guile30-devel    
+    - guile30-devel
     - lttng-ust-devel
     - make
     - pkgconf
@@ -20,6 +20,10 @@ sources:
 environment:
     DEBUGINFOD_URLS: "https://debuginfod.fedoraproject.org/"
     LIBPATCH_STRESS_MAX_LOOP: 50
+triggers:
+    - action: email
+      condition: failure
+      to: odion@efficios.com
 tasks:
     - libolx: |
         cd libolx

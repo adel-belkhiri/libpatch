@@ -41,6 +41,7 @@ static void probe(struct patch_exec_context *ctx, u8 ret)
 
 float sum_float(float f0, float f1, float f2, float f3, float f4, float f5, float f6, float f7, float f8, float f9)
 {
+	ENSURE_PATCHABLE;
 	return f0 + f1 + f2 + f3 + f4 + f5 + f6 + f7 + f8 + f9;
 }
 

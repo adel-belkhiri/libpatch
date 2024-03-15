@@ -6,6 +6,7 @@
 
 #define _GNU_SOURCE
 #include ".config.h"
+#include "private/arch.h"
 #include "private/keywords.h"
 #include "private/attributes.h"
 #include "private/types.h"

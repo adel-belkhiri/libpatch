@@ -78,6 +78,7 @@ void nothing(void)
 __noinline __noreturn
 void f5(void)
 {
+	ENSURE_PATCHABLE;
 	int expected[2 * COUNT] = { 4, 5, 0, 0, 0, 0, 0};
 	ensure_values(expected);
 	ensure_patch(patch_fini);
@@ -87,6 +88,7 @@ void f5(void)
 __noinline
 void f4(void)
 {
+	ENSURE_PATCHABLE;
 	f5();
 	__builtin_unreachable();
 }
@@ -94,6 +96,7 @@ void f4(void)
 __noinline
 int f3(void)
 {
+	ENSURE_PATCHABLE;
 	nothing();
 	return 0;
 }
@@ -101,6 +104,7 @@ int f3(void)
 __noinline
 int f2(void)
 {
+	ENSURE_PATCHABLE;
 	nothing();
 	return f3();
 }
@@ -108,6 +112,7 @@ int f2(void)
 __noinline
 int f1(void)
 {
+	ENSURE_PATCHABLE;
 	nothing();
 	return f2();
 }
@@ -115,6 +120,7 @@ int f1(void)
 __noinline
 int f0(void)
 {
+	ENSURE_PATCHABLE;
 	nothing();
 	return f1();
 }

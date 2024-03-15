@@ -83,8 +83,10 @@ static void probe(struct patch_exec_context *ctx, u8 ret)
 	(void) ret;
 }
 
+__noinline
 static int identity(int x)
 {
+	ENSURE_PATCHABLE;
 	return x;
 }
 
@@ -94,14 +96,18 @@ static void *worker(void *nil)
 {
 	(void)nil;
 
-	int x;
-
-	x = random();
+	int x, y;
 
 	printf("worker: %d\n", gettid());
 
+	x = random();
 	while (__atomic_load_n(&run, __ATOMIC_RELAXED)) {
-		assert(x == identity(x));
+
+		__atomic_store_n(&y, identity(x), __ATOMIC_SEQ_CST);
+		if (y != x) {
+			abort();
+		}
+
 	}
 
 	return NULL;

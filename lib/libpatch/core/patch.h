@@ -1,4 +1,5 @@
 /*
+
  * SPDX-License-Identifier: LGPL-2.1-only
  *
  * Copyright (c) 2023 Olivier Dion <odion@efficios.com>
@@ -13,6 +14,7 @@
 
 #include "arch/const.h"
 #include "arch/patch.h"
+#include "core/attr.h"
 #include "core/disasm.h"
 #include "core/global.h"
 #include "core/wxe.h"
@@ -174,9 +176,7 @@ static inline uptr patch_end(const struct patch_struct *patch)
 extern patch_status make_patch(size_t dfunc_insn_offset,
 			       struct dfunc *dfunc,
 			       const struct patch_exec_model *exec_model,
-			       enum patch_abi abi,
-			       bool enable,
-			       u64 flags,
+			       const struct patch_attr *attr,
 			       struct patch_struct **ppatch);
 
 extern void drop_patch(struct patch_struct *patch);

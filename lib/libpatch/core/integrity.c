@@ -9,6 +9,7 @@
 #include <fnmatch.h>
 
 #include "core/api.h"
+#include "core/attr.h"
 #include "core/dwarf.h"
 #include "core/last-error.h"
 #include "utils/buf.h"
@@ -37,9 +38,7 @@ static void instrument_function_at(struct dfunc *dfunc, size_t k,
 	(void) make_patch(k,
 			  dfunc,
 			  &exec_model,
-			  PATCH_ABI_OS,
-			  false,
-			  0,
+			  &default_attr,
 			  &patch);
 }
 

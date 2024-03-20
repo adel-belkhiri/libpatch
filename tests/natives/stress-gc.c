@@ -58,14 +58,16 @@ static void stress_gc(enum patch_exec_model_type exec_model_type)
 
 	patch_t patch;
 
+	patch_attr attr;
+
 	ensure_patch(patch_init, NULL, 0);
+	ensure_patch(patch_attr_init, &attr);
+	ensure_patch(patch_attr_set_initial_state, &attr, PATCH_ENABLED);
 
 	ensure_patch(patch_make,
 		     &location,
 		     &exec_model,
-		     PATCH_ABI_OS,
-		     PATCH_ENABLED,
-		     0,
+		     &attr,
 		     &patch,
 		     NULL);
 
@@ -75,13 +77,12 @@ static void stress_gc(enum patch_exec_model_type exec_model_type)
 	ensure_patch(patch_make,
 		     &location,
 		     &exec_model,
-		     PATCH_ABI_OS,
-		     PATCH_ENABLED,
-		     0,
+		     &attr,
 		     &patch,
 		     NULL);
 
 	ensure_patch(patch_commit);
+	ensure_patch(patch_attr_fini, &attr);
 	ensure_patch(patch_fini);
 }
 

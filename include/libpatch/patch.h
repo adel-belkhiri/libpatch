@@ -71,8 +71,6 @@ struct patch_error {
 #define PATCH_DUMP_TRAMPOLINE     (1 << 7)
 #define PATCH_DUMP_EVERYTHING     0xFFFFFFFFFFFFFFFF
 
-#define PATCH_MAKE_ALLOW_TRAP     (1 << 0)
-
 typedef uint64_t patch_t;
 typedef uint64_t patch_task_t;
 typedef uint64_t patch_stack_t;
@@ -167,13 +165,6 @@ enum patch_exec_model_type {
 libpatch_static_assert(sizeof(enum patch_exec_model_type) == sizeof(int),
 		       "Wrong assumption about enum patch_exec_model_type size");
 
-enum patch_abi {
-        PATCH_ABI_SYSV,
-};
-
-libpatch_static_assert(sizeof(enum patch_abi) == sizeof(int),
-		       "Wrong assumption about enum patch_abi size");
-
 struct patch_exec_model {
         enum patch_exec_model_type type;
         union {
@@ -231,6 +222,40 @@ enum patch_dump_fmt {
 libpatch_static_assert(sizeof(enum patch_dump_fmt) == sizeof(int),
 		       "Wrong assumption about enum patch_dump_fmt size");
 
+enum patch_trap_policy {
+	PATCH_TRAP_POLICY_ALLOW,
+	PATCH_TRAP_POLICY_FORBID,
+	PATCH_TRAP_POLICY_FORCE,
+};
+
+libpatch_static_assert(sizeof(enum patch_trap_policy) == sizeof(int),
+		       "Wrong assumption about enum patch_trap_policy size");
+
+enum patch_abi {
+        PATCH_ABI_SYSV,
+};
+
+libpatch_static_assert(sizeof(enum patch_abi) == sizeof(int),
+		       "Wrong assumption about enum patch_abi size");
+
+#define LIBPATCH_SIZEOF_PATCH_ATTR		\
+	(sizeof(unsigned int) +			\
+	 sizeof(enum patch_trap_policy) +	\
+	 sizeof(enum patch_abi) +		\
+	 sizeof(enum patch_state))
+
+typedef union libpatch_attr {
+	char     bytes[LIBPATCH_SIZEOF_PATCH_ATTR];
+	uint64_t align;
+} patch_attr;
+
+libpatch_static_assert(_Alignof(patch_attr) == _Alignof(uint64_t),
+		       "Bad alignment of patch_attr");
+
+libpatch_static_assert(sizeof(patch_attr) == LIBPATCH_SIZEOF_PATCH_ATTR,
+		       "Bad sizeof of patch_attr");
+
+
 extern patch_status patch_last_error(struct patch_error *error);
 
 extern patch_status patch_init(const struct patch_option *options, size_t count);
@@ -239,11 +264,20 @@ extern patch_status patch_fini(void);
 
 extern patch_status patch_configure(const struct patch_option *option);
 
+extern patch_status patch_attr_init(patch_attr *attr, size_t size);
+#define patch_attr_init(attr) patch_attr_init((attr), LIBPATCH_SIZEOF_PATCH_ATTR)
+
+extern patch_status patch_attr_fini(patch_attr *attr);
+
+extern patch_status patch_attr_set_abi(patch_attr *attr, enum patch_abi abi);
+
+extern patch_status patch_attr_set_trap_policy(patch_attr *attr, enum patch_trap_policy policy);
+
+extern patch_status patch_attr_set_initial_state(patch_attr *attr, enum patch_state state);
+
 extern patch_status patch_make(const struct patch_location *location,
 			       const struct patch_exec_model *execution_model,
-			       enum patch_abi abi,
-			       enum patch_state default_state,
-			       uint64_t flags,
+			       const patch_attr *attr,
 			       patch_t *patch,
 			       struct patch_location_results *results);
 

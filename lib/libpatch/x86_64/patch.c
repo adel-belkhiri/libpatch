@@ -17,6 +17,7 @@
 #include "arch/dynamic.h"
 #include "arch/internal.h"
 #include "arch/probe.h"
+#include "core/attr.h"
 #include "core/const.h"
 #include "core/gc.h"
 #include "core/last-error.h"
@@ -1454,7 +1455,7 @@ static bool try_nop_jmp_fit(struct patch_struct *patch)
 	return do_try_nop_jmp_fit(patch);
 }
 
-static bool try_nop_jmp(struct patch_struct *patch)
+static bool try_nop_jmp(struct patch_struct *patch, bool allow_trap)
 {
 	bool success;
 	size_t nop_size;
@@ -1498,6 +1499,11 @@ static bool try_nop_jmp(struct patch_struct *patch)
 
 	if (success){
 		goto found_hole;
+	}
+
+	if (!allow_trap) {
+		success = false;
+		goto out;
 	}
 
 	/* Punning */
@@ -1702,8 +1708,12 @@ static bool try_alias(struct patch_struct *patch)
 
 	return false;
 }
-static bool try_punning(struct patch_struct *patch)
+static bool try_punning(struct patch_struct *patch, bool allow_trap)
 {
+	if (!allow_trap) {
+		return false;
+	}
+
 	for (size_t padding=0; padding<patch_insn_size(patch, 0); ++padding) {
 		if (do_try_punning(patch, padding)) {
 			return true;
@@ -1724,17 +1734,25 @@ static bool try_trap(struct patch_struct *patch)
 				      &patch->trampoline.wr, &patch->trampoline.ex);
 }
 
-static bool do_make_patch_arch(struct patch_struct *patch, u64 flags)
+static bool do_make_patch_arch(struct patch_struct *patch,
+			       const struct patch_attr *attr)
 {
+	bool allow_trap;
+
+	if (PATCH_TRAP_POLICY_FORCE == attr->trap_policy) {
+		return try_trap(patch);
+	}
+
 	if (patch_insn_size(patch, 0) >= JMP_INSN_SIZE) {
 		return try_fit(patch);
 	}
 
+	allow_trap = PATCH_TRAP_POLICY_ALLOW == attr->trap_policy;
+
 	return (try_nop_jmp_fit(patch) ||
-		try_nop_jmp(patch) ||
 		try_alias(patch) ||
-		try_punning(patch) ||
-		((PATCH_MAKE_ALLOW_TRAP & flags) && try_trap(patch)));
+		try_nop_jmp(patch, allow_trap) ||
+		try_punning(patch, allow_trap));
 }
 
 static bool check_head(const struct patch_struct *patch)
@@ -1755,7 +1773,8 @@ static void ensure_correctness(struct patch_struct *patch)
 #define MIN_CFA_OFFSET 0x00
 #define MAX_CFA_OFFSET 0xff
 
-patch_status make_patch_arch(struct patch_struct *patch, u64 flags)
+patch_status make_patch_arch(struct patch_struct *patch,
+			     const struct patch_attr *attr)
 {
 	patch_status ret = PATCH_BUG;
 	bool success;
@@ -1796,7 +1815,7 @@ patch_status make_patch_arch(struct patch_struct *patch, u64 flags)
 
 	compute_patch_window(patch, 0);
 
-	success = do_make_patch_arch(patch, flags);
+	success = do_make_patch_arch(patch, attr);
 
 	if (success) {
 		ensure_correctness(patch);

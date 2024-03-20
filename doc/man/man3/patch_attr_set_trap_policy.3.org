@@ -1,0 +1,74 @@
+#+TITLE: patch_attr_set_trap_policy
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_attr_set_trap_policy - Set the trap policy patch attribute
+
+  #+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+  #+begin_src c
+    #include <libpatch/patch.h>
+
+    enum patch_trap_policy {
+            PATCH_TRAP_POLICY_ALLOW,
+            PATCH_TRAP_POLICY_FORBID,
+            PATCH_TRAP_POLICY_FORCE,
+    };
+
+    extern patch_status patch_attr_set_trap_policy(patch_attr *attribute,
+                                                   enum patch_trap_policy policy);
+  #+end_src
+
+* DESCRIPTION
+
+  The *patch_attr_set_trap_policy()* function set the trap policy attribute of
+  _attribute_ to _policy_.  The default value is *PATCH_TRAP_POLICY_ALLOW*.
+
+  The trap policy governs how trap can be used by Libpatch.
+
+** PATCH_TRAP_POLICY_ALLOW
+
+   Allow Libpatch to use trap.
+
+** PATCH_TRAP_POLICY_FORBID
+
+   Forbid Libpatch to use trap.
+
+** PATCH_TRAP_POLICY_FORCE
+
+   Force Libpatch to use trap.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   _attribute_ trap policy was correctly set.
+
+** PATCH_ERR_INVAL
+
+   _policy_ is not a valid value.
+
+** PATCH_ERR_NOT_SUP
+
+   _policy_ is not supported.
+
+* EXAMPLES
+
+  The following show how to forbid the usage of traps.
+
+  #+begin_src c
+    patch_attr attr;
+    patch_attr_init(&attr);
+    patch_attr_set_trap_policy(&attr, PATCH_TRAP_POLICY_FORBID);
+  #+end_src
+
+#+INCLUDE: "footer.org" :minlevel 1
+
+* SEE ALSO
+
+  {{{REFMAN(patch_attr_init,3)}}}, {{{REFMAN(patch_attr_fini,3)}}},
+  {{{REFMAN(patch_attr_set_abi,3)}}}, {{{REFMAN(patch_attr_set_initial_state,3)}}},
+  {{{REFMAN(libpatch,3)}}}

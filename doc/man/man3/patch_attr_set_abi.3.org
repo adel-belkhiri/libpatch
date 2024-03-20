@@ -1,0 +1,62 @@
+#+TITLE: patch_attr_set_abi
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_attr_set_abi - Set the ABI patch attribute
+
+  #+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+  #+begin_src c
+    #include <libpatch/patch.h>
+
+    enum patch_abi {
+            PATCH_ABI_SYSV,
+    };
+
+    #ifdef __unix__
+    #  define PATCH_ABI_OS PATCH_ABI_SYSV
+    #endif
+
+    extern patch_status patch_attr_set_abi(patch_attr *attribute, enum patch_abi abi);
+  #+end_src
+
+* DESCRIPTION
+
+  The *patch_attr_set_abi()* function set the ABI attribute of _attribute_ to
+  _abi_.  The default attribute value is *PATCH_ABI_OS*.
+
+  The ABI attribute governs how Libpatch ought to preserve the execution context
+  of the program when entering a patch.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   _attribute_ ABI was correctly set.
+
+** PATCH_ERR_INVAL
+
+   _abi_ is not a valid value.
+
+** PATCH_ERR_NOT_SUP
+
+   _abi_ is not supported.
+
+* EXAMPLES
+
+  #+begin_src c
+    patch_attr attr;
+    patch_attr_init(&attr);
+    patch_attr_set_abi(&attr, PATCH_ABI_SYSV);
+  #+end_src
+
+#+INCLUDE: "footer.org" :minlevel 1
+
+* SEE ALSO
+
+  {{{REFMAN(patch_attr_init,3)}}}, {{{REFMAN(patch_attr_fini,3)}}},
+  {{{REFMAN(patch_attr_set_trap_policy,3)}}}, {{{REFMAN(patch_attr_set_initial_state,3)}}},
+  {{{REFMAN(libpatch,3)}}}

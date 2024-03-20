@@ -16,6 +16,7 @@
 (define libpatch-core-sources
   (list
    "lib/libpatch/core/address.c"
+   "lib/libpatch/core/attr.c"
    "lib/libpatch/core/canon.c"
    "lib/libpatch/core/commit.c"
    "lib/libpatch/core/configure.c"

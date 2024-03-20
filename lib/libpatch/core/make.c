@@ -9,6 +9,7 @@
 #include <libpatch/patch.h>
 
 #include "core/api.h"
+#include "core/attr.h"
 #include "core/const.h"
 #include "core/disasm.h"
 #include "core/dwarf.h"
@@ -470,9 +471,7 @@ static patch_status find_solution(const size_t *const candidates,
 				  struct dfunc *dfunc,
 				  enum patch_location_algorithm algorithm,
 				  const struct patch_exec_model *execution_model,
-				  enum patch_abi abi,
-				  bool enable,
-				  u64 flags,
+				  const struct patch_attr *attr,
 				  patch_t *patch_h,
 				  struct patch_location_results *results)
 {
@@ -496,9 +495,7 @@ static patch_status find_solution(const size_t *const candidates,
 			sub_ret   = make_patch(candidate,
 					       dfunc,
 					       execution_model,
-					       abi,
-					       enable,
-					       flags,
+					       attr,
 					       &patch);
 
 			if (PATCH_OK == sub_ret) {
@@ -545,9 +542,7 @@ static patch_status find_solution(const size_t *const candidates,
 __non_null(1, 2)
 static patch_status do_patch_make(const struct patch_location *location,
 				  const struct patch_exec_model *execution_model,
-				  enum patch_abi abi,
-				  bool enable,
-				  u64 flags,
+				  const struct patch_attr *attr,
 				  patch_t *patch,
 				  struct patch_location_results *results)
 {
@@ -578,7 +573,7 @@ static patch_status do_patch_make(const struct patch_location *location,
 
 	ret = find_solution(candidates, dfunc,
 			    location->algorithm,
-			    execution_model, abi, enable, flags,
+			    execution_model, attr,
 			    patch, results);
 drop_candidates:
 	buf_del(candidates);
@@ -590,14 +585,11 @@ out:
 __public
 patch_status patch_make(const struct patch_location *location,
 			const struct patch_exec_model *execution_model,
-			enum patch_abi abi,
-			enum patch_state default_state,
-			uint64_t flags,
+			const patch_attr *attr,
 			patch_t *patch,
 			struct patch_location_results *results)
 {
 	API_ENTRY(api_ret);
-	bool enable;
 
 	ENSURE_NOT_NULL(location, api_ret, PATCH_ERR_INVAL, out);
 	ENSURE_NOT_NULL(execution_model, api_ret, PATCH_ERR_INVAL, out);
@@ -668,31 +660,8 @@ patch_status patch_make(const struct patch_location *location,
 		goto out;
 	}
 
-	switch (abi) {
-	case PATCH_ABI_SYSV:
-		break;
-	default:
-		api_ret = push_error(PATCH_ERR_ABI,
-				     "ABI no supported",
-				     "%d", abi);
-		goto out;
-	}
-
-	switch (default_state) {
-	case PATCH_DISABLED:
-		enable = false;
-		break;
-	case PATCH_ENABLED:
-		enable = true;
-		break;
-	default:
-		api_ret = push_error(PATCH_ERR_INVAL,
-				     "invalid default state",
-				     "#:default-state %d", default_state);
-		goto out;
-	}
-
-	api_ret = do_patch_make(location, execution_model, abi, enable, flags,
+	api_ret = do_patch_make(location, execution_model,
+				attr ? cast(struct patch_attr *, &attr->bytes[0]) : &default_attr,
 				patch, results);
 out:
 	API_EXIT(api_ret);

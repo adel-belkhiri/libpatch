@@ -78,7 +78,9 @@
 (define-public PATCH_OPT_DEBUG_PATH 2)
 (define-public PATCH_OPT_ENABLE_WXE 3)
 
-(define-public PATCH_MAKE_ALLOW_TRAP (ash 1 0))
+(define-public PATCH_TRAP_POLICY_ALLOW 0)
+(define-public PATCH_TRAP_POLICY_FORBID 1)
+(define-public PATCH_TRAP_POLICY_FORCE 2)
 
 (define-foreign patch-last-error "patch_last_error" '*)
 
@@ -88,7 +90,17 @@
 
 (define-foreign patch-configure "patch_configure" '*)
 
-(define-foreign patch-make "patch_make" '* '* int int uint64 '* '*)
+(define-foreign patch-attr-init "patch_attr_init" '*)
+
+(define-foreign patch-attr-fini "patch_attr_fini" '*)
+
+(define-foreign patch-attr-set-abi "patch_attr_set_abi" '* int)
+
+(define-foreign patch-attr-set-trap-policy "patch_attr_set_trap_policy" '* int)
+
+(define-foreign patch-attr-set-initial-state "patch_attr_set_initial_state" '* int)
+
+(define-foreign patch-make "patch_make" '* '* '* '* '*)
 
 (define-foreign patch-drop "patch_drop" uint64)
 

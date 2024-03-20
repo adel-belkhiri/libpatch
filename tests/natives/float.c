@@ -81,9 +81,7 @@ int main(void)
 	ensure_patch(patch_make,
 		     &location,
 		     &exec_model,
-		     PATCH_ABI_OS,
-		     PATCH_DISABLED,
-		     0,
+		     NULL,
 		     &patch,
 		     NULL);
 

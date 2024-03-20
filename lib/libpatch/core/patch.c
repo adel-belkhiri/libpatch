@@ -22,7 +22,7 @@
 /*
  * Architecture specific.
  */
-extern patch_status make_patch_arch(struct patch_struct *patch, u64 flags);
+extern patch_status make_patch_arch(struct patch_struct *patch, const struct patch_attr *attr);
 extern struct pflow *drop_patch_arch(struct patch_struct *patch);
 extern void dump_patch_struct_arch(const struct patch_struct *patch, FILE *fp);
 
@@ -31,9 +31,7 @@ static u64 patch_id = 0;
 patch_status make_patch(size_t dfunc_insn_offset,
 			struct dfunc *dfunc,
 			const struct patch_exec_model *exec_model,
-			enum patch_abi abi,
-			bool enable,
-			u64 flags,
+			const struct patch_attr *attr,
 			struct patch_struct **ppatch)
 {
 	patch_status ret = PATCH_BUG;
@@ -71,12 +69,12 @@ patch_status make_patch(size_t dfunc_insn_offset,
 
 	memcpy(&patch->exec_model, exec_model, sizeof(*exec_model));
 
-	patch->abi           = abi;
+	patch->abi           = attr->abi;
 	patch->current_state = PATCH_DISABLED;
 	patch->next_state    = PATCH_DISABLED;
 	patch->last_state    = PATCH_DISABLED;
 
-	ret = make_patch_arch(patch, flags);
+	ret = make_patch_arch(patch, attr);
 
 	if (PATCH_OK != ret) {
 	collision:
@@ -123,7 +121,7 @@ patch_status make_patch(size_t dfunc_insn_offset,
 	cds_hlist_add_head(&patch->main_node,
 			   &all_patches[patch_id_hash_index(patch)]);
 
-	if (enable) {
+	if (PATCH_ENABLED == attr->initial_state) {
 		enable_patch(patch);
 	}
 

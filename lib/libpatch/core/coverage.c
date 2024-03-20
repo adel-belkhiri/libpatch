@@ -14,6 +14,7 @@
 #include <libpatch/tools.h>
 
 #include "core/api.h"
+#include "core/attr.h"
 #include "core/disasm.h"
 #include "core/dwarf.h"
 #include "core/global.h"
@@ -108,9 +109,7 @@ static patch_status patch_coverage_json(struct dw_module *mod, FILE *out)
 			switch (make_patch(k,
 					   dfunc,
 					   &exec_model,
-					   PATCH_ABI_OS,
-					   false,
-					   0,
+					   &default_attr,
 					   &patch)) {
 			case PATCH_OK: {
 #if __x86_64__
@@ -242,9 +241,7 @@ static patch_status patch_coverage_sexp(struct dw_module *mod, FILE *out)
 			switch (make_patch(k,
 					   dfunc,
 					   &exec_model,
-					   PATCH_ABI_OS,
-					   false,
-					   0,
+					   &default_attr,
 					   &patch)) {
 			case PATCH_OK: {
 #if __x86_64__

@@ -41,6 +41,7 @@ int main(int argc, char *argv[])
 	long long count;
 	size_t patch_count;
 	void (**dummies)(void);
+	patch_attr attr;
 
 	if (argc < 2) {
 		fprintf(stderr, "Usage: %s COUNT\n", argv[0]);
@@ -63,9 +64,12 @@ int main(int argc, char *argv[])
 	}
 
 	ensure_patch(patch_init, NULL, 0);
+	ensure_patch(patch_attr_init, &attr);
+	ensure_patch(patch_attr_set_initial_state, &attr, PATCH_ENABLED);
 
 	then = gettime();
 	for (size_t k=0; k<patch_count; ++k) {
+
 		struct patch_location location = {
 			.type        = PATCH_LOCATION_RANGE,
 			.direction   = PATCH_LOCATION_FORWARD,
@@ -87,9 +91,7 @@ int main(int argc, char *argv[])
 		ensure_patch(patch_make,
 			     &location,
 			     &exec_model,
-			     PATCH_ABI_OS,
-			     PATCH_ENABLED,
-			     0,
+			     &attr,
 			     &patch,
 			     NULL);
 	}
@@ -97,6 +99,7 @@ int main(int argc, char *argv[])
 	ensure_patch(patch_commit);
 	now = gettime();
 
+	ensure_patch(patch_attr_fini, &attr);
 	ensure_patch(patch_fini);
 
 	printf("%" PRIu64 "\n", now - then);

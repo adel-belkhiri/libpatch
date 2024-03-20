@@ -1,0 +1,46 @@
+#+TITLE: patch_attr_init
+#+INCLUDE: "top.org"
+
+* NAME
+
+  patch_attr_init - Initialize a patch attribute
+
+  #+INCLUDE: "header.org" :minlevel 1
+
+* SYNOPSIS
+
+  #+begin_src c
+    #include <libpatch/patch.h>
+    extern patch_status patch_attr_init(patch_attr *attribute);
+  #+end_src
+
+* DESCRIPTION
+
+  The *patch_attr_init()* function initialize a patch _attribute_ to the default
+  values for every supported attributes.  This attribute can then be used with
+  {{{REFMAN(patch_make,3)}}}.
+
+* RETURN VALUE
+
+** PATCH_OK
+
+   _attribute_ was correctly initialized.
+
+** PATCH_ERR_FAIL
+
+   There was an error when trying to initalized _attribute_.
+
+* EXAMPLES
+
+  #+begin_src c
+    patch_attr attr;
+    patch_attr_init(&attr);
+  #+end_src
+
+#+INCLUDE: "footer.org" :minlevel 1
+
+* SEE ALSO
+
+  {{{REFMAN(patch_attr_fini,3)}}}, {{{REFMAN(patch_attr_set_abi,3)}}},
+  {{{REFMAN(patch_attr_set_trap_policy,3)}}}, {{{REFMAN(patch_attr_set_initial_state,3)}}},
+  {{{REFMAN(libpatch,3)}}}

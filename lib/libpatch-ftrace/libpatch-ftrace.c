@@ -239,9 +239,7 @@ static void install_critical(const char *func_sym, uptr func, void *probe)
 
 	err = patch_make(&location,
 			 &exec_model,
-			 PATCH_ABI_OS,
-			 PATCH_DISABLED,
-			 0,
+			 NULL,
 			 &patch,
 			 &results);
 
@@ -309,9 +307,7 @@ static bool try_install(const char *function_sym, uptr function)
 
 	err = patch_make(&location,
 			 &exec_model,
-			 PATCH_ABI_OS,
-			 PATCH_DISABLED,
-			 0,
+			 NULL,
 			 &patch,
 			 &results);
 

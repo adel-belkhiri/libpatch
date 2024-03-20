@@ -161,6 +161,19 @@
     ((os OS) ffi:PATCH_ABI_OS)
     (else (throw 'todo))))
 
+(define (make-c-state state)
+  (case state
+    ((enable ENABLE enabled ENABLED) ffi:PATCH_ENABLED)
+    ((disable DISABLE disabled DISABLED) ffi:PATCH_DISABLED)
+    (else (throw 'todo))))
+
+(define (make-c-trap-policy policy)
+  (case policy
+    ((allow ALLOW) ffi:PATCH_TRAP_POLICY_ALLOW)
+    ((forbid FORBID) ffi:PATCH_TRAP_POLICY_FORBID)
+    ((force FORCE) ffi:PATCH_TRAP_POLICY_FORCE)
+    (else (throw 'todo))))
+
 (define (make-c-options options)
   (let* ((len (vector-length options))
          (option-size (sizeof option-types))
@@ -382,19 +395,9 @@
                (lp (+ head (sizeof (list uintptr_t '*)))
                    (1+ k)))))))))
 
-(define (parse-make-flags flags)
-  (apply logior (map
-                 (lambda (flag)
-                   (case flag
-                     ((allow-trap) ffi:PATCH_MAKE_ALLOW_TRAP)
-                     (else 0)))
-                 flags)))
-
 (define* (make success failure location* exec-model*
-               #:key (results? #t) (abi 'os) (enable? #f) (flags '()))
-  (let ((abi* (make-c-abi abi))
-        (patch* (make-c-struct (list uint64) (list 0)))
-        (flags* (parse-make-flags flags))
+               #:key (results? #t) (attr %null-pointer))
+  (let ((patch* (make-c-struct (list uint64) (list 0)))
         (results* (or (and results?
                            (make-c-struct
                             location-results-types
@@ -404,15 +407,37 @@
      (ffi:patch-make
       (c-struct-unwrap location*)
       (c-struct-unwrap exec-model*)
-      abi*
-      (if enable? ffi:PATCH_ENABLED ffi:PATCH_DISABLED)
-      flags*
+      attr
       patch*
       results*)
      (success
       (car (parse-c-struct patch* (list uint64))))
      (failure
       (and results? (make-location-results results*))))))
+
+(define attributes-guardian
+  (make-guardian))
+
+(define (fini-attributes)
+  (let ((attr (attributes-guardian)))
+    (when attr
+      (ffi:patch-attr-fini attr)
+      (fini-attributes))))
+
+(add-hook! after-gc-hook fini-attributes)
+
+(define* (make-attribute #:key abi trap-policy initial-state)
+  (let ((attr (make-c-struct (list int int int int)
+                             (list 0 0 0 0))))
+    (ffi:patch-attr-init attr)
+    (when abi
+      (ffi:patch-attr-set-abi attr (make-c-abi abi)))
+    (when trap-policy
+      (ffi:patch-attr-set-trap-policy attr (make-c-trap-policy trap-policy)))
+    (when initial-state
+      (ffi:patch-attr-set-initial-state attr (make-c-state initial-state)))
+    (attributes-guardian attr)
+    attr))
 
 (define drop (make-simple-wrapper ffi:patch-drop))
 

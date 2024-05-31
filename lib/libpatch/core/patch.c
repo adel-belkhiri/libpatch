@@ -90,6 +90,7 @@ patch_status make_patch(size_t dfunc_insn_offset,
 		 * Collision in patch window.
 		 */
 		if (find_patch(patch_insn_addr(patch, k))) {
+			ret = PATCH_ERR_FAIL;
 			goto collision;
 		}
 	}

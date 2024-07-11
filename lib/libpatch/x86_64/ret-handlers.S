@@ -174,17 +174,17 @@ no_xrstor:
 	.cfi_def_cfa_register %rsp
 
 	# Restore gregs.
-	movq 16(%rsp),	%rax
-	# movq 24(%rsp),	%rbx
-	movq 32(%rsp),	%rcx
-	movq 40(%rsp),	%rdx
-	movq 48(%rsp),	%rsi
+	movq 16(%rsp), %rax
+	movq 24(%rsp), %rbx
+	movq 32(%rsp), %rcx
+	movq 40(%rsp), %rdx
+	movq 48(%rsp), %rsi
 	movq 56(%rsp), %rdi
-	movq 64(%rsp),	%rbp
-	movq 72(%rsp),	%r8
-	movq 80(%rsp),	%r9
-	movq 88(%rsp),	%r10
-	movq 96(%rsp),	%r11
+	movq 64(%rsp), %rbp
+	movq 72(%rsp), %r8
+	movq 80(%rsp), %r9
+	movq 88(%rsp), %r10
+	movq 96(%rsp), %r11
 	movq 104(%rsp), %r12
 	movq 112(%rsp), %r13
 	movq 120(%rsp), %r14
@@ -196,10 +196,11 @@ no_xrstor:
 	popf
 	.cfi_adjust_cfa_offset -0x8
 
-	pop %rbx
+	# Skip saved rbx.
+	lea 0x8(%rsp), %rsp
 	.cfi_adjust_cfa_offset -0x8
 
-	# Unwind probe descritpor and red-zone .
+	# Unwind probe descriptor and red-zone.
 	retq $0x88
 	.cfi_endproc
 	.section .note.GNU-stack,"",@progbits

@@ -81,10 +81,3 @@ tasks:
         --with-c-toolchain=libpatch@checkout=clang-toolchain@8
         --with-configure-flag=libpatch@checkout=--without-benchmarks
         libpatch@checkout
-    - libpatch-dev: |
-        mkdir build
-        cd build
-        ../libpatch/dev-env
-        ../libpatch/configure --srcdir=../libpatch
-        make
-        make check

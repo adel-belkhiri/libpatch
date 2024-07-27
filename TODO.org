@@ -1,0 +1,112 @@
+#+STARTUP: overview
+
+* TODO Support AROUND execution model for branching instructions
+  :PROPERTIES:
+  :ID:       90183521-11c5-4f9f-ab29-5e771967e696
+  :Effort:   5
+  :END:
+
+  The AROUND execution model does not execute the post-probe for indirect jumps
+  and will execute the post-probe after an indirect call has returned instead of
+  after branching.
+
+  Although the use case of instrumenting around a branching instruction is rare,
+  it is nonetheless a valid case that ought to be implemented.
+
+  The idea is to simply resolve the targeted address and call a special handler
+  that will call the post-probe with the instruction pointer set to the resolved
+  address.  However, since probe descriptors are read-only and shared by
+  multiple threads, a copy of the pre-probe descriptor must be made onto the
+  stack of the instrumented thread, then the ~real_pc~ must be set to the
+  resolved address.
+
+* TODO Add mseal(2) mitigation
+  :PROPERTIES:
+  :ID:       86c8b26c-a6b1-4a35-99bc-0b1cd66fa363
+  :Effort:   7
+  :END:
+
+  The =mseal(2)= system call will be used by the dynamic linker to seal text
+  segments of the program, possibly also ones from =dlopen(3)=.  This will make
+  impossible to use the double virtual mappings technique, used to mitigate
+  =W^X= protection.  To mitigate this, the solution is to get a file descriptor
+  of =/proc/self/mem= and do vector I/O for the patching protocol.
+
+  The best effective way would be to use =lio_listio(3)=.
+
+* TODO Support AArch64
+  :PROPERTIES:
+  :ID:       bef4e3da-27ed-40d6-bc5d-d003f0a2b973
+  :Effort:   10
+  :END:
+
+* TODO Support x86
+  :PROPERTIES:
+  :ID:       c498147c-0549-4cdf-bc00-f70876dd9789
+  :Effort:   10
+  :END:
+
+* TODO Support Overlapping Patches
+  :PROPERTIES:
+  :ID:       677856e5-748a-4fa9-b2df-60ddbb9b5958
+  :Effort:   8
+  :END:
+
+  Patches can not overlap.  For example, let's assume that a user wants to patch
+  the instruction /I1/ and the very next instruction /I2/.  A first patch /P1/
+  is created and its origin is /I1/.  However, /I1/ is too short to encode a 5
+  bytes jump, so the punning algorithm is used, making both /I1/ and /I2/ to be
+  part of /P1/ patching region.  Therefore, when the second patch /P2/ is
+  created at the origin /I2/, the user will get the error ~PATCH_ERR_FAIL~ due
+  to collision.
+
+  This can be changed now with the new patch flow.  The idea is to check if an
+  existing patch overlap the desired location.  If yes, then it is possible to
+  add calls in the OLX buffer to handlers at corresponding location.  This
+  however requires keeping space in between OLX emulated instructions.  On
+  =x86-64=, this is 16 bytes before and after the instruction.  The region can
+  be filled with NOP, and the patching protocol is used to lock and modify the
+  region.
+
+  However, this pollutes the instruction cache.  Instead, a level of indirection
+  can be used.  Thus, only a 2 bytes NOP are required before and after to encode
+  a relative jump in the OLX buffer that will call the handler before jumping
+  back.
+
+  Another way is to allocate a new OLX buffer whenever a collision happen.  This
+  raises question on the lifetime of OLX buffers associated with a patch flow.
+  The trivial solution is to accumulate OLX buffers in the patch structure and
+  mark them for release all at once.  In other words, OLX buffers are "leaked"
+  until patch removal.  Assuming that collisions are rare, the small memory
+  tradeoff while keeping maximum performance is acceptable.
+
+  This feature will also remove the ~PATCH_EXEC_MODEL_PROBE_AROUND_STEP~
+  execution model.
+
+* TODO Generic Trampoline Allocation
+  :PROPERTIES:
+  :ID:       17335d9d-111c-4908-9afe-fb16fa9f0b31
+  :Effort:   9
+  :END:
+
+  The trampoline allocation algorithm assumes page size of 4096 bytes and L1
+  instruction cache line size of 64 bytes.
+
+  Refactor the algorithm to be generic with ~system_page_size~ and
+  ~instruction_cache_line_size~.
+
+* TODO Support C++ Exceptions
+  :PROPERTIES:
+  :ID:       a1b65f4c-7e24-4eac-9e85-fbcf8afe1d50
+  :Effort:   8
+  :END:
+
+  The ~PATCH_EXEC_MODEL_PROBE_RETURN~ execution model requires to synchronize
+  Libpatch internal stack with the program stack if the later is unwound using
+  =patch_unwind(3)=.
+
+  This is done in C by instrumenting the entries of =setjmp(3)= and
+  =longjmp(3)=.
+
+  However for C++, it is necessary to handle exceptions.  Most compilers seems
+  to follow the [[https://itanium-cxx-abi.github.io/cxx-abi/abi-eh.html][Itanium C++ ABI]].

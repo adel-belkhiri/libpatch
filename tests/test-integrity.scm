@@ -7,11 +7,12 @@
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
   #:use-module (srfi srfi-64)
+  #:use-module (tools invoke)
   #:use-module (tools list-symbols)
   #:use-module (tools fs))
 
 (define* (integrity path #:optional (args '()) #:key module)
-  (status:exit-val
+  (success-value
    (system (format #f
                    "patch-integrity ~@['--module=~a' ~]~a ~{'~a' ~}"
                    module

@@ -6,6 +6,7 @@
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
   #:use-module (srfi srfi-64)
+  #:use-module (tools invoke)
   #:use-module (tools list-symbols)
   #:use-module (tools fs))
 
@@ -32,7 +33,8 @@
     (lambda ()
       (with-output-to-file (string-append "./tests/test-ftrace-" name ".out")
         (lambda ()
-          (apply system* "patch-ftrace" command))))
+          (success-value
+           (system (format #f "patch-ftrace ~{'~a' ~}" command))))))
     (lambda ()
       (delete-file (port-filename symbols-file))
       (close-port symbols-file))))

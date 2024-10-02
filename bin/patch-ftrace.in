@@ -11,6 +11,9 @@ exec @GUILE_BIN@ --no-auto-compile -e main -s "$0" "$@"
  (srfi srfi-1)
  (srfi srfi-26))
 
+(define (execlp* . args)
+  (apply execlp (car args) args))
+
 (define-syntax-rule (maybe-setenv name form)
   (unless (getenv name)
     (setenv name form)))
@@ -39,41 +42,35 @@ exec @GUILE_BIN@ --no-auto-compile -e main -s "$0" "$@"
   (maybe-setenv "FTRACE_SYMBOLS" "symbols.txt")
   (maybe-setenv "FTRACE_SYMBOL_OF" cmd)
   (maybe-setenv "FTRACE_DEBUG_PATH" (get-lib-debug-paths))
-  (cond
-   (debug?
-    (apply
-     system*
-     "gdb"
-     "--eval-command" "handle SIGPWR noprint pass"
-     "--eval-command" "handle SIGXCPU noprint pass"
-     "--eval-command" "handle SIGILL noprint pass"
-     "--eval-command" (format #f "set exec-wrapper env '~a'" (get-ldpreload))
-     "--args"
-     cmd
-     args))
-   (perf?
-    (apply
-     system*
-     "perf"
-     "record"
-     "--"
-     "env"
-     (get-ldpreload)
-     cmd
-     args))
-   (else
-    (apply
-     system*
-     "env"
-     (get-ldpreload)
-     cmd
-     args))))
+  (apply
+   execlp*
+   (append
+    (cond
+     (debug?
+      `("gdb"
+        "--eval-command" "handle SIGPWR noprint pass"
+        "--eval-command" "handle SIGXCPU noprint pass"
+        "--eval-command" "handle SIGILL noprint pass"
+        "--eval-command" ,(format #f "set exec-wrapper env '~a'" (get-ldpreload))
+       "--args"
+       ,cmd))
+     (perf?
+      `("perf"
+        "record"
+        "--"
+        "env"
+        ,(get-ldpreload)
+        ,cmd))
+     (else
+      `("env"
+        ,(get-ldpreload)
+        ,cmd)))
+    args)))
 
 (define (main args)
   (flush-all-ports)
-  (exit
-   (match (cdr args)
-     (("debug!" cmd args ...) (run-command cmd args #:debug? #t))
-     (("perf!" cmd args ...) (run-command cmd args #:perf? #t))
-     ((cmd args ...) (zero? (run-command cmd args)))
-     (_ (print-usage) EXIT_FAILURE))))
+  (match (cdr args)
+    (("debug!" cmd args ...) (run-command cmd args #:debug? #t))
+    (("perf!" cmd args ...) (run-command cmd args #:perf? #t))
+    ((cmd args ...) (zero? (run-command cmd args)))
+    (_ (print-usage) EXIT_FAILURE)))

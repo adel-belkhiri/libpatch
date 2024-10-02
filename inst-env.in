@@ -18,4 +18,4 @@ exec @GUILE_BIN@ --no-auto-compile -e main -s "$0" "$@"
   (prepend-to-env "C_INCLUDE_PATH" "@includedir@")
   (prepend-to-env "CC" "@CC@")
   (prepend-to-env "GUILE_AUTO_COMPILE" "0")
-  (exit (status:exit-val (apply system* (cdr args)))))
+  (apply execlp (cadr args) (cdr args)))

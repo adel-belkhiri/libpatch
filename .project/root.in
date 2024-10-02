@@ -14,7 +14,8 @@ exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e ma
  (ice-9 threads)
  (srfi srfi-1)
  (srfi srfi-26)
- (tools common))
+ (tools common)
+ (tools invoke))
 
 ;;; Configurations.
 (when (getenv "BUILD_SERIAL")
@@ -157,22 +158,24 @@ exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e ma
            (success-value
             (system* env
                      test-driver
-                     "--test-name" (string-append conf:srcdir "/" name)
-                     "--log-file" (string-append conf:builddir "/" name ".log")
-                     "--trs-file" (string-append conf:builddir "/" name ".trs")
+                     (string-append "--test-name=" conf:srcdir "/" name)
+                     (string-append "--log-file=" conf:builddir "/" name ".log")
+                     (string-append "--trs-file=" conf:builddir "/" name ".trs")
                      "--brief=no"
-                     (string-append
-                      "--color-tests="
-                      (if (getenv "NOCOLOR")
-                          "no"
-                          "yes"))))))
+                     (string-append "--color-tests="
+                                    (if (getenv "NOCOLOR")
+                                        "no"
+                                        "yes"))))))
       (format #t "<<<<< End test-suite: ~a [~a]\n~!" name ret)
       ret))
 
   (require (append examples native-tests))
 
   (exit
-   (fold logior 0 (map (cut run-test <>) tests))))
+   (parameterize ((current-computation "tests"))
+     (with-abort-on-sigint
+      (lambda ()
+        (fold logior 0 (map (cut run-test <>) tests)))))))
 
 (define (check)
   (run-tests "./pre-inst-env"))

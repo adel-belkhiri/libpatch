@@ -5,7 +5,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 
 (use-modules
  (ice-9 match)
- (tools common))
+ (tools invoke))
 
 (define (main args)
   (match args

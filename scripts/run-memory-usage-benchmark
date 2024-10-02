@@ -294,7 +294,7 @@ OPTIONS:
 
   (sigaction SIGINT
     (lambda _
-      (when (abort?)
+      (when (abort? "benchmark")
         (exit EXIT_SUCCESS))))
 
   (call-with-values

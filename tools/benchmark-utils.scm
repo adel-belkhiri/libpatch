@@ -7,49 +7,24 @@
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
   #:use-module (srfi srfi-37)
-  #:export (abort?
-            average
+  #:use-module (tools common)
+  #:use-module (tools invoke)
+  #:export (average
             bytes->mega-bytes
-            eprintf
             gnuplot
             launch-repl
             make-simple-option
             make-tmpfile
             options->keywords
             print-benchmark/json
-            printf
             standard-deviation
-            with-environment))
+            with-environment)
+  #:re-export (abort?
+               printf
+               eprintf)
+  #:re-export-and-replace (system*))
 
 
-;;; Syntaxes.
-(define-syntax printf
-  (syntax-rules ()
-    ((_ msg)
-     (display msg))
-    ((_ fmt args ...)
-     (format (current-output-port) fmt args ...))))
-
-(define-syntax eprintf
-  (syntax-rules ()
-    ((_ msg)
-     (display msg (current-error-port)))
-    ((_ fmt args ...)
-     (format (current-error-port) fmt args ...))))
-
-
-;;; Helpers.
-(define (abort?)
-  (printf "Ctrl-C pressed.  Abort benchmark? [y/N] ")
-  (match (string-downcase (get-line (current-input-port)))
-    ((or "y" "yes")
-     #t)
-    ((or "n" "no")
-     #f)
-    (something
-     (printf "Invalid answers.\n")
-     (abort?))))
-
 (define (bytes->mega-bytes bytes)
   (/ bytes 1024 1024))
 

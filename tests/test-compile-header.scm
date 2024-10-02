@@ -1,5 +1,6 @@
 (use-modules
- (srfi srfi-64))
+ (srfi srfi-64)
+ (tools invoke))
 
 (test-begin "Compile header" 1)
 
@@ -19,11 +20,13 @@ int main(void)
     (force-output src)
     (seek src 0 SEEK_SET)
 
-    (with-input-from-port src
-      (lambda ()
-        (unsetenv "LD_PRELOAD")
-        (with-output-to-port bin
-          (lambda ()
-            (zero? (system* (getenv "CC") "-x" "c" "-" "-o" "/dev/stdout"))))))))
+    (zero?
+     (success-value
+      (with-input-from-port src
+        (lambda ()
+          (unsetenv "LD_PRELOAD")
+          (with-output-to-port bin
+            (lambda ()
+              (system* (getenv "CC") "-x" "c" "-" "-o" "/dev/stdout")))))))))
 
 (test-end "Compile header")

@@ -16,6 +16,9 @@ exec @GUILE_BIN@ --no-auto-compile -e main -s "$0" "$@"
  (srfi srfi-26)
  (srfi srfi-37))
 
+(define (execlp* . args)
+  (apply execlp (car args) args))
+
 (define (find-binary name)
   (let ((paths (string-split (getenv "PATH") #\:)))
     (let/ec return
@@ -55,36 +58,27 @@ exec @GUILE_BIN@ --no-auto-compile -e main -s "$0" "$@"
 (define (coverage% path debug? perf?)
   (define ldpreload
     (get-ldpreload))
-  (cond
-   (debug?
-    (system*
-     "gdb"
-     "--eval-command" "handle SIGPWR noprint pass"
-     "--eval-command" "handle SIGXCPU noprint pass"
-     "--eval-command" "handle SIGILL noprint pass"
-     "--eval-command" (format #f "set exec-wrapper env '~a'" ldpreload)
-     path))
-   (perf?
-    (system*
-     "perf"
-     "record"
-     "--"
-     "env"
-     ldpreload
-     path))
-   (else
-    (system*
-     "env"
-     ldpreload
-     path))))
+  (apply
+   execlp*
+   (cond
+    (debug?
+     `("gdb"
+       "--eval-command" "handle SIGPWR noprint pass"
+       "--eval-command" "handle SIGXCPU noprint pass"
+       "--eval-command" "handle SIGILL noprint pass"
+       "--eval-command" ,(format #f "set exec-wrapper env '~a'" ldpreload)
+       ,path))
+    (perf?
+     `("perf" "record" "--" "env" ,ldpreload ,ppath))
+    (else
+     `("env" ,ldpreload ,path)))))
 
 (define* (coverage path module output fmt #:key debug? perf?)
   (setenv "LIBPATCH_COVERAGE_DEBUG_PATH" (get-lib-debug-paths))
   (setenv "LIBPATCH_COVERAGE_MODULE" module)
   (setenv "LIBPATCH_COVERAGE_OUTPUT" (or output "/dev/stdout"))
   (setenv "LIBPATCH_COVERAGE_FORMAT" fmt)
-  (or (status:exit-val (coverage% path debug? perf?))
-      EXIT_FAILURE))
+  (coverage% path debug? perf?))
 
 (define *formats*
   '("json"
@@ -172,11 +166,10 @@ OPTIONS:
     (lambda (options outputs arguments)
       (match (reverse arguments)
         ((path module)
-         (exit
-          (coverage (resolve-path path)
-                    module
-                    (assq-ref options 'output)
-                    (assq-ref options 'format)
-                    #:debug? (assq-ref options 'debug)
-                    #:perf? (assq-ref options 'perf))))
+         (coverage (resolve-path path)
+                   module
+                   (assq-ref options 'output)
+                   (assq-ref options 'format)
+                   #:debug? (assq-ref options 'debug)
+                   #:perf? (assq-ref options 'perf)))
         (_ (usage EXIT_FAILURE))))))

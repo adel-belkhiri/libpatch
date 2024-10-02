@@ -23,4 +23,4 @@ exec @GUILE_BIN@ --no-auto-compile -e main -s "$0" "$@"
           "suppressions=@srcdir@/.lsan-suppress.txt")
   (setenv "ASAN_OPTIONS"
           "verify_asan_link_order=false")
-  (exit (status:exit-val (apply system* (cdr args)))))
+  (apply execlp (cadr args) (cdr args)))

@@ -8,7 +8,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (ice-9 format)
  (srfi srfi-1)
  (srfi srfi-26)
- (tools common))
+ (tools invoke))
 
 (define test-driver
   (string-append conf:builddir "/scripts/test-driver"))
@@ -16,15 +16,14 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 (define (run-test name)
   (success-value
    (system* test-driver
-            "--test-name" (string-append conf:srcdir "/" name)
-            "--log-file" (string-append conf:builddir "/" name ".log")
-            "--trs-file" (string-append conf:builddir "/" name ".trs")
+            (string-append "--test-name=" conf:srcdir "/" name)
+            (string-append "--log-file=" conf:builddir "/" name ".log")
+            (string-append "--trs-file=" conf:builddir "/" name ".trs")
             "--brief=no"
-            (string-append
-             "--color-tests="
-             (if (getenv "NOCOLOR")
-                 "no"
-                 "yes")))))
+            (string-append "--color-tests="
+                           (if (getenv "NOCOLOR")
+                               "no"
+                               "yes")))))
 
 (define (main args)
   (exit

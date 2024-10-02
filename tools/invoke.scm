@@ -7,7 +7,9 @@
   #:use-module (rnrs bytevectors)
   #:use-module (srfi srfi-26)
   #:export (invoke
-            raise-invoke-exception))
+            raise-invoke-exception
+            success-value)
+  #:replace (system*))
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;
@@ -108,3 +110,39 @@ stderr of PROGRAM."
     (make-exception-with-irritants status)
     (make-exception-with-message
      (get-string-all stderr)))))
+
+
+;;; boot-9.scm system* is broken because it does not restore SIGINT in the child
+;;; to SIG_DFL.
+(define (system* . args)
+  (parameterize ((current-warning-port +the-void-port+))
+    (let ((handler+flags (sigaction SIGINT)))
+      (dynamic-wind
+        (lambda ()
+          (sigaction SIGINT SIG_IGN))
+        (lambda ()
+          (let ((cpid (primitive-fork)))
+            (if (zero? cpid)
+                (catch #t
+                  (lambda ()
+                    (unless (eq? SIG_IGN (car handler+flags))
+                      (sigaction SIGINT SIG_DFL))
+                    (dup2 (port->fdes (current-input-port)) 0)
+                    (dup2 (port->fdes (current-output-port)) 1)
+                    (dup2 (port->fdes (current-error-port)) 2)
+                    (apply execlp (car args) args))
+                  (lambda _
+                    (primitive-exit EXIT_FAILURE)))
+                (cdr (waitpid cpid)))))
+        (lambda ()
+          (sigaction SIGINT
+            (car handler+flags)
+            (cdr handler+flags)))))))
+
+(define* (success-value status #:key (propagated-sigint? #t))
+  (or (status:exit-val status)
+      (and=> (status:term-sig status)
+             (lambda (signal)
+               (if (and propagated-sigint? (= signal SIGINT))
+                   (raise SIGINT)
+                   signal)))))

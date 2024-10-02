@@ -421,7 +421,7 @@ OPTIONS:
 
   (sigaction SIGINT
     (lambda _
-      (when (abort?)
+      (when (abort? "benchmark")
         (exit EXIT_SUCCESS))))
 
   (call-with-values
@@ -441,5 +441,5 @@ OPTIONS:
       (run-benchmark
        (assq-ref options 'parallel?)
        (if (null? outputs)
-           `(("/dev/stdout" . ,print-summary))
+           `(("/dev/stdout" . ,(lambda _ (exit 0))))
            outputs)))))

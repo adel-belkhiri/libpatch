@@ -6,7 +6,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 (use-modules
  (srfi srfi-1)
  (srfi srfi-26)
- (tools common))
+ (tools invoke))
 
 (define (run-example name)
   (format (current-output-port)

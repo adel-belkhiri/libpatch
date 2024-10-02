@@ -46,3 +46,16 @@ static inline bool assert_pow2(unsigned long N)
 
 #define static_assert_pow2(N)					\
 	static_assert(N && !(N & (N - 1)), "Not a power of 2")
+
+
+static inline bool assert_signed_distance(uptr a, uptr b, ptrdiff_t d1, ptrdiff_t d2)
+{
+	ptrdiff_t d = a - b;
+
+	(void) d;
+
+	assert(d1 <= d);
+	assert(d < d2);
+
+	return true;
+}

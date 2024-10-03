@@ -28,4 +28,5 @@ dummy_~a_for_gdb:
 ~/.size dummy_~a, .-dummy_~a
 "
                   i i i i i)
-          (lp (1+ i)))))))
+          (lp (1+ i))))
+      (format port "\t.section .note.GNU-stack,\"\",@progbits\n"))))

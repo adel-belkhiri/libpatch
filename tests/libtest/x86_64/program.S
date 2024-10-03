@@ -177,3 +177,4 @@ loop_check:
 	.cfi_endproc
 	.size patch_me_leaf, .-patch_me_leaf
 fault:	int3
+	.section .note.GNU-stack,"",@progbits

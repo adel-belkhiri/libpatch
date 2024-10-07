@@ -19,7 +19,7 @@ exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e ma
 
 ;;; Configurations.
 (when (getenv "BUILD_SERIAL")
-  (parallel-build? #f))
+  (set! parallel-build? #f))
 
 (environ
  (cons*
@@ -109,10 +109,8 @@ exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e ma
    native-tests
    guile-modules))
 
-(define* (all #:optional (reset-after? #t))
-  (require every-outputs)
-  (when reset-after?
-    (reset! every-outputs)))
+(define* (all)
+  (require every-outputs))
 
 (define (run-tests env)
 
@@ -344,7 +342,7 @@ ACTION:
               (primitive-exit EXIT_FAILURE))))
     (lambda ()
       (match (cadr args)
-        ("all" (all #f))
+        ("all" (all))
         ("run-benchmarks" (run-benchmarks "benchmarks-results"))
         ("clean" (clean))
         ("check" (check))

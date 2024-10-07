@@ -1,11 +1,13 @@
 (define-module (.configure build)
   #:use-module (.configure glob)
   #:use-module (.configure oop)
+  #:use-module (.configure graph sort)
   #:use-module (.configure utils)
   #:use-module (oop goops)
   #:use-module (ice-9 control)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 format)
+  #:use-module (ice-9 futures)
   #:use-module (ice-9 match)
   #:use-module (ice-9 optargs)
   #:use-module (ice-9 regex)
@@ -15,6 +17,7 @@
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-9)
   #:use-module (srfi srfi-26)
+  #:use-module (srfi srfi-43)
   #:use-module (system base compile)
   #:export (build-command?
             base-cflags
@@ -48,7 +51,7 @@
 (define c-toolchain (make-parameter "cc"))
 (define c++-toolchain (make-parameter "c++"))
 
-(define parallel-build? (make-parameter #t))
+(define parallel-build? #t)
 
 (define diagnostics-color
   (if (isatty? (current-output-port))
@@ -132,7 +135,7 @@
                         (string-split arg #\space)))
                   args))))
     (apply
-     (if (parallel-build?)
+     (if parallel-build?
          invoke/parallel
          invoke/serial)
      (list
@@ -239,7 +242,8 @@
   (require 'ox-man)
   (setq org-man-source-highlight ~a)
   (setq make-backup-files nil)
-  (org-export-to-file 'man \"~a\"))
+  (let ((inhibit-message \"(Shell command succeeded with no output)\"))
+    (org-export-to-file 'man \"~a\")))
 "
                          (if (manpage-highlight? this) 't 'nil)
                          output)))))
@@ -550,7 +554,7 @@
                          (make-exception-with-irritants input)
                          (make-exception-with-message
                           "Unsupported input for C binary"))))))
-                  inputs)
+                  (map output-of inputs))
              (c-binary-libs this))
        (list (toolchain-of this)
              (c-binary-cppflags this)
@@ -572,70 +576,52 @@
                   inputs)
              (c-binary-libs this)))))
 
+(define current-traversal (make-parameter #f))
+
 (define-method (require (this <buildable>))
+  (cond
+   ((hash-ref (current-traversal) this) '())
+   (else
+    (hash-set! (current-traversal) this #t)
+    (cons
+     (cons this (inputs-of this))
+     (append-map require (inputs-of this))))))
 
-  (define inputs
-    (map
-     output-of
-     (inputs-of this)))
-
-  (define output
-    (output-of this))
-
-  (define (build%)
-    (build this inputs output))
-
-  (when (enabled? this)
-    (with-mutex (lock-of this)
-      (cond
-       ((any (cut eq? 'error <>) (require (inputs-of this)))
-        (set! (state-of this) 'error))
-       ((eq? (state-of this) 'void)
-        (with-exception-handler
-            (lambda (exn)
-              (set! (state-of this) 'error)
-              (unless (build-error? exn)
-                (raise-exception exn)))
-          (lambda ()
-            (if (not (file-exists? output))
-                (build%)
-                (let ((input-timestamp
-                       (apply max (map timestamp-of inputs)))
-                      (output-timestamp (timestamp-of output)))
-                  (when (> input-timestamp output-timestamp)
-                    (build%))))
-            (set! (state-of this) 'built))
-          #:unwind? #t)))
-      (state-of this))))
-
-;;; We do not use (ice-9 futures) here because we would starve the workers if
-;;; acquiring too many locks.
-;;;
-;;; This can be fixed if using guile-parallel.
 (define-method (require (stuffs <list>))
-  (if (parallel-build?)
-      (parameterize ((parallel-build? #f))
-        (map join-thread
-             (map (lambda (stuff)
-                    (begin-thread
-                     (require stuff)))
-                  stuffs)))
-      (map require stuffs)))
-
-(define-method (reset! (file <string>))
-  #t)
-
-(define-method (reset! (this <buildable>))
-  (for-each reset! (inputs-of this))
-  (set! (state-of this) 'void))
-
-(define-method (reset! (stuffs <list>))
-  (for-each reset! stuffs))
+  (parameterize ((current-traversal (make-hash-table)))
+    (let* ((graph (append-map require stuffs))
+           (schedule (topological-sort graph identity raise-exception)))
+      (if parallel-build?
+          (vector-for-each
+           (lambda (_ sub-schedule)
+             (for-each touch
+                       (map (lambda (obj)
+                              (future (build obj)))
+                            sub-schedule)))
+           schedule)
+          (vector-for-each
+           (lambda (_ sub-schedule)
+             (for-each build sub-schedule))
+           schedule)))))
 
 (define-method (require (file <string>))
+  '())
+
+(define-method (build (this <buildable>))
+  (let ((inputs (inputs-of this))
+        (output (output-of this)))
+    (if (not (file-exists? output))
+        (build this inputs output)
+        (let ((input-timestamp
+               (apply max (map timestamp-of (map output-of inputs))))
+              (output-timestamp
+               (timestamp-of output)))
+          (when (> input-timestamp output-timestamp)
+            (build this inputs output))))))
+
+(define-method (build (file <string>))
   (unless (file-exists? file)
-    (&missing-file! file))
-  'exists)
+    (&missing-file! file)))
 
 ;;; For an input file on the filesystem the output is the file itself.
 (define-method (output-of (file <string>))

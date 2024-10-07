@@ -376,6 +376,33 @@ void dump_trampoline(FILE *fp)
 	dump_pool(pools, fp);
 }
 
+static void compile_byte_pattern(struct byte_pattern *pat)
+{
+	for (size_t k=0; k<array_size(pat->mask); ++k) {
+		pat->mask[k] = 0;
+	}
+
+	if (PATTERN_ANY == pat->type) {
+		return;
+	}
+
+	for (size_t k=0; k<pat->bytes_cnt; ++k) {
+
+		u8 byte = pat->any_of[k];
+		size_t mask_index = byte / 64;
+		size_t mask_shift = byte % 64;
+
+		pat->mask[mask_index] |= (1ULL << mask_shift);
+	}
+}
+
+static void compile_pattern(struct jmp_pattern *pat)
+{
+	for (size_t k=0; k<ARCH_JMP_PATTERN_BYTE_CNT; ++k) {
+		compile_byte_pattern(&pat->bytes[k]);
+	}
+}
+
 patch_status init_trampoline(void)
 {
 	add_after_null_pool();
@@ -405,26 +432,20 @@ void fini_trampoline(void)
 
 static bool match_byte(struct byte_pattern *pbyte, s8 byte)
 {
-	bool ok;
-
 	switch (pbyte->type) {
 	case PATTERN_FIX:
-		ok = false;
-		for (size_t i=0; i<pbyte->bytes_cnt; ++i) {
-			if (0 == memcmp(&byte, &pbyte->any_of[i], 1)) {
-				ok = true;
-				break;
-			}
-		}
-		break;
+		u8 ubyte;
+		memcpy(&ubyte, &byte, 1);
+		size_t mask_index = ubyte / 64;
+		size_t mask_shift = ubyte % 64;
+		return pbyte->mask[mask_index] & (1ULL << mask_shift);
 	case PATTERN_ANY:
-		ok = true;
-		break;
+		return true;
 	default:
 		panic("Incorrect byte pattern type");
 	}
 
-	return ok;
+	return false;
 }
 
 static bool match(struct jmp_pattern *pat, s32 offset)
@@ -576,6 +597,8 @@ static bool prune_hi_byte(struct pool *pool, void *base,
 		hi_byte->type      = PATTERN_FIX;
 		hi_byte->bytes_cnt = cnt;
 	}
+
+	compile_byte_pattern(hi_byte);
 
 	return hi_byte->bytes_cnt > 0;
 }
@@ -785,7 +808,7 @@ static u64 compute_page_mask(size_t padding,
 
 			if ((low_byte % 64) <= padding) {
 				carry   |= maybe_carry;
-				submask |= (1 << (low_byte / 64));
+				submask |= (1UL << (low_byte / 64));
 			}
 		}
 	} else {
@@ -827,7 +850,6 @@ bool acquire_trampoline(size_t padding,
 			uptr *wr, uptr *ex)
 {
 	u64 page_mask;
-	struct jmp_pattern cpat;
 
 	page_mask = compute_page_mask(padding, cast(uptr, base), pat);
 
@@ -835,9 +857,12 @@ bool acquire_trampoline(size_t padding,
 		goto out;
 	}
 
+	compile_pattern(pat);
+
 	for (struct pool *pool=pools; pool; pool=pool->next) {
 
 		bool ret;
+		struct jmp_pattern cpat = { 0 };
 
 		memcpy(&cpat, pat, sizeof(struct jmp_pattern));
 

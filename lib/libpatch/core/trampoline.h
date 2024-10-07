@@ -16,6 +16,7 @@ struct byte_pattern {
 	u8                     any_of[256];
 	size_t                 bytes_cnt;
 	enum byte_pattern_type type;
+	u64                    mask[4];
 };
 
 struct jmp_pattern {

@@ -18,7 +18,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (srfi srfi-26)
  (srfi srfi-37)
  (srfi srfi-43)
- (tools benchmark-utils))
+ (tools benchmark-utils)
+ (tools invoke))
 
 (define-record-type <package>
   (make-package% name program module)
@@ -63,25 +64,14 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 
 (define* (make-package name #:key (command name) (module command))
   (define (coverage)
-    (let* ((port (make-tmpfile))
-           (status (system* "patch-coverage"
-                            "--format=sexp"
-                            (string-append "--output=" (port-filename port))
-                            command module)))
-      (cond
-       ((status:exit-val status) =>
-        (lambda (exit-value)
-          (if (= exit-value EXIT_SUCCESS)
-              (eval (read port) (current-module))
-              (begin
-                (format (current-error-port)
-                        "Error on package ~a: exit-value=~a\n"
-                        name
-                        exit-value)
-                #f))))
-       (else
-        (format (current-error-port) "Error on package ~a" name)))))
-
+    (let ((port (make-tmpfile)))
+      (popen "patch-coverage"
+             (list
+              "--format=sexp"
+              (string-append "--output=" (port-filename port))
+              command
+               module))
+      (eval (read port) (current-module))))
   (make-package% name command (coverage)))
 
 (define (function-success-rate function)

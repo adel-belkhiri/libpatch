@@ -3,12 +3,14 @@
   #:use-module (ice-9 control)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
+  #:use-module (ice-9 popen)
   #:use-module (ice-9 textual-ports)
   #:use-module (rnrs bytevectors)
   #:use-module (srfi srfi-26)
   #:export (invoke
             raise-invoke-exception
-            success-value)
+            success-value
+            popen)
   #:replace (system*))
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
@@ -111,7 +113,6 @@ stderr of PROGRAM."
     (make-exception-with-message
      (get-string-all stderr)))))
 
-
 ;;; boot-9.scm system* is broken because it does not restore SIGINT in the child
 ;;; to SIG_DFL.
 (define (system* . args)
@@ -146,3 +147,19 @@ stderr of PROGRAM."
                (if (and propagated-sigint? (= signal SIGINT))
                    (raise SIGINT)
                    signal)))))
+
+(define* (popen program arguments
+                #:key
+                (input #f)
+                (output (current-output-port))
+                (error (current-error-port)))
+  (parameterize ((current-output-port output)
+                 (current-error-port error))
+    (let ((pipe (apply open-pipe* OPEN_WRITE program arguments)))
+      (when input
+        (let loop ()
+          (let ((bytes (get-bytevector-some input)))
+            (unless (eof-object? bytes)
+              (put-bytevector pipe bytes)
+              (loop)))))
+      (close-pipe pipe))))

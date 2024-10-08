@@ -355,9 +355,9 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
        ("qtbase" #:command "qmake" #:module "libQt*Core*")
        ("rpm" #:module "librpm*")
        ("sqlite" #:command "sqlite3")
-       ("wireshark")
+       ;; On Guix, `wireshark' is a script wrapper around `.wireshark-real'.
+       ("wireshark" #:module "*wireshark*")
        ("xz"))))
-
   (for-each
    (match-lambda
      ((path . procedure)

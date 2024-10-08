@@ -28,6 +28,21 @@
 		}					\
 	})
 
+#define ensure_patch_or_nop(FN, ARGS...)		\
+	({						\
+		patch_status status = FN(ARGS);		\
+		switch (status) {			\
+		default:				\
+			die("%s:%d " #FN "(): %d",	\
+			    __FILE__, __LINE__,		\
+			    status);			\
+		case PATCH_OK:				\
+		case PATCH_NOP:				\
+			break;				\
+		}					\
+		status;					\
+	})
+
 static void dummy_probe(struct patch_exec_context *ctx, u8 post_or_ret)
 {
 	(void) ctx;
@@ -48,8 +63,6 @@ static void init(void)
 			.debug_path = getenv("LIBPATCH_COVERAGE_DEBUG_PATH"),
 		},
 	};
-
-	unsetenv("LD_PRELOAD");
 
 	module = getenv("LIBPATCH_COVERAGE_MODULE");
 
@@ -78,13 +91,19 @@ static void init(void)
 		die("format not supported: %s", fmt_str);
 	}
 
+
 	ensure_patch(patch_init, options, array_size(options));
 
-	ensure_patch(patch_coverage, module, output, fmt);
+	patch_status status = ensure_patch_or_nop(patch_coverage,
+						  module, output, fmt);
 
 	ensure_patch(patch_fini);
 
-	fflush(NULL);
+	/* Could not find the module.  Maybe in the child if any?. */
+	if (PATCH_NOP == status) {
+		return;
+	}
 
+	fflush(NULL);
 	_Exit(0);
 }

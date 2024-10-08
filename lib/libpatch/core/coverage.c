@@ -316,9 +316,7 @@ patch_status patch_coverage(const char *module, int out,
 	mod = dwarf_find_module(module);
 
 	if (NULL == mod) {
-		api_ret = push_error(PATCH_ERR_INVAL,
-				     "no module matching pattern",
-				     "#:pattern %s", module);
+		api_ret = PATCH_NOP;
 		goto no_mod;
 	}
 

@@ -144,9 +144,9 @@ stderr of PROGRAM."
   (or (status:exit-val status)
       (and=> (status:term-sig status)
              (lambda (signal)
-               (if (and propagated-sigint? (= signal SIGINT))
-                   (raise SIGINT)
-                   signal)))))
+               (when (and propagated-sigint? (= signal SIGINT))
+                 (raise SIGINT))
+               signal))))
 
 (define* (popen program arguments
                 #:key

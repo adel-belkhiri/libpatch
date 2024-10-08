@@ -135,7 +135,6 @@ exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e ma
         "test-fini.scm"
         "test-ftrace.scm"
         "test-init.scm"
-        "test-integrity.scm"
         "test-linkage.scm"
         "test-manpages.scm"
         "test-misc.scm"
@@ -144,14 +143,14 @@ exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e ma
         "test-unwind.scm"
         ;; Unsorted because it takes quite a while to run and it is nice to see
         ;; the overall result before starting the stronger tests.
-        "test-natives.scm"))))
+        "test-natives.scm"
+        "test-integrity.scm"))))
 
   (define test-driver
     (string-append conf:builddir "/scripts/test-driver"))
 
   (define (run-test name)
     (mkdir-p (string-append conf:builddir "/tests"))
-    (format #t ">>>>> Begin test-suite: ~a\n~!" name)
     (let ((ret
            (success-value
             (system* env
@@ -164,7 +163,6 @@ exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e ma
                                     (if (getenv "NOCOLOR")
                                         "no"
                                         "yes"))))))
-      (format #t "<<<<< End test-suite: ~a [~a]\n~!" name ret)
       ret))
 
   (require (append examples native-tests))
@@ -173,7 +171,8 @@ exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e ma
    (parameterize ((current-computation "tests"))
      (with-abort-on-sigint
       (lambda ()
-        (fold logior 0 (map (cut run-test <>) tests)))))))
+        (fold logior EXIT_SUCCESS
+              (map (cut run-test <>) tests)))))))
 
 (define (check)
   (run-tests "./pre-inst-env"))

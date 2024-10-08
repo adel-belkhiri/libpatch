@@ -69,7 +69,7 @@ exec @GUILE_BIN@ --no-auto-compile -e main -s "$0" "$@"
        "--eval-command" ,(format #f "set exec-wrapper env '~a'" ldpreload)
        ,path))
     (perf?
-     `("perf" "record" "--" "env" ,ldpreload ,ppath))
+     `("perf" "record" "--" "env" ,ldpreload ,path))
     (else
      `("env" ,ldpreload ,path)))))
 

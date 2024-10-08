@@ -578,6 +578,9 @@
 
 (define current-traversal (make-parameter #f))
 
+(define-method (require (file <string>))
+  '())
+
 (define-method (require (this <buildable>))
   (cond
    ((hash-ref (current-traversal) this) '())
@@ -594,18 +597,12 @@
       (if parallel-build?
           (vector-for-each
            (lambda (_ sub-schedule)
-             (for-each touch
-                       (map (lambda (obj)
-                              (future (build obj)))
-                            sub-schedule)))
+             (par-for-each build sub-schedule))
            schedule)
           (vector-for-each
            (lambda (_ sub-schedule)
              (for-each build sub-schedule))
            schedule)))))
-
-(define-method (require (file <string>))
-  '())
 
 (define-method (build (this <buildable>))
   (let ((inputs (inputs-of this))

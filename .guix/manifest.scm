@@ -9,16 +9,14 @@
  (guix utils)
  (srfi srfi-1))
 
-;;; Inspired by Guix - guix/transformation.scm
 (define (package-with-debug-info p)
-  (let ((outputs (package-outputs p)))
-    (if (member "debug" outputs)
-        (list p "debug")
-        (package
-          (inherit p)
-          (arguments
-           (substitute-keyword-arguments (package-arguments p)
-             ((#:strip-binaries? _ #f) #f)))))))
+  (if (member "debug" (package-outputs p))
+      (list p "debug")
+      (let ((name (package-name p)))
+        ((options->transformation
+          `((with-debug-info . ,name)
+            (without-tests . ,name)))
+         p))))
 
 (define-syntax-rule (@gnu module name)
   (@ (gnu packages module) name))

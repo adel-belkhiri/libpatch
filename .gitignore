@@ -1,29 +1,36 @@
+# Gtags
 GPATH
 GRTAGS
 GTAGS
-.local.mk
-coverage-*
-*.info
-*.gcno
-*.gcda
-*.log
-*.trs
-*.go
-*.o
+
+# Various outputs
 *.d
+*.gcda
+*.gcno
+*.go
+*.info
+*.json
+*.log
+*.o
+*.png
 *.so
+*.svg
 *.tar.gz
 *.tgz
-*.png
-*.svg
-*.json
+*.trs
+coverage-*
 perf.data*
-config.status
-.config.mk
+
+# Build directories
+build*/
+
+# Configuration generated
 .config.h
-pre-inst-env
+config.scm
+config.status
+
+# Template generated (.in)
+*.pc
 inst-env
 Makefile
-config.scm
-config.h
-build*/
+pre-inst-env

@@ -10,7 +10,7 @@
   (cond-list
       (list
        ;; For Libpatch.
-       (let ((source (string-append directory "/libpatch.c" )))
+       (let ((source (string-append directory "/libpatch.c")))
          (c-binary
           (enabled? conf:build-benchmarks)
           (inputs (cons* source libpatch extra-inputs))
@@ -20,7 +20,7 @@
           (output (string-append directory "/for-libpatch")))))
     (generate-base?
      ;; For baseline.
-     (let ((source (string-append directory "/base.c" )))
+     (let ((source (string-append directory "/base.c")))
        (c-binary
         (enabled? conf:build-benchmarks)
         (inputs (cons* source extra-inputs))
@@ -32,7 +32,7 @@
      ;; For Dyninst.
      (let ((source (string-append directory "/base.c")))
        (c-binary
-        (enabled? conf:build-benchmarks)
+        (enabled? (and conf:build-benchmarks conf:has-dyninst))
         (inputs (cons source extra-inputs))
         (cppflags (list benchmark-common-include))
         (ldflags (list "-rdynamic"))

@@ -583,6 +583,7 @@
 
 (define-method (require (this <buildable>))
   (cond
+   ((not (enabled? this)) '())
    ((hash-ref (current-traversal) this) '())
    (else
     (hash-set! (current-traversal) this #t)
@@ -605,16 +606,17 @@
            schedule)))))
 
 (define-method (build (this <buildable>))
-  (let ((inputs (inputs-of this))
-        (output (output-of this)))
-    (if (not (file-exists? output))
-        (build this inputs output)
-        (let ((input-timestamp
-               (apply max (map timestamp-of (map output-of inputs))))
-              (output-timestamp
-               (timestamp-of output)))
-          (when (> input-timestamp output-timestamp)
-            (build this inputs output))))))
+  (when (enabled? this)
+    (let ((inputs (inputs-of this))
+          (output (output-of this)))
+      (if (not (file-exists? output))
+          (build this inputs output)
+          (let ((input-timestamp
+                 (apply max (map timestamp-of (map output-of inputs))))
+                (output-timestamp
+                 (timestamp-of output)))
+            (when (> input-timestamp output-timestamp)
+              (build this inputs output)))))))
 
 (define-method (build (file <string>))
   (unless (file-exists? file)

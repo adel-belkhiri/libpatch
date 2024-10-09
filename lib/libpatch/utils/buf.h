@@ -60,7 +60,10 @@ struct buf {
 __no_profile
 static inline void *buf_new(unsigned esize, unsigned padding)
 {
-	struct buf *container = BUF_CALLOC(sizeof(struct buf) + padding + BUF_DEFAULT_SIZE * esize, 1);
+	struct buf *container;
+	size_t size = sizeof(struct buf) + padding + BUF_DEFAULT_SIZE * esize;
+
+	container = BUF_CALLOC(1, size);
 	container->count = 0;
 	container->len = BUF_DEFAULT_SIZE;
 	return container->blob + padding;

@@ -169,7 +169,7 @@ int main (int argc, char *argv[])
 
 	quick_gdb_collect_return();
 
-	threads = calloc(sizeof(pthread_t), N_thread);
+	threads = calloc(N_thread, sizeof(pthread_t));
 
 	pthread_barrier_init(&barrier, NULL, N_thread + 1);
 	for (long i=0; i<N_thread; ++i) {

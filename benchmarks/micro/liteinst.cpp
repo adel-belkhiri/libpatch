@@ -155,7 +155,7 @@ int main (int argc, char *argv[])
 		break;
 	}
 
-	threads = (pthread_t*)calloc(sizeof(pthread_t), N_thread);
+	threads = (pthread_t*)calloc(N_thread, sizeof(pthread_t));
 
 	/* Start base */
 	if (streq("base", type)) {

@@ -32,6 +32,7 @@
             clean!
             generate-file
             guile-module
+            guile-toolchain
             install!
             manpage
             parallel-build?
@@ -50,6 +51,7 @@
 (define builddir (make-parameter 'not-a-dir))
 (define c-toolchain (make-parameter "cc"))
 (define c++-toolchain (make-parameter "c++"))
+(define guile-toolchain (make-parameter "guild"))
 
 (define parallel-build? #t)
 
@@ -279,7 +281,7 @@
                       (input <string>)
                       (output <string>))
   (invoke (string-append "GUILD\t" output)
-          (list "guild"
+          (list (guile-toolchain)
                 "compile"
                 (map (cut list "-L" <>)
                      (guile-module-load-paths this))

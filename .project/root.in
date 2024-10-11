@@ -33,6 +33,7 @@ exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e ma
 (builddir conf:builddir)
 (c-toolchain conf:CC)
 (c++-toolchain conf:CXX)
+(guile-toolchain conf:GUILD_BIN)
 
 (base-cppflags
  `(,(string-append "-I" conf:builddir)

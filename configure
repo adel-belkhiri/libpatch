@@ -140,6 +140,19 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
              (make-exception-with-message
               "missing required binary")))))))
       (variable
+       (name "GUILD_BIN")
+       (value
+        (delay
+          (or
+           (find-binary/progress "guild")
+           (find-binary/progress "guild3.0")
+           (push-error!
+            (make-exception
+             (make-external-error)
+             (make-exception-with-irritants "guild")
+             (make-exception-with-message
+              "missing required binary")))))))
+      (variable
        (name "CC")
        (value (delay (guess-c-toolchain))))
       (variable

@@ -32,7 +32,7 @@ tasks:
         sudo make install
     - configure: |
         cd libpatch
-        ./configure
+        ./configure --without-benchmarks
     - build: |
         cd libpatch
         make

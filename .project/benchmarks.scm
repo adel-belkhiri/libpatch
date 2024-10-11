@@ -76,7 +76,7 @@
 
 (define benchmark-dummy
   (generate-file
-   (enabled? #t)
+   (enabled? conf:build-benchmarks)
    (inputs (list "scripts/gen-dummy"))
    (output "benchmarks/dummy.s")))
 

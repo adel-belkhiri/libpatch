@@ -432,12 +432,15 @@ void fini_trampoline(void)
 
 static bool match_byte(struct byte_pattern *pbyte, s8 byte)
 {
+	u8 ubyte;
+	size_t mask_index;
+	size_t mask_shift;
+
 	switch (pbyte->type) {
 	case PATTERN_FIX:
-		u8 ubyte;
 		memcpy(&ubyte, &byte, 1);
-		size_t mask_index = ubyte / 64;
-		size_t mask_shift = ubyte % 64;
+		mask_index = ubyte / 64;
+		mask_shift = ubyte % 64;
 		return pbyte->mask[mask_index] & (1ULL << mask_shift);
 	case PATTERN_ANY:
 		return true;

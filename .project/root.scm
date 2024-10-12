@@ -1,8 +1,3 @@
-#!/bin/sh
-#-*-Scheme-*-
-exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e main -s "$0" "$@"
-!#
-
 (use-modules
  ((config) #:prefix conf:)
  (.configure build)
@@ -79,7 +74,7 @@ exec @GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@ --no-auto-compile -e ma
       ((_ file)
        #`(include-from-path
           #,(datum->syntax x (string-append
-                              "@srcdir@/.project/"
+                              conf:srcdir "/.project/"
                               (syntax->datum #'file))))))))
 
 (include-project "libpatch.scm")

@@ -277,9 +277,6 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
       (input "inst-env.in")
       (mode #o744))
      (template-file
-      (input ".project/root.in")
-      (mode #o744))
-     (template-file
       (input "scripts/test-driver.in")
       (mode #o744))))
    (config-files

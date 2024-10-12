@@ -1,4 +1,5 @@
-PROJECT=@@builddir@/.project/root
+GUILE=@GUILE_BIN@ -L @builddir@ -L @srcdir@ -C @builddir@
+PROJECT:=@$(GUILE) --no-auto-compile -e main -s @srcdir@/.project/root.scm
 
 all:
 	$(PROJECT) all

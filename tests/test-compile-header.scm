@@ -1,4 +1,5 @@
 (use-modules
+ ((config) #:prefix conf:)
  (srfi srfi-64)
  (tools invoke))
 
@@ -27,6 +28,6 @@ int main(void)
           (unsetenv "LD_PRELOAD")
           (with-output-to-port bin
             (lambda ()
-              (system* (getenv "CC") "-x" "c" "-" "-o" "/dev/stdout")))))))))
+              (system* conf:CC "-x" "c" "-" "-o" "/dev/stdout")))))))))
 
 (test-end "Compile header")

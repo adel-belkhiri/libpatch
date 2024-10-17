@@ -24,6 +24,16 @@ patch_status patch_dump(u64 systems, int out, enum patch_dump_fmt fmt)
 	FILE *fp;
 	int fd;
 
+	switch (fmt) {
+	case PATCH_DUMP_FMT_TEXT:
+		break;
+	default:
+		api_ret = push_error(PATCH_ERR_NOT_SUP,
+				     "dump format is not supported",
+				     "#:format %d", fmt);
+		goto out;
+	}
+
 	if (out < 0) {
 		api_ret = push_error(PATCH_ERR_INVAL,
 				     "invalid file descriptor",
@@ -48,16 +58,6 @@ patch_status patch_dump(u64 systems, int out, enum patch_dump_fmt fmt)
 				     "failed to fdopen() descriptor",
 				     "#:fd %d",
 				     fd);
-		goto out;
-	}
-
-	switch (fmt) {
-	case PATCH_DUMP_FMT_TEXT:
-		break;
-	default:
-		api_ret = push_error(PATCH_ERR_NOT_SUP,
-				     "dump format is not supported",
-				     "#:format %d", fmt);
 		goto out;
 	}
 

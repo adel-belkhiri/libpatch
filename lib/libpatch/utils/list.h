@@ -16,10 +16,9 @@ static inline bool cds_hlist_head_empty(const struct cds_hlist_head *head)
 	return (head->next == NULL);
 }
 
-static inline bool cds_hlist_empty(const struct cds_hlist_node *node)
+static inline bool cds_hlist_linked(const struct cds_hlist_node *node)
 {
-	return (node->next == NULL &&
-		node->prev == NULL);
+	return NULL != node->prev;
 }
 
 static inline void cds_hlist_init(struct cds_hlist_node *node)
@@ -29,6 +28,7 @@ static inline void cds_hlist_init(struct cds_hlist_node *node)
 
 static inline void cds_hlist_del_and_init(struct cds_hlist_node *node)
 {
+	assert(node->prev);
 	cds_hlist_del(node);
 	cds_hlist_init(node);
 }

@@ -159,10 +159,11 @@ static void drop_patch_pflow(struct patch_struct *patch)
 	gc_mark(pflow);
 }
 
+__notnull
 void drop_patch(struct patch_struct *patch)
 {
 	/* Invalidate the handle. */
-	if (!cds_hlist_empty(&patch->main_node)) {
+	if (cds_hlist_linked(&patch->main_node)) {
 		cds_hlist_del_and_init(&patch->main_node);
 	}
 
@@ -194,11 +195,47 @@ void drop_all_patches(void)
 {
 	for (size_t k=0; k<hash_table_bucket_count; ++k) {
 		struct cds_hlist_head *bucket;
-		struct patch_struct *patch, *tmp;
 
 		bucket = &all_patches[k];
-		cds_hlist_for_each_entry_safe_2(patch, tmp, bucket, main_node) {
+
+		/*
+		 * This was first implemented using
+		 * cds_hlist_for_each_entry_safe_2().  However, GCC static
+		 * analyzer was getting confused.
+		 *
+		 * By re-reading the bucket first item instead of iterating over
+		 * the list while destroying it, the analyzer seems to
+		 * appreciate it more.
+		 */
+		while (1) {
+			struct cds_hlist_node *next;
+			struct patch_struct *patch;
+
+			next = bucket->next;
+
+			if (!next) {
+				break;
+			}
+
+			/*
+			 * Pre-condition:
+			 *
+			 * The node that is about to be dropped is the first
+			 * item of the bucket.
+			 */
+			assert(cast(void*, bucket) == cast(void *, next->prev));
+
+			patch = cds_hlist_entry(next, typeof(*patch), main_node);
+
 			drop_patch(patch);
+
+			/*
+			 * Post-condition:
+			 *
+			 * The first item of the bucket is not the node that was
+			 * dropped.
+			 */
+			assert(bucket->next != next);
 		}
 	}
 }

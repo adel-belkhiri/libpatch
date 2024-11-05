@@ -5,7 +5,7 @@
     (list (string-append "examples/" source)
           libpatch))
    (cflags (list "-O3" "-g" "-fcf-protection=branch"))
-   (ldflags (list "-Llib" "-rdynamic" rpath))
+   (ldflags (list "-rdynamic" rpath))
    (output
     (string-append "examples/" (basename source ".c")))))
 

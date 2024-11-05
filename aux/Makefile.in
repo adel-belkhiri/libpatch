@@ -1,0 +1,11 @@
+GUILE=@GUILE_BIN@ -L @builddir@ -L @srcdir@
+PROJECT:=@$(GUILE) --no-auto-compile -e main -s @srcdir@/.project/root.scm
+
+all:
+	$(PROJECT) all
+
+Makefile:
+	$(PROJECT) all
+
+%:
+	$(PROJECT) $*

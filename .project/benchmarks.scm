@@ -15,7 +15,7 @@
           (enabled? conf:build-benchmarks)
           (inputs (cons* source libpatch extra-inputs))
           (cppflags (list benchmark-common-include))
-          (ldflags (list "-Llib" "-rdynamic" rpath))
+          (ldflags (list "-rdynamic" rpath))
           (libs extra-libs)
           (output (string-append directory "/for-libpatch")))))
     (generate-base?
@@ -25,7 +25,7 @@
         (enabled? conf:build-benchmarks)
         (inputs (cons* source extra-inputs))
         (cppflags (list benchmark-common-include))
-        (ldflags (list "-Llib" "-rdynamic" rpath))
+        (ldflags (list "-rdynamic" rpath))
         (libs extra-libs)
         (output (string-append directory "/for-base")))))
     (generate-dyninst?

@@ -2,15 +2,15 @@
   (c-binary
    (enabled? conf:build-libpatch-ftrace)
    (inputs
-    (list "lib/libpatch-ftrace/libpatch-ftrace.c" libpatch))
+    (list "src/lib/libpatch-ftrace/libpatch-ftrace.c" libpatch))
    (external-dependencies
     (list conf:lttng-ust))
    (cppflags
-    (list (string-append "-I" conf:srcdir "/lib/libpatch-ftrace")))
+    (list (string-append "-I" conf:srcdir "/src/lib/libpatch-ftrace")))
    (cflags (list "-fvisibility=hidden"))
-   (ldflags (list "-Llib" rpath))
+   (ldflags (list rpath))
    (library? #t)
-   (output "lib/libpatch-ftrace.so")
+   (output "src/lib/libpatch-ftrace.so")
    (install-location conf:libdir)))
 
 (define libpatch-coverage
@@ -18,14 +18,14 @@
    (enabled? conf:build-libpatch-coverage)
    (inputs
     (list
-     "lib/libpatch-coverage/libpatch-coverage.c"
+     "src/lib/libpatch-coverage/libpatch-coverage.c"
      libpatch))
    (external-dependencies
     (list conf:capstone))
    (cflags (list "-fvisibility=hidden"))
-   (ldflags (list "-Llib" rpath))
+   (ldflags (list rpath))
    (library? #t)
-   (output "lib/libpatch-coverage.so")
+   (output "src/lib/libpatch-coverage.so")
    (install-location conf:libdir)))
 
 (define libpatch-integrity
@@ -33,12 +33,12 @@
    (enabled? conf:build-libpatch-integrity)
    (inputs
     (list
-     "lib/libpatch-integrity/libpatch-integrity.c"
+     "src/lib/libpatch-integrity/libpatch-integrity.c"
      libpatch))
    (external-dependencies
     (list conf:capstone))
    (cflags (list "-fvisibility=hidden"))
-   (ldflags (list "-Llib" rpath))
+   (ldflags (list rpath))
    (library? #t)
-   (output "lib/libpatch-integrity.so")
+   (output "src/lib/libpatch-integrity.so")
    (install-location conf:libdir)))

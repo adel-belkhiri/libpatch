@@ -19,8 +19,7 @@
   #:use-module (srfi srfi-26)
   #:use-module (srfi srfi-43)
   #:use-module (system base compile)
-  #:export (build-command?
-            base-cflags
+  #:export (base-cflags
             base-cppflags
             base-ldflags
             base-libs
@@ -255,11 +254,6 @@
    #:getter guile-module-load-paths
    #:init-value '()
    #:init-keyword #:load-paths
-   #:type list?)
-  (extensions-path
-   #:getter guile-module-extensions-path
-   #:init-value '()
-   #:init-keyword #:extensions-path
    #:type list?))
 
 (define-method (initialize (module <guile-module>) initargs)
@@ -469,6 +463,18 @@
 (define dependencies-libs
   (make-dependencies-flags-getter 'libs-only-l))
 
+(define-method (inputs-ldflags (bin <c-binary>))
+  (append-map
+   (lambda (input)
+     (cond
+      ((and (is-a? input <c-binary>)
+            (c-binary-library? input)
+            (c-binary-shared? input))
+       `("-L" ,(dirname (output-of input))))
+      (else
+       '())))
+   (inputs-of bin)))
+
 (define-method (initialize (bin <c-binary>) initargs)
   (next-method)
   (set! (c-binary-external-dependencies bin)
@@ -488,6 +494,7 @@
         (append
          (base-ldflags)
          (dependencies-ldflags bin)
+         (inputs-ldflags bin)
          (c-binary-ldflags bin)))
   (set! (c-binary-libs bin)
         (append

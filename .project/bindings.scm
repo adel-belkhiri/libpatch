@@ -1,6 +1,6 @@
 (define guile-sources
-  '("guile/libpatch/ffi.scm"
-    "guile/libpatch/patch.scm"))
+  '("src/guile/libpatch/ffi.scm"
+    "src/guile/libpatch/patch.scm"))
 
 (define guile-modules
   (map
@@ -9,8 +9,8 @@
       (inputs (list source libpatch))
       (load-paths (list
                    (string-append
-                    (builddir) "/guile")
+                    (builddir) "/src/guile")
                    (string-append
-                    (srcdir) "/guile")))
+                    (srcdir) "/src/guile")))
       (install-location guile-go-dir)))
    guile-sources))

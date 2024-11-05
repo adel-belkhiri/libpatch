@@ -21,7 +21,7 @@
   "GUILE_AUTO_COMPILE=0"
   "ASAN_OPTIONS=verify_asan_link_order=false"
   (string-append "TERM=" (or (getenv "TERM") "linux"))
-  (string-append "GUILE_EXTENSIONS_PATH=" conf:builddir "/lib")
+  (string-append "GUILE_EXTENSIONS_PATH=" conf:builddir "/src/lib")
   conf:environ))
 
 (srcdir conf:srcdir)
@@ -199,17 +199,17 @@
   ;; Binaries.
   (when conf:build-libpatch-ftrace
     (install! libpatch-ftrace)
-    (install! "bin/patch-ftrace" conf:bindir))
+    (install! "src/bin/patch-ftrace" conf:bindir))
 
   (when conf:build-libpatch-coverage
     (install! libpatch-coverage)
-    (install! "bin/patch-coverage" conf:bindir))
+    (install! "src/bin/patch-coverage" conf:bindir))
 
   ;; Libraries.
   (install! libpatch)
 
   ;; pkg-config stuff.
-  (install! "lib/libpatch/libpatch.pc"
+  (install! "src/lib/pkgconfig/libpatch.pc"
             (string-append conf:libdir "/pkgconfig"))
 
   ;; Generic public header file.

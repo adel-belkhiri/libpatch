@@ -1,0 +1,7 @@
+#!/bin/sh
+# -*-Scheme-*-
+exec @GUILE_BIN@ --no-auto-compile -L "@srcdir@" -e main -s "$0" "$@"
+!#
+
+(define (main args)
+  ((@ (project) main) args))

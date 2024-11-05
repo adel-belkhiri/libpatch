@@ -255,26 +255,29 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
    (templates
     (list
      (template-file
-      (input "Makefile.in"))
+      (input "aux/Makefile.in")
+      (output "Makefile"))
      (template-file
-      (input "lib/libpatch/libpatch.pc.in"))
+      (input "src/lib/pkgconfig/libpatch.pc.in"))
      (template-file
-      (input "bin/patch-ftrace.in")
+      (input "src/bin/patch-ftrace.in")
       (mode #o744))
      (template-file
-      (input "bin/patch-coverage.in")
+      (input "src/bin/patch-coverage.in")
       (mode #o744))
      (template-file
-      (input "bin/patch-integrity.in")
+      (input "src/bin/patch-integrity.in")
       (mode #o744))
      (template-file
       (input "scripts/debug-test.in")
       (mode #o744))
      (template-file
-      (input "pre-inst-env.in")
+      (input "aux/pre-inst-env.in")
+      (output "pre-inst-env")
       (mode #o744))
      (template-file
-      (input "inst-env.in")
+      (input "aux/inst-env.in")
+      (output "inst-env")
       (mode #o744))
      (template-file
       (input "scripts/test-driver.in")

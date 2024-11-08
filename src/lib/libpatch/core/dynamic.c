@@ -73,7 +73,7 @@ static void restore_frame(const struct ret_handler_info *info)
 	*(info->pc_origin) = info->original_pc;
 }
 
-__public
+cattr_public
 patch_status patch_stack_index(patch_stack_t stack_handle, size_t *index)
 {
 	API_ENTRY(api_ret);
@@ -100,7 +100,7 @@ patch_status patch_stack_index(patch_stack_t stack_handle, size_t *index)
 	API_EXIT(api_ret);
 }
 
-__public
+cattr_public
 patch_status patch_unwind(size_t index)
 {
 	API_ENTRY(api_ret);
@@ -155,7 +155,7 @@ static void drop_stack(struct stack *stack)
 	xfree(stack);
 }
 
-__public
+cattr_public
 patch_status patch_this_task(patch_task_t *task)
 {
 	API_ENTRY(api_ret);
@@ -166,7 +166,7 @@ patch_status patch_this_task(patch_task_t *task)
 	API_EXIT(api_ret);
 }
 
-__public
+cattr_public
 patch_status patch_make_stack(patch_stack_t *handle)
 {
 	API_ENTRY(api_ret);
@@ -205,7 +205,7 @@ valid_ref:
 	return ret;
 }
 
-__public
+cattr_public
 patch_status patch_drop_stack(patch_stack_t stack_handle)
 {
 	API_ENTRY(api_ret);
@@ -246,7 +246,7 @@ out:
 	API_EXIT(api_ret);
 }
 
-__public
+cattr_public
 patch_status patch_switch_stack(patch_stack_t stack_handle)
 {
 	API_ENTRY(api_ret);
@@ -289,7 +289,7 @@ out:
 	API_EXIT(api_ret);
 }
 
-__public
+cattr_public
 patch_status patch_migrate_stack(patch_stack_t stack_handle,
 				 patch_task_t dst_handle)
 {
@@ -346,7 +346,7 @@ out:
 	API_EXIT(api_ret);
 }
 
-__public
+cattr_public
 patch_status patch_current_stack(patch_stack_t *pstack_handle)
 {
 	API_ENTRY(api_ret);

@@ -10,7 +10,7 @@
 
 #include "core/api.h"
 
-__public
+cattr_public
 patch_status patch_states(patch_t patch_h,
 			  enum patch_state *current_state,
 			  enum patch_state *next_state,

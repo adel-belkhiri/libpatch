@@ -81,7 +81,7 @@ static void install_patches(struct cds_list_head *list)
 	CDS_INIT_LIST_HEAD(list);
 }
 
-__public
+cattr_public
 patch_status patch_commit(void)
 {
 	API_ENTRY(api_ret);

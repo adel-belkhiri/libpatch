@@ -159,7 +159,7 @@ static void drop_patch_pflow(struct patch_struct *patch)
 	gc_mark(pflow);
 }
 
-__notnull
+cattr_notnull
 void drop_patch(struct patch_struct *patch)
 {
 	/* Invalidate the handle. */

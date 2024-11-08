@@ -21,19 +21,19 @@
 
 #include "utils/buf.h"
 
-__notnull
+cattr_notnull
 static uptr function_head(const struct dfunc *dfunc)
 {
 	return dfunc->insns[0].address;
 }
 
-__notnull
+cattr_notnull
 static uptr function_tail(const struct dfunc *dfunc)
 {
 	return function_head(dfunc) + dfunc->size;
 }
 
-__notnull
+cattr_notnull
 static inline void swap_candidates(size_t *A, size_t *B)
 {
 	size_t tmp = *A;
@@ -41,7 +41,7 @@ static inline void swap_candidates(size_t *A, size_t *B)
 	*B         = tmp;
 }
 
-__notnull
+cattr_notnull
 static void reverse_candidates(size_t *const candidates, size_t candidates_count)
 {
 	size_t lo, hi;
@@ -56,7 +56,7 @@ static void reverse_candidates(size_t *const candidates, size_t candidates_count
 	}
 }
 
-__notnull
+cattr_notnull
 static void merge_candidates_zigzag(size_t *const A, size_t A_size,
 				    size_t *const B, size_t B_size,
 				    size_t **presults)
@@ -100,7 +100,7 @@ static void merge_candidates_zigzag(size_t *const A, size_t A_size,
 	*presults = results;
 }
 
-__notnull
+cattr_notnull
 static patch_status resolve_function(uptr at_address, struct dfunc **pdfunc)
 {
 	patch_status ret = PATCH_BUG;
@@ -129,7 +129,7 @@ out:
 	return ret;
 }
 
-__notnull
+cattr_notnull
 static patch_status get_candidates_absolute(uptr addr,
 					    struct dfunc *dfunc,
 					    size_t **pcandidates)
@@ -160,7 +160,7 @@ static patch_status get_candidates_absolute(uptr addr,
 			  dfunc->sym);
 }
 
-__notnull
+cattr_notnull
 static patch_status get_candidates_range(uptr lower, uptr upper,
 					 enum patch_location_direction direction,
 					 struct dfunc *dfunc,
@@ -226,7 +226,7 @@ static patch_status get_candidates_range(uptr lower, uptr upper,
 	return PATCH_OK;
 }
 
-__notnull
+cattr_notnull
 static patch_status get_candidates_neighbourhood(uptr lower, uptr around, uptr upper,
 						 enum patch_location_direction direction,
 						 struct dfunc *dfunc,
@@ -336,7 +336,7 @@ found_around_point:
 	return PATCH_OK;
 }
 
-__notnull
+cattr_notnull
 static patch_status get_candidates_sequence(uptr *addresses,
 					    size_t addresses_count,
 					    const struct dfunc *dfunc,
@@ -409,7 +409,7 @@ static patch_status get_candidates_sequence(uptr *addresses,
 	return PATCH_OK;
 }
 
-__notnull
+cattr_notnull
 static patch_status get_candidates(const struct patch_location *location,
 				   struct dfunc *dfunc,
 				   size_t **pcandidates)
@@ -442,7 +442,7 @@ static patch_status get_candidates(const struct patch_location *location,
 	panic("did not check location type properly!");
 }
 
-__notnull
+cattr_notnull
 static patch_status resolve_location(const struct patch_location *location,
 				     struct dfunc **dfunc)
 {
@@ -466,7 +466,7 @@ static patch_status resolve_location(const struct patch_location *location,
 	panic("bad check of location type!");
 }
 
-__non_null(1, 2, 4)
+cattr_non_null(1, 2, 4)
 static patch_status find_solution(const size_t *const candidates,
 				  struct dfunc *dfunc,
 				  enum patch_location_algorithm algorithm,
@@ -539,7 +539,7 @@ static patch_status find_solution(const size_t *const candidates,
 
 }
 
-__non_null(1, 2)
+cattr_non_null(1, 2)
 static patch_status do_patch_make(const struct patch_location *location,
 				  const struct patch_exec_model *execution_model,
 				  const struct patch_attr *attr,
@@ -582,7 +582,7 @@ out:
 	return ret;
 }
 
-__public
+cattr_public
 patch_status patch_make(const struct patch_location *location,
 			const struct patch_exec_model *execution_model,
 			const patch_attr *attr,
@@ -667,7 +667,7 @@ out:
 	API_EXIT(api_ret);
 }
 
-__public
+cattr_public
 patch_status patch_drop_location_results(struct patch_location_results *results)
 {
 	API_ENTRY(api_ret);

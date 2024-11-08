@@ -4,7 +4,10 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#  define _GNU_SOURCE
+#endif
+
 #include <assert.h>
 #include <limits.h>
 #include <setjmp.h>
@@ -389,7 +392,7 @@ static void install(void)
 		unresolve, 100 * unresolve / cast(double, total));
 }
 
-__attribute__((destructor))
+cattr_dtor
 static void fini(void)
 {
 	(void) fclose(fout);
@@ -400,7 +403,7 @@ static void fini(void)
 	// (void) patch_fini();
 }
 
-__attribute__((constructor))
+cattr_ctor
 static void entrypoint(void)
 {
 	unsetenv("LD_PRELOAD");

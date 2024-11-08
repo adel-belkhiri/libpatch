@@ -1,11 +1,10 @@
-GUILE=@GUILE_BIN@ -L @builddir@ -L @srcdir@
-PROJECT:=@$(GUILE) --no-auto-compile -e main -s @srcdir@/.project/root.scm
+PROJECT_REPL:=@builddir@/project-repl
 
 all:
-	$(PROJECT) all
+	@$(PROJECT_REPL) --emulate-make-flags all
 
 Makefile:
-	$(PROJECT) all
+	@$(PROJECT_REPL) --emulate-make-flags all
 
 %:
-	$(PROJECT) $*
+	@$(PROJECT_REPL) --emulate-make-flags $*

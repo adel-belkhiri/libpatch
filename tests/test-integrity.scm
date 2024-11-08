@@ -4,12 +4,12 @@
   #:use-module (ice-9 format)
   #:use-module (ice-9 popen)
   #:use-module (ice-9 textual-ports)
+  #:use-module (project file-system)
+  #:use-module (project libpatch tools invoke)
+  #:use-module (project libpatch tools list-symbols)
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
-  #:use-module (srfi srfi-64)
-  #:use-module (tools invoke)
-  #:use-module (tools list-symbols)
-  #:use-module (tools fs))
+  #:use-module (srfi srfi-64))
 
 (define* (integrity path #:optional (args '()) #:key module)
   (success-value

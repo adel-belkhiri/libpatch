@@ -4,7 +4,10 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#  define _GNU_SOURCE
+#endif
+
 #include ".config.h"
 #include "private/arch.h"
 #include "private/keywords.h"

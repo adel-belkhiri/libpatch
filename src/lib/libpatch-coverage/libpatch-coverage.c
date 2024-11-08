@@ -43,13 +43,7 @@
 		status;					\
 	})
 
-static void dummy_probe(struct patch_exec_context *ctx, u8 post_or_ret)
-{
-	(void) ctx;
-	(void) post_or_ret;
-}
-
-__attribute__((constructor))
+cattr_ctor
 static void init(void)
 {
 	enum patch_coverage_format fmt;

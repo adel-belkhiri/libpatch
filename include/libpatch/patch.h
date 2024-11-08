@@ -244,7 +244,7 @@ libpatch_static_assert(sizeof(enum patch_abi) == sizeof(int),
 	 sizeof(enum patch_abi) +		\
 	 sizeof(enum patch_state))
 
-typedef union libpatch_attr {
+typedef union cattr {
 	char     bytes[LIBPATCH_SIZEOF_PATCH_ATTR];
 	uint64_t align;
 } patch_attr;

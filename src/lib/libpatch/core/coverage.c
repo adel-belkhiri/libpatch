@@ -277,7 +277,7 @@ static patch_status patch_coverage_sexp(struct dw_module *mod, FILE *out)
 	return PATCH_OK;
 }
 
-__public
+cattr_public
 patch_status patch_coverage(const char *module, int out,
 			    enum patch_coverage_format fmt)
 {

@@ -49,7 +49,7 @@ struct pool *pools = NULL;
 
 static gc_mod trampoline_gc;
 
-__pure
+cattr_pure
 static inline size_t bitmap_cnt(const struct pool *pool)
 {
 	return pool->size / system_page_size;

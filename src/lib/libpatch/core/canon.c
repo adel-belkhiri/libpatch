@@ -10,7 +10,7 @@
 
 #include "core/api.h"
 
-__public
+cattr_public
 patch_status patch_canon(patch_t patch_h,
 			 struct patch_canonical_location *canon)
 {

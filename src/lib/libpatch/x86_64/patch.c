@@ -26,7 +26,7 @@
 #include "core/thread.h"
 #include "core/trampoline.h"
 #include "core/wxe.h"
-#include "sys/membarrier.h"
+#include "common/membarrier.h"
 
 #define INT3     0xcc
 #define JMP8     0xeb
@@ -43,9 +43,9 @@ struct landing_pad {
 		struct {
 			u8  jmp_opcode;
 			s32 jmp_disp;
-		} __packed;
+		} cattr_packed;
 	};
-} __packed;
+} cattr_packed;
 
 static_assert(sizeof(struct landing_pad) == 9,
 	      "wrong sizeof landing pad");
@@ -820,7 +820,7 @@ out:
 #define ensure_olx(fn, ...)				\
 	if (OLX_OK != fn(__VA_ARGS__)) panic(#fn)
 
-__notnull
+cattr_notnull
 static void add_call_to_generic_handler(olx_stream stream,
 					const struct probe_descriptor *pdesc,
 					uptr real_pc)

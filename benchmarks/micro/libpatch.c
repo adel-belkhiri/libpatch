@@ -5,6 +5,7 @@
  */
 
 #define _GNU_SOURCE
+
 #include <assert.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -23,7 +24,7 @@
 
 #include <libpatch/patch.h>
 
-#include "sys/io.h"
+#include "benchmark/io.h"
 
 #define die(FMT, ARGS...)				\
 	({						\
@@ -39,7 +40,7 @@
 		}					\
 	})
 
-__optnone
+cattr_optnone
 static uint64_t powmod(uint64_t b, uint64_t e, uint64_t m)
 {
 	uint64_t c;
@@ -86,7 +87,7 @@ void benchmark_mcount(struct patch_exec_context *ctx, u8 post)
 	}
 }
 
-__optnone
+cattr_optnone
 static double run_benchmark(size_t loop)
 {
 	uint64_t start, end;
@@ -148,7 +149,7 @@ static void init_libpatch(bool ret)
 	(void) patch_commit();
 }
 
-__noreturn
+cattr_noreturn
 static void usage(const char *prog)
 {
 	printf("Usage: %s TYPE LOOP THREAD\n", prog);

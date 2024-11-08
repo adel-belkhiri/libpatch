@@ -34,12 +34,6 @@
 		}					\
 	})
 
-static void dummy_probe(struct patch_exec_context *ctx, u8 post_or_ret)
-{
-	(void) ctx;
-	(void) post_or_ret;
-}
-
 static bool go = false;
 
 static void *toggle_patches(void *nil)
@@ -58,7 +52,7 @@ static void *toggle_patches(void *nil)
 	return NULL;
 }
 
-__public
+cattr_public
 int sigaction(int signum,
 	      const struct sigaction *restrict act,
 	      struct sigaction *restrict oldact)
@@ -93,7 +87,7 @@ int sigaction(int signum,
 	}
 }
 
-__public
+cattr_public
 sighandler_t signal(int signum, sighandler_t handler)
 {
 	static sighandler_t (*real_next)(int, sighandler_t);
@@ -121,7 +115,7 @@ sighandler_t signal(int signum, sighandler_t handler)
 	}
 }
 
-__public
+cattr_public
 int pthread_sigmask(int how, const sigset_t *set, sigset_t *oldset)
 {
 	static int (*real_next)(int, const sigset_t *, sigset_t *) = NULL;
@@ -152,13 +146,13 @@ out:
 	return next(how, set, oldset);
 }
 
-__public
+cattr_public
 int sigprocmask(int how, const sigset_t *set, sigset_t *old)
 {
 	return pthread_sigmask(how, set, old);
 }
 
-__attribute__((constructor))
+cattr_ctor
 static void init(void)
 {
 	struct patch_option options[] = {
@@ -181,7 +175,7 @@ static void init(void)
 	__atomic_store_n(&go, true, __ATOMIC_RELEASE);
 }
 
-__attribute__((destructor))
+cattr_dtor
 static void fini(void)
 {
 	/*

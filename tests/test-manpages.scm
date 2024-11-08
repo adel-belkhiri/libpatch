@@ -1,11 +1,13 @@
 (define-module (tests test-manpages)
   #:use-module ((config) #:prefix conf:)
   #:use-module (srfi srfi-64)
-  #:use-module (tools invoke))
+  #:use-module (project libpatch tools invoke))
 
-(define manpages
-  '("patch-coverage.1"
-    "libpatch-x86-64.3"
+(define manpages-1
+  '("patch-coverage.1"))
+
+(define manpages-3
+  '("libpatch-x86-64.3"
     "libpatch.3"
     "patch_address.3"
     "patch_attr_fini.3"
@@ -43,11 +45,21 @@
             (const #t)
             raise-invoke-exception)))
 
-(test-begin "manpages" (length manpages))
+(test-begin "man(1)" (length manpages-1))
 
 (unless (and conf:build-manpages conf:has-man)
-  (test-skip (length manpages)))
+  (test-skip (length manpages-1)))
 
-(for-each test-manpage manpages)
+(for-each test-manpage manpages-1)
 
-(test-end "manpages")
+(test-end "man(1)")
+
+
+(test-begin "man(3)" (length manpages-3))
+
+(unless (and conf:build-manpages conf:has-man)
+  (test-skip (length manpages-3)))
+
+(for-each test-manpage manpages-3)
+
+(test-end "man(3)")

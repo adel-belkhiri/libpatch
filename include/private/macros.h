@@ -25,13 +25,17 @@
 #  define ARCH_ALIGNEMENT 4
 #endif
 
-#define alignof(x) _Alignof(x)
+#if !defined(__cplusplus)
+#  define alignof(...) _Alignof(__VA_ARGS__)
+#endif
 
 #ifndef offsetof
 #  define offsetof(type, member) __builtin_offsetof(type, member)
 #endif
 
-#define thread_local _Thread_local
+#if !defined(__cplusplus)
+#  define thread_local _Thread_local
+#endif
 
 /*
  * From the Kernel

@@ -17,7 +17,7 @@
 #include "arch/dynamic.h"
 #include "core/last-error.h"
 #include "core/trampoline.h"
-#include "sys/membarrier.h"
+#include "common/membarrier.h"
 
 static patch_status init_membarriers(void)
 {
@@ -186,7 +186,7 @@ out:
 	return ret;
 }
 
-__public
+cattr_public
 patch_status patch_x86_64_state_component(void *extended_states, uint8_t i,
 					  void **state, size_t *size)
 {

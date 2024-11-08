@@ -20,7 +20,7 @@
 #include "core/const.h"
 #include "core/last-error.h"
 #include "core/thread.h"
-#include "sys/sleep.h"
+#include "common/sleep.h"
 
 static pid_t current_tracee = -1;
 

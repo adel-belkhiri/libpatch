@@ -17,7 +17,7 @@
 
 static __thread struct patch_error *last_error = NULL;
 
-__public
+cattr_public
 patch_status patch_last_error(struct patch_error *error)
 {
 	if (likely(last_error)) {

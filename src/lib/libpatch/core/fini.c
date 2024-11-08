@@ -23,7 +23,7 @@
 
 extern void patch_fini_arch(void);
 
-__public
+cattr_public
 patch_status patch_fini(void)
 {
 	API_ENTRY(api_ret);

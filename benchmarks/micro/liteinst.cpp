@@ -22,18 +22,13 @@
 
 #include <liteinst.hpp>
 
-#include "sys/io.h"
+#include "benchmark/io.h"
 
 #define die(FMT, ARGS...)				\
 	({						\
 		fprintf(stderr, FMT "\n", ##ARGS);	\
 		exit(EXIT_FAILURE);			\
 	})
-
-static inline bool streq(const char *A, const char *B)
-{
-    return 0 == strcmp(A, B);
-}
 
 extern "C" {
 __attribute__((optimize("O0")))

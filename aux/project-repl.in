@@ -1,0 +1,4 @@
+#!@GUILE_BIN@ \
+-L @srcdir@ -L @srcdir@/src/guile -L @builddir@ -C @builddir@/src/guile -s
+!#
+((@ (project libpatch main) main))

@@ -130,7 +130,7 @@ static patch_status module_integrity(struct dw_module *mod)
 	return ret;
 }
 
-__public
+cattr_public
 patch_status patch_integrity(const char *module)
 {
 	API_ENTRY(api_ret);

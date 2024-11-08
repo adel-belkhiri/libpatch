@@ -127,7 +127,7 @@
            ;; test-ftrace.scm
            (list coreutils "debug")
            emacs-no-x
-           (list guile-3.0 "debug")
+           (list guile-3.0-latest "debug")
            (list gnu-make "debug")
 
            ;; For eu-nm in test-ftrace.scm.
@@ -136,7 +136,7 @@
            lttng-ust
            (list libolx "debug")
 
-           guile-3.0
+           guile-3.0-latest
            gnu-make
            man-db
            pkg-config

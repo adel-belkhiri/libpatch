@@ -19,6 +19,6 @@ struct probe_descriptor {
 	uptr    continuation;
 	u8      states;
 	u8      ret_offset;
-} __packed;
+} cattr_packed;
 
 #endif	/* LIBPATCH_ARCH_PROBE_H */

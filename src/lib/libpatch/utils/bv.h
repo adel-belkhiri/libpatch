@@ -15,7 +15,7 @@ typedef struct bytevector {
 	u8    *bytes;
 } bv_t;
 
-__no_profile
+cattr_no_profile
 static inline void init_bytevector(bv_t *bv, size_t N)
 {
 	bv->size     = 0;
@@ -23,7 +23,7 @@ static inline void init_bytevector(bv_t *bv, size_t N)
 	bv->bytes    = xmalloc(N);
 }
 
-__no_profile
+cattr_no_profile
 static inline void reset_bytevector(bv_t *bv)
 {
 	xfree(bv->bytes);
@@ -33,7 +33,7 @@ static inline void reset_bytevector(bv_t *bv)
 	bv->bytes    = NULL;
 }
 
-__no_profile
+cattr_no_profile
 static inline bv_t *make_bytevector(size_t N)
 {
 	bv_t *bv = xmalloc(sizeof(bv_t));
@@ -43,28 +43,28 @@ static inline bv_t *make_bytevector(size_t N)
 	return bv;
 }
 
-__no_profile
+cattr_no_profile
 static inline void drop_bytevector(bv_t *bv)
 {
 	reset_bytevector(bv);
 	xfree(bv);
 }
 
-__no_profile
+cattr_no_profile
 static inline void grow_bytevector(bv_t *bv, size_t N)
 {
 	bv->capacity += N;
 	bv->bytes = xrealloc(bv->bytes, bv->capacity);
 }
 
-__no_profile
+cattr_no_profile
 static inline void shrink_bytevector(bv_t *bv, size_t N)
 {
 	assert(N < bv->capacity);
 	bv->size = N;
 }
 
-__no_profile
+cattr_no_profile
 static inline void push_bytevector(bv_t *bv, const void *bytes, size_t size)
 {
 	if (bv->capacity - bv->size < size) {

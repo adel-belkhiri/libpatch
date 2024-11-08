@@ -17,7 +17,7 @@
 #include "core/patch.h"
 #include "core/trampoline.h"
 
-__public
+cattr_public
 patch_status patch_dump(u64 systems, int out, enum patch_dump_fmt fmt)
 {
 	API_ENTRY(api_ret);

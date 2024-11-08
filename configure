@@ -3,8 +3,8 @@
 GUILE="$(command -v guile || command -v guile3.0)"
 
 if [ -z "$GUILE" ]; then
-echo "Missing guile executable."
-exit 1
+	echo "Missing guile executable."
+	exit 1
 fi
 
 DIR=$(dirname "$0")
@@ -14,19 +14,19 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
- (.configure colors)
- (.configure config-file)
- (.configure configuration)
- (.configure fs-search)
- (.configure guess)
- (.configure option)
- (.configure package)
- (.configure progress)
- (.configure template-file)
- (.configure toolchain)
- (.configure variable)
  (ice-9 exceptions)
  (ice-9 match)
+ (project configure)
+ (project configure config-file)
+ (project configure guess)
+ (project configure option)
+ (project configure package)
+ (project configure template-file)
+ (project configure toolchain)
+ (project configure variable)
+ (project file-system search)
+ (project progress)
+ (project utils colors)
  (srfi srfi-1)
  (srfi srfi-26)
  (system base target))
@@ -258,6 +258,10 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
       (input "aux/Makefile.in")
       (output "Makefile"))
      (template-file
+      (input "aux/project-repl.in")
+      (output "project-repl")
+      (mode #o744))
+     (template-file
       (input "src/lib/pkgconfig/libpatch.pc.in"))
      (template-file
       (input "src/bin/patch-ftrace.in")
@@ -270,17 +274,6 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
       (mode #o744))
      (template-file
       (input "scripts/debug-test.in")
-      (mode #o744))
-     (template-file
-      (input "aux/pre-inst-env.in")
-      (output "pre-inst-env")
-      (mode #o744))
-     (template-file
-      (input "aux/inst-env.in")
-      (output "inst-env")
-      (mode #o744))
-     (template-file
-      (input "scripts/test-driver.in")
       (mode #o744))))
    (config-files
     (list

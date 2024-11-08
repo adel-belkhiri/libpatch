@@ -16,7 +16,7 @@
 
 void (*panic_hook)(const char *, int, const char *) = NULL;
 
-__noreturn __attribute__((__format__(printf, 4, 5)))
+cattr_noreturn __attribute__((__format__(printf, 4, 5)))
 void patch_panic(const char *file, int linum, const char *func_name, const char *fmt, ...)
 {
 	va_list ap;

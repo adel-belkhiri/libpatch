@@ -4,7 +4,9 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#  define _GNU_SOURCE
+#endif
 
 #include <assert.h>
 #include <sched.h>
@@ -81,7 +83,7 @@ static void probe(struct patch_exec_context *ctx, u8 ret)
 	(void) ret;
 }
 
-__noinline
+cattr_noinline
 static int identity(int x)
 {
 	ENSURE_PATCHABLE;

@@ -14,7 +14,7 @@
 
 #include <liteinst.hpp>
 
-#include "sys/io.h"
+#include "benchmark/io.h"
 
 #define die(FMT, ARGS...)                       \
     ({						\

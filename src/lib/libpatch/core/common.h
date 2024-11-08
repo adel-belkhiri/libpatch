@@ -12,7 +12,7 @@ struct region {
 	size_t size;
 };
 
-__const
+cattr_const
 static inline uptr region_end(const struct region *region)
 {
 	return region->begin + region->size;

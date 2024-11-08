@@ -4,7 +4,9 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
-#define static_assert(COND...) _Static_assert(COND)
+#if !defined(__cplusplus)
+#  define static_assert(...) _Static_assert(__VA_ARGS__)
+#endif
 
 #ifdef DEBUG
 #  define assert(COND...)						\
@@ -20,7 +22,7 @@ static inline bool is_aligned_to(const void *const ptr, unsigned long align)
 	return 0 == ((unsigned long)ptr % align);
 }
 
-__pure
+cattr_pure
 static inline bool assert_align(void *ptr, unsigned long align)
 {
 	(void)ptr;
@@ -48,11 +50,12 @@ static inline bool assert_pow2(unsigned long N)
 	static_assert(N && !(N & (N - 1)), "Not a power of 2")
 
 
-static inline bool assert_signed_distance(uptr a, uptr b, ptrdiff_t d1, ptrdiff_t d2)
+static inline bool assert_signed_distance(uptr a cattr_unused,
+					  uptr b cattr_unused,
+					  ptrdiff_t d1 cattr_unused,
+					  ptrdiff_t d2 cattr_unused)
 {
-	ptrdiff_t d = a - b;
-
-	(void) d;
+	ptrdiff_t d cattr_unused = a - b;
 
 	assert(d1 <= d);
 	assert(d < d2);

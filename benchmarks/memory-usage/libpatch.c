@@ -1,4 +1,7 @@
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#  define _GNU_SOURCE
+#endif
+
 #include <assert.h>
 #include <inttypes.h>
 #include <limits.h>
@@ -15,7 +18,7 @@
 
 #include <libpatch/patch.h>
 
-#include "sys/io.h"
+#include "benchmark/io.h"
 
 #define die(FMT, ARGS...)				\
 	({						\

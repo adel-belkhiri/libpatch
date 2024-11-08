@@ -6,9 +6,9 @@
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
   #:use-module (srfi srfi-64)
-  #:use-module (tools invoke)
-  #:use-module (tools list-symbols)
-  #:use-module (tools fs))
+  #:use-module (project file-system search)
+  #:use-module (project libpatch tools invoke)
+  #:use-module (project libpatch tools list-symbols))
 
 (define* (ftrace name path
                  #:key

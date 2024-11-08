@@ -23,6 +23,8 @@ perf.data*
 
 # Build directories
 build*/
+!project/**
+
 
 # Configuration generated
 .config.h

@@ -25,7 +25,7 @@
 #include "core/last-error.h"
 #include "core/olx.h"
 #include "core/thread.h"
-#include "sys/io.h"
+#include "common/io.h"
 #include "utils/buf.h"
 #include "utils/list.h"
 
@@ -609,7 +609,7 @@ static void notify_modules(struct pflow **preserved)
 	}
 }
 
-__public
+cattr_public
 patch_status patch_gc(uint64_t what, uint64_t policies)
 {
 	API_ENTRY(api_ret);

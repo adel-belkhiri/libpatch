@@ -21,7 +21,7 @@
 
 extern patch_status patch_init_arch(void);
 
-__public
+cattr_public
 patch_status patch_init(const struct patch_option *options, size_t count)
 {
 	/*

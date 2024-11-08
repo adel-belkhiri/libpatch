@@ -13,7 +13,7 @@
 #include "core/last-error.h"
 #include "utils/buf.h"
 
-__public
+cattr_public
 patch_status patch_configure(const struct patch_option *option)
 {
 	API_ENTRY(api_ret);

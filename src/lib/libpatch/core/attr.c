@@ -24,7 +24,7 @@ struct patch_attr default_attr = {
 	.initial_state = PATCH_DISABLED,
 };
 
-__public
+cattr_public
 patch_status patch_attr_init(patch_attr *attr, size_t size)
 {
 	size_t min_size;
@@ -46,7 +46,7 @@ patch_status patch_attr_init(patch_attr *attr, size_t size)
 	API_EXIT(api_ret);
 }
 
-__public
+cattr_public
 patch_status patch_attr_fini(patch_attr *attr)
 {
 	(void) attr;
@@ -58,7 +58,7 @@ patch_status patch_attr_fini(patch_attr *attr)
 	API_EXIT(api_ret);
 }
 
-__public
+cattr_public
 patch_status patch_attr_set_abi(patch_attr *attr, enum patch_abi abi)
 {
 	API_ENTRY(api_ret);
@@ -70,7 +70,7 @@ patch_status patch_attr_set_abi(patch_attr *attr, enum patch_abi abi)
 	API_EXIT(api_ret);
 }
 
-__public
+cattr_public
 patch_status patch_attr_set_trap_policy(patch_attr *attr, enum patch_trap_policy policy)
 {
 	API_ENTRY(api_ret);
@@ -82,7 +82,7 @@ patch_status patch_attr_set_trap_policy(patch_attr *attr, enum patch_trap_policy
 	API_EXIT(api_ret);
 }
 
-__public
+cattr_public
 patch_status patch_attr_set_initial_state(patch_attr *attr, enum patch_state state)
 {
 	API_ENTRY(api_ret);

@@ -11,7 +11,7 @@
 #include "core/api.h"
 #include "core/patch.h"
 
-__public
+cattr_public
 patch_status patch_drop(patch_t handle)
 {
 	API_ENTRY(api_ret);
@@ -26,7 +26,7 @@ bad_ref:
 	API_EXIT(api_ret);
 }
 
-__public
+cattr_public
 patch_status patch_drop_all(void)
 {
 	API_ENTRY(api_ret);

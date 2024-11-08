@@ -13,7 +13,7 @@
 #include "core/dwarf.h"
 #include "core/global.h"
 
-__public
+cattr_public
 patch_status patch_resolve(const char *module, const char *function,
 			   uintptr_t *function_address,
 			   size_t *function_size)

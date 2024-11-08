@@ -4,7 +4,9 @@
  * Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
  */
 
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#  define _GNU_SOURCE
+#endif
 
 #include <assert.h>
 #include <elf.h>
@@ -75,7 +77,7 @@ void nothing(void)
 	asm volatile ("" ::: "memory");
 }
 
-__noinline __noreturn
+cattr_noinline cattr_noreturn
 void f5(void)
 {
 	ENSURE_PATCHABLE;
@@ -85,7 +87,7 @@ void f5(void)
 	exit(EXIT_SUCCESS);
 }
 
-__noinline
+cattr_noinline
 void f4(void)
 {
 	ENSURE_PATCHABLE;
@@ -93,7 +95,7 @@ void f4(void)
 	__builtin_unreachable();
 }
 
-__noinline
+cattr_noinline
 int f3(void)
 {
 	ENSURE_PATCHABLE;
@@ -101,7 +103,7 @@ int f3(void)
 	return 0;
 }
 
-__noinline
+cattr_noinline
 int f2(void)
 {
 	ENSURE_PATCHABLE;
@@ -109,7 +111,7 @@ int f2(void)
 	return f3();
 }
 
-__noinline
+cattr_noinline
 int f1(void)
 {
 	ENSURE_PATCHABLE;
@@ -117,7 +119,7 @@ int f1(void)
 	return f2();
 }
 
-__noinline
+cattr_noinline
 int f0(void)
 {
 	ENSURE_PATCHABLE;

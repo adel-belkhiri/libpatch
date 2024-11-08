@@ -10,7 +10,7 @@
 
 #include "core/api.h"
 
-__public
+cattr_public
 patch_status patch_address(patch_t patch_h, uptr *address)
 {
 	API_ENTRY(api_ret);

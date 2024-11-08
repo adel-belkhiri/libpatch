@@ -11,7 +11,7 @@
 
 #include "core/const.h"
 #include "core/page-allocator.h"
-#include "sys/io.h"
+#include "common/io.h"
 
 static void fill_memfd_name(char *buf, size_t buf_size, const char *name)
 {

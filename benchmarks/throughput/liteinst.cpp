@@ -25,13 +25,6 @@
         exit(EXIT_FAILURE);			\
     })
 
-#define array_size(arr) (sizeof(arr) / sizeof(arr[0]))
-
-static inline uint64_t pow2_padding(uint64_t x, uint64_t p)
-{
-    return (p - (x & (p - 1u))) & (p - 1u);
-}
-
 void empty_probe(void)
 {
 

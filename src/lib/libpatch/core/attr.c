@@ -37,7 +37,7 @@ patch_status patch_attr_init(patch_attr *attr, size_t size)
 		min_size = size;
 	}
 
-	memcpy(&attr->bytes[0], &default_attr, min_size);
+	memcpy(PATCH_ATTR(attr), &default_attr, min_size);
 
 	PATCH_ATTR(attr)->version = min_size;
 

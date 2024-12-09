@@ -13,6 +13,7 @@ struct patch_attr {
 extern struct patch_attr default_attr;
 
 libpatch_static_assert(sizeof(struct patch_attr) == sizeof(patch_attr),
-		       "Bad sizeof struct patch_attr");
+		       "Bad sizeof struct patch_attr",
+		       bad_sizeof_struct_patch_attr);
 
 #endif	/* LIBPATCH_CORE_ATTR_H */

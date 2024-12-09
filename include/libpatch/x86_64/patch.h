@@ -53,7 +53,7 @@
 #define PATCH_REGS_X86_64_EXTENDED             0xffffffffffff0000
 
 /*
- * Extended states.  See MANAGING STATE USING THE XSAVE FEATURE SET in Intel® 64
+ * Extended states.  See MANAGING STATE USING THE XSAVE FEATURE SET in Intel 64
  * and IA-32 Architectures Software Developer's Manual Volume 1: Basic
  * Architecture.
  *
@@ -155,7 +155,8 @@ struct patch_x86_64_legacy {
 } __attribute__((packed));
 
 libpatch_static_assert(512 == sizeof(struct patch_x86_64_legacy),
-		       "Wrong size of fxsave area");
+		       "Wrong size of fxsave area",
+		       wrong_size_of_fxsave_area);
 
 struct patch_x86_64_xsave_header {
 	uint64_t xstate_bv;
@@ -164,7 +165,8 @@ struct patch_x86_64_xsave_header {
 } __attribute__((packed));
 
 libpatch_static_assert(64 == sizeof(struct patch_x86_64_xsave_header),
-		       "Wrong size of xsave header");
+		       "Wrong size of xsave header",
+		       wrong_size_of_xsave_area);
 
 struct patch_x86_64_avx {
 	uint64_t ymm0[4];
@@ -186,7 +188,8 @@ struct patch_x86_64_avx {
 } __attribute__((packed));
 
 libpatch_static_assert(512 == sizeof(struct patch_x86_64_avx),
-		       "Wrong size of xsave avx");
+		       "Wrong size of xsave avx",
+		       wrong_size_of_xsave_avx);
 
 struct patch_x86_64_mpx_bndregs {
 	uint64_t bnd0[2];
@@ -196,7 +199,8 @@ struct patch_x86_64_mpx_bndregs {
 };
 
 libpatch_static_assert(64 == sizeof(struct patch_x86_64_mpx_bndregs),
-		       "Wrong size of xsave mpx bndregs");
+		       "Wrong size of xsave mpx bndregs",
+		       wrong_size_of_xsave_mpx_bndregs);
 
 struct patch_x86_64_mpx_bndcsr {
 	uint64_t bndcfgu;
@@ -204,7 +208,8 @@ struct patch_x86_64_mpx_bndcsr {
 };
 
 libpatch_static_assert(16 == sizeof(struct patch_x86_64_mpx_bndcsr),
-		       "Wrong size of xsave mpx bndcsr");
+		       "Wrong size of xsave mpx bndcsr",
+		       wrong_size_of_xsave_mpx_bndcsr);
 
 struct patch_x86_64_avx512_opmask {
 	uint64_t k0;
@@ -218,7 +223,8 @@ struct patch_x86_64_avx512_opmask {
 };
 
 libpatch_static_assert(64 == sizeof(struct patch_x86_64_avx512_opmask),
-		       "Wrong size of xsave avx512 opmask");
+		       "Wrong size of xsave avx512 opmask",
+		       wrong_size_of_xsave_avx512_opmask);
 
 struct patch_x86_64_avx512_zmm_hi256 {
 	uint64_t zmm0[4];
@@ -240,7 +246,8 @@ struct patch_x86_64_avx512_zmm_hi256 {
 };
 
 libpatch_static_assert(512 == sizeof(struct patch_x86_64_avx512_zmm_hi256),
-		       "Wrong size of xsave avx512 zmm hi256");
+		       "Wrong size of xsave avx512 zmm hi256",
+		       wrong_size_of_xsave_avx512_zmm_hi256);
 
 struct patch_x86_64_avx512_hi16_zmm {
 	uint64_t zmm16[8];
@@ -262,7 +269,8 @@ struct patch_x86_64_avx512_hi16_zmm {
 };
 
 libpatch_static_assert(1024 == sizeof(struct patch_x86_64_avx512_hi16_zmm),
-		       "Wrong size of xsave avx512 hi16 zmm");
+		       "Wrong size of xsave avx512 hi16 zmm",
+		       wrong_size_of_xsave_avx512_hi16_zmm);
 
 /* Not implemented */
 struct patch_x86_64_amx_tilecfg {

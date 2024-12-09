@@ -30,7 +30,8 @@ typedef enum patch_status {
 } patch_status;
 
 libpatch_static_assert(sizeof(enum patch_status) == sizeof(int),
-		       "Wrong assumption about enum patch_status size");
+		       "Wrong assumption about enum patch_status size",
+		       wrong_assumption_about_enum_patch_status_size);
 
 struct patch_error {
 	enum patch_status    code;
@@ -83,7 +84,8 @@ enum patch_location_type {
 };
 
 libpatch_static_assert(sizeof(enum patch_location_type) == sizeof(int),
-		       "Wrong assumption about enum patch_location_type size");
+		       "Wrong assumption about enum patch_location_type size",
+		       wrong_assumption_about_enum_patch_location_type_size);
 
 enum patch_location_direction {
         PATCH_LOCATION_FORWARD,
@@ -91,14 +93,16 @@ enum patch_location_direction {
 };
 
 libpatch_static_assert(sizeof(enum patch_location_direction) == sizeof(int),
-		       "Wrong assumption about enum patch_location_direction size");
+		       "Wrong assumption about enum patch_location_direction size",
+		       wrong_assumption_about_enum_patch_location_direction_size);
 
 enum patch_location_algorithm {
         PATCH_LOCATION_FIRST,
 };
 
 libpatch_static_assert(sizeof(enum patch_location_algorithm) == sizeof(int),
-		       "Wrong assumption about enum patch_location_algorithm size");
+		       "Wrong assumption about enum patch_location_algorithm size",
+		       wrong_assumption_about_enum_patch_location_algorithm_size);
 
 struct patch_location {
         enum patch_location_type      type;
@@ -129,7 +133,8 @@ struct patch_location_result {
 
 libpatch_static_assert(sizeof(struct patch_location_result) ==
 		       2 * sizeof(uintptr_t),
-		       "Wrong size of struct patch_location_result");
+		       "Wrong size of struct patch_location_result",
+		       wrong_size_of_struct_patch_location_result);
 
 struct patch_location_results {
         struct patch_location_result *results;
@@ -163,7 +168,8 @@ enum patch_exec_model_type {
 };
 
 libpatch_static_assert(sizeof(enum patch_exec_model_type) == sizeof(int),
-		       "Wrong assumption about enum patch_exec_model_type size");
+		       "Wrong assumption about enum patch_exec_model_type size",
+		       wrong_assumption_about_enum_patch_exec_model_type_size);
 
 struct patch_exec_model {
         enum patch_exec_model_type type;
@@ -178,7 +184,8 @@ enum patch_state {
 };
 
 libpatch_static_assert(sizeof(enum patch_state) == sizeof(int),
-		       "Wrong assumption about enum patch_state size");
+		       "Wrong assumption about enum patch_state size",
+		       wrong_assumption_about_enum_patch_state_size);
 
 struct patch_canonical_location {
 	const char *module;
@@ -194,7 +201,8 @@ enum patch_option_type {
 };
 
 libpatch_static_assert(sizeof(enum patch_option_type) == sizeof(int),
-		       "Wrong assumption about enum patch_option_type size");
+		       "Wrong assumption about enum patch_option_type size",
+		       wrong_assumption_about_enum_patch_option_type_size);
 
 struct patch_option {
 	union {
@@ -213,14 +221,16 @@ struct patch_option {
 
 libpatch_static_assert(sizeof(struct patch_option) ==
 		       2 * sizeof(uint64_t),
-		       "Wrong sizeof struct patch_option");
+		       "Wrong sizeof struct patch_option",
+		       wrong_sizeof_struct_patch_option);
 
 enum patch_dump_fmt {
 	PATCH_DUMP_FMT_TEXT,
 };
 
 libpatch_static_assert(sizeof(enum patch_dump_fmt) == sizeof(int),
-		       "Wrong assumption about enum patch_dump_fmt size");
+		       "Wrong assumption about enum patch_dump_fmt size",
+		       wrong_assumption_about_enum_patch_dump_fmt_size);
 
 enum patch_trap_policy {
 	PATCH_TRAP_POLICY_ALLOW,
@@ -229,14 +239,16 @@ enum patch_trap_policy {
 };
 
 libpatch_static_assert(sizeof(enum patch_trap_policy) == sizeof(int),
-		       "Wrong assumption about enum patch_trap_policy size");
+		       "Wrong assumption about enum patch_trap_policy size",
+		       wrong_assumption_about_enum_patch_trap_policy_size);
 
 enum patch_abi {
         PATCH_ABI_SYSV,
 };
 
 libpatch_static_assert(sizeof(enum patch_abi) == sizeof(int),
-		       "Wrong assumption about enum patch_abi size");
+		       "Wrong assumption about enum patch_abi size",
+		       wrong_assumption_about_enum_patch_abi_size);
 
 #define LIBPATCH_SIZEOF_PATCH_ATTR		\
 	(sizeof(unsigned int) +			\
@@ -244,16 +256,18 @@ libpatch_static_assert(sizeof(enum patch_abi) == sizeof(int),
 	 sizeof(enum patch_abi) +		\
 	 sizeof(enum patch_state))
 
-typedef union cattr {
+typedef union {
 	char     bytes[LIBPATCH_SIZEOF_PATCH_ATTR];
 	uint64_t align;
 } patch_attr;
 
 libpatch_static_assert(_Alignof(patch_attr) == _Alignof(uint64_t),
-		       "Bad alignment of patch_attr");
+		       "Bad alignment of patch_attr",
+		       bad_alignment_of_patch_attr);
 
 libpatch_static_assert(sizeof(patch_attr) == LIBPATCH_SIZEOF_PATCH_ATTR,
-		       "Bad sizeof of patch_attr");
+		       "Bad sizeof of patch_attr",
+		       bad_sizeof_of_patch_attr);
 
 
 extern patch_status patch_last_error(struct patch_error *error);

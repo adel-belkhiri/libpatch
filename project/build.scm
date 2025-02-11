@@ -200,21 +200,25 @@
              (for-each maybe-build sub-schedule))
            schedule)))))
 
-(define-method (build (this <buildable>))
-  (mkdir-p (dirname (output-of this))))
+(define-generic build)
 
 (define-method (maybe-build (this <buildable>))
+
+  (define (%build)
+    (mkdir-p (dirname (output-of this)))
+    (build this))
+
   (when (enabled? this)
     (let ((inputs (inputs-of this))
           (output (output-of this)))
       (if (not (file-exists? output))
-          (build this)
+          (%build)
           (let ((input-timestamp
                  (apply max (map timestamp-of (map output-of inputs))))
                 (output-timestamp
                  (timestamp-of output)))
             (when (> input-timestamp output-timestamp)
-              (build this)))))))
+              (%build)))))))
 
 (define-method (maybe-build (file <string>))
   (unless (file-exists? file)

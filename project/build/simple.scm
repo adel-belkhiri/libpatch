@@ -15,7 +15,6 @@
 (define-project-class <simple-buildable> (<buildable>))
 
 (define-method (build (this <simple-buildable>))
-  (next-method)
   (let ((inputs (inputs-of this))
         (output (output-of this)))
     (invoke (format #f "GEN\t~a" output)

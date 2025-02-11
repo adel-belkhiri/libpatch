@@ -4,6 +4,8 @@
   #:use-module (ice-9 format)
   #:use-module (ice-9 pretty-print)
   #:use-module (project debugging backtrace)
+  #:use-module (project popen)
+  #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
   #:use-module (srfi srfi-64)
   #:export (run-test))
@@ -155,15 +157,7 @@ current output port is supposed to be redirected to a '.log' file."
   ;; Reset any all signal handlers.
   (restore-signals)
 
-  ;; Some module must be reloaded after the fork to reflect the change in the
-  ;; environment.
-  (define shall-reload
-    '((system foreign-library)))
-
-  (for-each putenv environment)
-
-  ;; Reload modules after mutating the environment.
-  (for-each reload-module (map resolve-module shall-reload)))
+  (for-each putenv environment))
 
 ;;;
 ;;; Entry point.
@@ -220,19 +214,20 @@ current output port is supposed to be redirected to a '.log' file."
         EXIT_SUCCESS
         EXIT_FAILURE)))
 
+;; The tests ought to be ran in another process because of possible crashing.
+;; This is moslty due to segfaults in FFI.
+;;
+;; Since it is possible that Guile has spawned multiple threads, it is unsafe to
+;; use `primitive-fork' to then call `%run-test'.  Instead, create an entirely
+;; new process using `popen' and pass the arguments to apply as an input to
+;; read.
 (define (run-test . args)
-  (let ((cpid (primitive-fork)))
-    (cond
-     ((zero? cpid)
-      (primitive-exit
-       (catch #t
-         (lambda ()
-           (apply %run-test args))
-         (lambda _
-           (primitive-exit EXIT_FAILURE)))))
-     (else
-      (let ((status (cdr (waitpid cpid))))
-        (or
-         (status:exit-val status)
-         (status:term-sig status)
-         (status:stop-sig status)))))))
+  (call-with-input-string (format #f "~s" args)
+    (lambda (input)
+      (popen (readlink "/proc/self/exe")
+             (append
+              (append-map (cut list "-L" <>) %load-path)
+              (list
+               "-c"
+               "(apply (@@ (project test-driver guile) %run-test) (read))"))
+             #:input input))))

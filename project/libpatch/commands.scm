@@ -24,7 +24,8 @@
     libpatch
     libpatch-ftrace
     libpatch-coverage
-    libpatch-integrity)
+    libpatch-integrity
+    libtest)
    benchmarks
    examples
    man-pages

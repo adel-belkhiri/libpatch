@@ -42,100 +42,106 @@
        ("tail-call.c" ())
        ("float.c" ())))))
 
-(define-public test-address
+(define-syntax-rule (libpatch-test-suite fields ...)
   (guile-test-suite
+   fields ...
+   (inputs (list libpatch))))
+
+(define-public test-address
+  (libpatch-test-suite
    (script "tests/test-address.scm")))
 
 (define-public test-asm
-  (guile-test-suite
+  (libpatch-test-suite
+   (inputs (list libtest libpatch))
    (script "tests/test-asm.scm")))
 
 (define-public test-canon
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-canon.scm")))
 
 (define-public test-compile-header
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-compile-header.scm")))
 
 (define-public test-configure
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-configure.scm")))
 
 (define-public test-disable
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-disable.scm")))
 
 (define-public test-disable-all
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-disable-all.scm")))
 
 (define-public test-drop
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-drop.scm")))
 
 (define-public test-drop-all
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-drop-all.scm")))
 
 (define-public test-dwarf
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-dwarf.scm")))
 
 (define-public test-enable
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-enable.scm")))
 
 (define-public test-enable-all
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-enable-all.scm")))
 
 (define-public test-examples
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-examples.scm")))
 
 (define-public test-fini
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-fini.scm")))
 
 (define-public test-ftrace
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-ftrace.scm")))
 
 (define-public test-init
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-init.scm")))
 
 (define-public test-integrity
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-integrity.scm")))
 
 (define-public test-linkage
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-linkage.scm")))
 
 (define-public test-manpages
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-manpages.scm")))
 
 (define-public test-misc
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-misc.scm")))
 
 (define-public test-natives
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-natives.scm")))
 
 (define-public test-resolve
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-resolve.scm")))
 
 (define-public test-states
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-states.scm")))
 
 (define-public test-unwind
-  (guile-test-suite
+  (libpatch-test-suite
    (script "tests/test-unwind.scm")))
 
 (define (all-tests)

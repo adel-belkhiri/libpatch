@@ -213,7 +213,6 @@
                     "-o" output
                     (inputs% this)
                     (libs-of this)))))
-    (mkdir-p (dirname output))
     (invoke
      (format #f "LINK\t~a" output)
      invoke-args)))
@@ -380,7 +379,6 @@
                  (diagnostics-color-flags)
                  "-c" "-o" output input))))
 
-      (mkdir-p (dirname output))
       (invoke (format #f "~a\t~a" invoke-prefix output) invoke-args))))
 
 (define-method (clean! (this <c-object>))

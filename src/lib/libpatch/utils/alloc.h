@@ -74,9 +74,4 @@ static inline void xfree(void *ptr)
 	free(ptr);
 }
 
-#define malloc(...)          static_assert(false, "Use xmalloc")
-#define calloc(...)          static_assert(false, "Use xcalloc")
-#define realloc(...)         static_assert(false, "Use xrealloc")
-#define posix_memalign(...)  static_assert(false, "Use xmemalign")
-
 #endif

@@ -62,6 +62,7 @@
 
 (define-method (build (this <guile-test-suite>)
                       (env <list>))
+  (require (inputs-of this))
   (apply run-test (test-suite-script this)
          #:log-file (output-of this)
          #:trs-file (string-replace-substring (output-of this) ".log" ".trs")

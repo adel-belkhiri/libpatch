@@ -1,6 +1,6 @@
 #!/bin/sh
 #-*-Scheme-*-
-GUILE="$(command -v guile || command -v guile3.0)"
+GUILE="${GUILE:-$(command -v guile || command -v guile3.0)}"
 
 if [ -z "$GUILE" ]; then
 	echo "Missing guile executable."

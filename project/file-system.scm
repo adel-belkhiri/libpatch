@@ -9,6 +9,7 @@
      ((posix) (char-set #\/))
      ((windows) (char-set #\/ #\\)))))
 
+;; From Guix.
 (define (mkdir-p dir)
   (canonicalize-path
    (let loop ((components (string-tokenize dir not-separator))

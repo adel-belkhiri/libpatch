@@ -33,7 +33,6 @@
             output-of
             parallel-jobs
             require
-            require
             reset!
             srcdir
             uninstall!))

@@ -21,6 +21,7 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
  (project configure guess)
  (project configure option)
  (project configure package)
+ (project configure states)
  (project configure template-file)
  (project configure toolchain)
  (project configure variable)
@@ -88,8 +89,6 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
      (package
        (name "liburcu-bp"))
      (package
-       (name "lttng-ust")
-       (required? #f))
      (package
        (name "dyninst")
        (resolver
@@ -106,7 +105,7 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
                     (string-append "-I" (dirname header)))))))
        (required? #f))
      (package
-       (name "liteinst")
+      (name "liteinst")
        (resolver
         (lambda (this)
           (let* ((lib (find-library "libliteinst.so"))

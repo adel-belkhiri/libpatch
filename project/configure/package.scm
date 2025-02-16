@@ -1,6 +1,6 @@
 (define-module (project configure package)
   #:use-module (oop goops)
-  #:use-module (project configure pkg-config)
+  #:use-module (project utils pkg-config)
   #:use-module (project configure variable)
   #:use-module (project oop)
   #:export (<package>

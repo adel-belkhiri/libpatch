@@ -88,35 +88,36 @@
          #:output (or stdout (current-output-port))))
 
 (define* (invoke% header args stdout)
-  (let ((real-args
-         (filter string-not-null?
-                 (append-map
-                  (lambda (arg)
-                    (if (wrapped-string? arg)
-                        (list (unwrap-string arg))
-                        (string-split arg #\space)))
-                  args))))
-    (apply
-     (if (> (parallel-jobs) 1)
-         invoke/parallel
-         invoke/serial)
-     (list
-      header
-      (car real-args)
-      (cdr real-args)
-      stdout))))
+  (apply
+   (if (> (parallel-jobs) 1)
+       invoke/parallel
+       invoke/serial)
+   (list header (car args) (cdr args) stdout)))
+
+(define (sanitize-arguments args)
+  (filter string-not-null?
+          (append-map
+           (lambda (arg)
+             (if (wrapped-string? arg)
+                 (list (unwrap-string arg))
+                 (string-split arg #\space)))
+           (flatten args))))
 
 (define* (invoke header args #:key stdout)
-  (match (invoke% header (flatten args) stdout)
-    ((or (_ . status) status)
-     (unless (and=> (status:exit-val status)
-                    (cut = EXIT_SUCCESS <>))
-       (raise-exception
-        (make-exception
-         (make-build-error)))))))
+  (let ((args (sanitize-arguments args)))
+    (match (invoke% header args stdout)
+      ((or (_ . status) status)
+       (unless (and=> (status:exit-val status)
+                      (cut = EXIT_SUCCESS <>))
+         (raise-exception
+          (make-exception
+           (make-build-error)
+           (make-exception-with-message "Program invokation failed")
+           (make-exception-with-origin header)
+           (make-exception-with-irritants (string-join args " " 'infix)))))))))
 
 ;;; Exceptions.
-(define-exception-type &build-error &error
+(define-exception-type &build-error &external-error
   make-build-error
   build-error?)
 
@@ -167,6 +168,11 @@
       (set! (output-of this)
             (string-append (builddir) "/" output)))))
 
+(define-method (write (this <buildable>) port)
+  (format port "#<<~a> ~a>"
+          (class-of this)
+          (output-of this)))
+
 (define-method (install/strip! (lst <list>))
   (for-each install/strip! lst))
 
@@ -185,19 +191,64 @@
      (cons this (inputs-of this))
      (append-map require (inputs-of this))))))
 
+(define (print-build-errors errors)
+  (format (current-error-port)
+          "Build failed with ~a error~:p:\n\t" (length errors))
+  (for-each
+   (lambda (error)
+     (print-exception (current-error-port) #f
+                      (exception-kind error)
+                      (exception-args error)))
+   errors))
+
+(define (schedule/parallel graphes)
+  (let ((errors
+         (append-map join-thread
+                     (map
+                      (lambda (graph)
+                        (begin-thread
+                         (let/ec return
+                           (vector-for-each
+                            (lambda (_ buildables)
+                              (define threads
+                                (map
+                                 (lambda (buildable)
+                                   (begin-thread
+                                    (with-exception-handler
+                                        (lambda (exn)
+                                          exn)
+                                      (lambda ()
+                                        (maybe-build buildable)
+                                        #f)
+                                      #:unwind? #t)))
+                                 buildables))
+                              (define errors
+                                (filter exception? (map join-thread threads)))
+                              (unless (null? errors)
+                                (return errors)))
+                            graph)
+                           '())))
+                      graphes))))
+    (if (null? errors)
+        #t
+        (begin
+          (print-build-errors errors)
+          #f))))
+
 (define-method (require (stuffs <list>))
   (parameterize ((current-traversal (make-hash-table)))
-    (let* ((graph (append-map require stuffs))
-           (schedule (topological-sort graph identity raise-exception)))
+    (let* ((forest (append-map require stuffs))
+           (graphes (topological-sort forest identity raise-exception)))
       (if (> (parallel-jobs) 1)
-          (vector-for-each
-           (lambda (_ sub-schedule)
-             (par-for-each maybe-build sub-schedule))
-           schedule)
-          (vector-for-each
-           (lambda (_ sub-schedule)
-             (for-each maybe-build sub-schedule))
-           schedule)))))
+          (schedule/parallel graphes)
+          (for-each
+           (lambda (graph)
+             (vector-for-each
+              (lambda (_ buildables)
+                (false-if-exception
+                 (for-each maybe-build buildables)))
+              graph))
+           graphes)))))
 
 (define-generic build)
 

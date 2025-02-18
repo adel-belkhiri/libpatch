@@ -3,6 +3,7 @@
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
   #:use-module (project build)
+  #:use-module (project build test-suite)
   #:use-module (project libpatch build benchmarks)
   #:use-module (project libpatch build bindings)
   #:use-module (project libpatch build examples)
@@ -10,6 +11,7 @@
   #:use-module (project libpatch build man-pages)
   #:use-module (project libpatch build tests)
   #:use-module (project utils environ)
+  #:use-module (ice-9 threads)
   #:export (build-project
             clean-project
             check-project
@@ -39,7 +41,8 @@
   (clean! (every-outputs)))
 
 (define (check test environment)
-  (build test environment))
+  (parameterize ((current-testing-environment environment))
+    (require (list test))))
 
 (define +pre-inst-env+
   (list
@@ -57,9 +60,8 @@
                          (string-append conf:builddir "/src/bin"))))
 
 (define* (check-project #:optional (environment +pre-inst-env+))
-  (if (zero? (fold logior EXIT_SUCCESS (map (cut check <> environment) (all-tests))))
-      EXIT_SUCCESS
-      EXIT_FAILURE))
+  (parameterize ((current-testing-environment environment))
+    (require (all-tests))))
 
 (define +inst-env+
   (list

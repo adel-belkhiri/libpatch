@@ -1,12 +1,10 @@
-(define-module (project file-system search)
+(define-module (project file-system find)
   #:use-module (ice-9 control)
   #:use-module (ice-9 exceptions)
-  #:use-module (project progress)
   #:use-module (project utils colors)
   #:use-module (srfi srfi-26)
   #:use-module (system base target)
   #:export (find-binary
-            find-binary/progress
             find-header
             find-library
             find-guile-module))
@@ -99,19 +97,7 @@
            "Could not find required binary."))))
       binary)))
 
-(define (find-binary/progress name . rest)
-  (with-nest-progress
-   ("looking for ~a" name)
-   (let ((found (apply find-binary name rest)))
-     (if found
-         (progress "~a ~a -> ~a"
-                   (colorize-string "OK" %found-color)
-                   name
-                   (colorize-string found %file-color))
-         (progress "~a ~a"
-                   (colorize-string "NO" %missing-color)
-                   name))
-     found)))
+
 
 (define (%find-guile-module module)
   (let ((suffix (module-filename module)))

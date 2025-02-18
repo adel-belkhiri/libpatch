@@ -1,5 +1,4 @@
 (define-module (project configure variable)
-  #:use-module (ice-9 match)
   #:use-module (oop goops)
   #:use-module (project configure guess)
   #:use-module (project oop)
@@ -10,6 +9,24 @@
             variable-name
             variable-value
             set-variable-value!))
+
+;;; Commentary:
+;;;
+;;; Variables are simple name/value pairs.  They are meant to be exported as the
+;;; configuration for external tools.
+;;;
+;;; A variable default value can be anything.  However, note the following two special cases:
+;;;
+;;;   1. Delayed variables are variables that have a value wrapped with a
+;;;   `delay' form.  This is useful if the default value of the variable has a
+;;;   side effect, like logging progress.  The value will be forced on its first
+;;;   access.
+;;;
+;;;   2. Procedures should always have the #:allow-other-keys in their
+;;;   definition.  This is because the default configuration driver will pass
+;;;   extra arguments to the procedures.  For example, the list of packages.
+;;;
+;;; Code:
 
 (define-project-class <variable> ()
   (name
@@ -31,6 +48,7 @@
 (define-method (set-variable-value! (var <variable>) (value <top>))
   (set! (variable-value% var) value))
 
+;;; These are the reflection of the %standar-directory-options.
 (define %standard-directory-variables
   (let* ((prefix
           (variable

@@ -4,7 +4,7 @@
   #:use-module (ice-9 format)
   #:use-module (ice-9 pretty-print)
   #:use-module (project debugging backtrace)
-  #:use-module (project popen)
+  #:use-module (project subprocess)
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
   #:use-module (srfi srfi-64)
@@ -88,7 +88,7 @@ current output port is supposed to be redirected to a '.log' file."
            (result  (cut assq-ref results <>)))
       (unless brief?
         ;; Display the result of each test case on the console.
-        (format out-port "~A: ~A - ~A: ~A~%"
+        (format out-port "~A: ~A - ~A: ~A~%~!"
                 (result->string (test-result-kind runner) #:colorize? colorize?)
                 (basename test-name)
                 (test-runner-group-path runner)
@@ -153,14 +153,14 @@ current output port is supposed to be redirected to a '.log' file."
    (isatty? (current-output-port))))
 
 (define (setup-test-environment environment)
-
-  ;; Reset any all signal handlers.
+  ;; Reset all signal handlers.
   (restore-signals)
 
+  ;; Setup environment before any thread is created.
   (for-each putenv environment))
 
 ;;;
-;;; Entry point.
+;;; Subprocess entry point.
 ;;;
 (define* (%run-test test-name
                     #:key
@@ -218,16 +218,7 @@ current output port is supposed to be redirected to a '.log' file."
 ;; This is moslty due to segfaults in FFI.
 ;;
 ;; Since it is possible that Guile has spawned multiple threads, it is unsafe to
-;; use `primitive-fork' to then call `%run-test'.  Instead, create an entirely
-;; new process using `popen' and pass the arguments to apply as an input to
-;; read.
+;; use `primitive-fork' to then call `%run-test'.  Instead, apply the arguments
+;; to a subprocess.
 (define (run-test . args)
-  (call-with-input-string (format #f "~s" args)
-    (lambda (input)
-      (popen (readlink "/proc/self/exe")
-             (append
-              (append-map (cut list "-L" <>) %load-path)
-              (list
-               "-c"
-               "(apply (@@ (project test-driver guile) %run-test) (read))"))
-             #:input input))))
+  (apply-in-subprocess (project test-driver guile) %run-test args))

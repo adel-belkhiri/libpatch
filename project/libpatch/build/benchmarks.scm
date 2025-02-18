@@ -39,7 +39,7 @@
         (output (string-append directory "/for-base")))))
     (generate-dyninst?
      ;; For Dyninst.
-     (let ((source (string-append directory "/base.c")))
+     (let ((source (string-append directory "/dyninst.c")))
        (c-binary
         (enabled? (and conf:build-benchmarks conf:has-dyninst))
         (inputs (cons source extra-inputs))
@@ -48,7 +48,7 @@
         (libs extra-libs)
         (output (string-append directory "/for-dyninst"))))
      ;; Dyninst driver.
-     (let ((source (string-append directory "/dyninst.cpp")))
+     (let ((source (string-append directory "/dyninst-driver.cpp")))
        (c++-binary
         (enabled? (and conf:build-benchmarks conf:has-dyninst))
         (inputs (list source))
@@ -59,7 +59,7 @@
         (output (string-drop-right source 4)))))
     (generate-gdb?
      ;; For GDB.
-     (let ((source (string-append directory "/base.c")))
+     (let ((source (string-append directory "/gdb.c")))
        (c-binary
         (enabled? (and conf:build-benchmarks conf:has-gdb-inproctrace))
         (inputs (cons source extra-inputs))

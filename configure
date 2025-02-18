@@ -3,8 +3,8 @@
 GUILE="${GUILE:-$(command -v guile || command -v guile3.0)}"
 
 if [ -z "$GUILE" ]; then
-	echo "Missing guile executable."
-	exit 1
+echo "Missing guile executable."
+exit 1
 fi
 
 DIR=$(dirname "$0")
@@ -17,16 +17,18 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
  (ice-9 exceptions)
  (ice-9 match)
  (project configure)
- (project configure config-file)
+ (project configure config-file c)
+ (project configure config-file guile)
  (project configure guess)
  (project configure option)
- (project configure package)
+ (project configure progress)
  (project configure states)
  (project configure template-file)
- (project configure toolchain)
+ (project configure toolchain c)
  (project configure variable)
- (project file-system search)
- (project progress)
+ (project configure find)
+ (project package)
+ (project package c)
  (project utils colors)
  (srfi srfi-1)
  (srfi srfi-26)
@@ -69,7 +71,7 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
 (define (support-flags? . flags)
   (lambda* (#:key variables #:allow-other-keys)
     (apply
-     toolchain-support-flags?
+     c-toolchain-support-flags?
      (variable-value (assoc-ref variables "CC"))
      flags)))
 
@@ -79,46 +81,48 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
    (arguments (cdr (program-arguments)))
    (packages
     (list
-     (package
-       (name "capstone"))
-     (package
-       (name "libdw")
-       (minimum-version "0.158"))
-     (package
-       (name "libolx"))
-     (package
-       (name "liburcu-bp"))
-     (package
-     (package
-       (name "dyninst")
-       (resolver
-        (lambda (this)
-          (let* ((lib (find-library "libdyninstAPI.so"))
-                 (header (find-header "BPatch.h"))
-                 (exists? (and lib header #t)))
-            (set! (package-exists? this) exists?)
-            (when exists?
-              (set! (package-libs-only-l this) "-ldyninstAPI")
-              (set! (package-libs-only-L this)
-                    (string-append "-L" (dirname lib)))
-              (set! (package-cflags-only-I this)
-                    (string-append "-I" (dirname header)))))))
-       (required? #f))
-     (package
+     (c-package
+      (name "capstone"))
+     (c-package
+      (name "libdw")
+      (minimum-version "0.158"))
+     (c-package
+      (name "libolx"))
+     (c-package
+      (name "liburcu-bp"))
+     (c-package
+      (name "lttng-ust")
+      (required? #f))
+     (c-package
+      (name "dyninst")
+      (resolver
+       (lambda (this)
+         (let* ((lib (find-library "libdyninstAPI.so"))
+                (header (find-header "BPatch.h"))
+                (exists? (and lib header #t)))
+           (set! (package-exists? this) exists?)
+           (when exists?
+             (set! (c-package-libs-only-l this) "-ldyninstAPI")
+             (set! (c-package-libs-only-L this)
+                   (string-append "-L" (dirname lib)))
+             (set! (c-package-cflags-only-I this)
+                   (string-append "-I" (dirname header)))))))
+      (required? #f))
+     (c-package
       (name "liteinst")
-       (resolver
-        (lambda (this)
-          (let* ((lib (find-library "libliteinst.so"))
-                 (header (find-header "liteinst.hpp"))
-                 (exists? (and lib header #t)))
-            (set! (package-exists? this) exists?)
-            (when exists?
-              (set! (package-libs-only-l this) "-lliteinst")
-              (set! (package-libs-only-L this)
-                    (string-append "-L" (dirname lib)))
-              (set! (package-cflags-only-I this)
-                    (string-append "-I" (dirname header)))))))
-       (required? #f))))
+      (resolver
+       (lambda (this)
+         (let* ((lib (find-library "libliteinst.so"))
+                (header (find-header "liteinst.hpp"))
+                (exists? (and lib header #t)))
+           (set! (package-exists? this) exists?)
+           (when exists?
+             (set! (c-package-libs-only-l this) "-lliteinst")
+             (set! (c-package-libs-only-L this)
+                   (string-append "-L" (dirname lib)))
+             (set! (c-package-cflags-only-I this)
+                   (string-append "-I" (dirname header)))))))
+      (required? #f))))
    (variables
     (append
      (list
@@ -130,8 +134,8 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
        (value
         (delay
           (or
-           (find-binary/progress "guile")
-           (find-binary/progress "guile3.0")
+           (find-binary "guile")
+           (find-binary "guile3.0")
            (push-error!
             (make-exception
              (make-external-error)
@@ -143,8 +147,8 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
        (value
         (delay
           (or
-           (find-binary/progress "guild")
-           (find-binary/progress "guild3.0")
+           (find-binary "guild")
+           (find-binary "guild3.0")
            (push-error!
             (make-exception
              (make-external-error)
@@ -178,22 +182,22 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
       (variable
        (name "build-manpages")
        (value
-        (delay (and (find-binary/progress "emacs") #t))))
+        (delay (and (find-binary "emacs") #t))))
       (variable
        (name "has-man")
        (value
-        (delay (and (find-binary/progress "man") #t))))
+        (delay (and (find-binary "man") #t))))
       (variable
        (name "manpages-source-highlight")
        (value
-        (delay (and (find-binary/progress "source-highlight") #t))))
+        (delay (and (find-binary "source-highlight") #t))))
       (variable
        (name "has-dyninst")
        (value has-dyninst?))
       (variable
        (name "has-gdb-inproctrace")
        (value (delay
-                (and (find-binary/progress "gdb")
+                (and (find-binary "gdb")
                      (find-library "libinproctrace.so")))))
       (variable
        (name "has-liteinst")
@@ -201,7 +205,7 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
       (variable
        (name "has-csmith")
        (value
-        (delay (and (find-binary/progress "csmith") #t))))
+        (delay (and (find-binary "csmith") #t))))
       (variable
        (name "csmith-include-directory")
        (value
@@ -279,7 +283,7 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
      (c-config-file
       (path ".config.h")
       (namespace "CONFIG_"))
-     (scm-config-file
+     (guile-config-file
       (path "config.scm")
       (namespace "config"))))
    (status-file

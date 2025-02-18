@@ -1,9 +1,19 @@
-(define-module (project configure toolchain)
-  #:use-module (project popen)
+(define-module (project configure toolchain c)
+  #:use-module (project io)
+  #:use-module (project subprocess)
   #:use-module (srfi srfi-26)
-  #:export (toolchain-support-flags?))
+  #:export (c-toolchain-support-flags?))
 
-(define (toolchain-support-flags? toolchain . flags)
+;;; Commentary:
+;;;
+;;; Some C toolchain helpers to detect features.
+;;;
+;;; Code:
+
+;;; Determine if TOOLCHAIN supports all the FLAGS.
+;;;
+;;; This works by compiling a dummy program.
+(define (c-toolchain-support-flags? toolchain . flags)
   (call-with-input-string "int main() { return 0; }"
     (lambda (c-program)
       (and=> (status:exit-val

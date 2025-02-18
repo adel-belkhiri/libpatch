@@ -4,7 +4,56 @@
   #:use-module (srfi srfi-1)
   #:export (<project-class>
             object-source-origin
-            define-project-class))
+            define-project-class
+            %not-initialized
+            type-or-uninitialized?
+            unitialized?
+            list-of?))
+
+;;; Commentary:
+;;;
+;;; Definition of the main class <project-class> from which all other classes
+;;; inherit.
+;;;
+;;; The main usage of this class is to generate syntax transformers for new classes:
+;;;
+;;;   - Constructor with Guix like syntax for fields instead of keywords
+;;;
+;;;   - Predicate
+;;;
+;;;   - Type check object slots as defined by the class
+;;;
+;;; Also, objects created from a class that inherit from <project-class> will
+;;; percolate an origin attribute.  This is meaningful for debugging purpose.
+;;;
+;;; Code:
+
+
+;;; Field can be left uninitialized by passing this value to #:init-value in the
+;;; field definition.
+(define %not-initialized
+  (list 'not-initialized))
+
+(define (unitialized? this)
+  (eq? this %not-initialized))
+
+;;; Either the slot respect TYPE? or is not initialized.
+(define (type-or-uninitialized? type?)
+  (lambda (this)
+    (or (type? this) (unitialized? this))))
+
+;;; Is the slot a list of TYPE?.
+(define (list-of? type?)
+  (define (pred this)
+    (cond
+     ((type? this) #t)
+     ((pair? this)
+      (and (type? (car this))
+           (pred (cdr this))))
+     ((null? this)
+      #t)
+     (else #f)))
+  pred)
 
 (define current-source (make-parameter '()))
 

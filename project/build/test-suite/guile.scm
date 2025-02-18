@@ -3,12 +3,13 @@
   #:use-module (ice-9 string-fun)
   #:use-module (oop goops)
   #:use-module (project build)
+  #:use-module (project build test-suite)
   #:use-module (project oop)
   #:use-module (project test-driver guile)
   #:export (<guile-test-suite>
             guile-test-suite))
 
-(define-project-class <guile-test-suite> (<buildable>)
+(define-project-class <guile-test-suite> (<testable>)
   (script
    #:accessor test-suite-script
    #:init-value #f
@@ -57,14 +58,10 @@
   (set! (inputs-of this)
                (cons (test-suite-script this) (inputs-of this))))
 
-(define-method (build (this <guile-test-suite>))
-  (build this '()))
-
-(define-method (build (this <guile-test-suite>)
+(define-method (check (this <guile-test-suite>)
                       (env <list>))
-  (require (inputs-of this))
   (apply run-test (test-suite-script this)
          #:log-file (output-of this)
          #:trs-file (string-replace-substring (output-of this) ".log" ".trs")
-         #:environment env
+         #:environment (current-testing-environment)
          (test-suite-options this)))

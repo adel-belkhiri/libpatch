@@ -1,8 +1,7 @@
-(define-module (project configure pkg-config)
-  #:use-module (project popen)
+(define-module (project utils pkg-config)
+  #:use-module (project subprocess)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
-  #:use-module (ice-9 popen)
   #:use-module (ice-9 textual-ports)
   #:use-module (srfi srfi-26)
   #:export (modversion
@@ -16,6 +15,14 @@
             cflags-only-other
             exists?))
 
+;;; Commentary:
+;;;
+;;; Thin wrappers around `pkg-config'.
+;;;
+;;; FIXME: Parse .pc files in Guile instead.
+;;;
+;;; Code:
+
 (define (pkg-config . args)
   (match (list (pipe) (pipe))
     (((out . output) (err . error))
@@ -25,8 +32,8 @@
          (let ((status (popen
                         "pkg-config"
                         args
-                         #:output output
-                         #:error error)))
+                        #:output output
+                        #:error error)))
            (close output)
            (close error)
            (if (and=> (status:exit-val status)

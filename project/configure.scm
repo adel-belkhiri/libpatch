@@ -7,12 +7,12 @@
   #:use-module (project configure config-file)
   #:use-module (project configure guess)
   #:use-module (project configure option)
-  #:use-module (project configure package)
+  #:use-module (project configure progress)
   #:use-module (project configure states)
   #:use-module (project configure template-file)
   #:use-module (project configure variable)
   #:use-module (project oop)
-  #:use-module (project progress)
+  #:use-module (project package)
   #:use-module (project utils colors)
   #:use-module (project utils environ)
   #:use-module (project utils version)
@@ -24,11 +24,11 @@
             configuration
             configuration-unique-file
             configuration-arguments
+            configuration-config-files
             configuration-packages
             configuration-variables
             configuration-options
             configuration-templates
-            configuration-config-files
             configuration-status-file
             configure))
 
@@ -67,7 +67,7 @@
    #:getter configuration-config-files
    #:init-value '()
    #:init-keyword #:config-files
-   #:type list?)
+   #:type (list-of? config-file?))
   (status-file
    #:getter configuration-status-file
    #:init-value "config.status"
@@ -80,6 +80,7 @@
   (call-with-output-file path
     (cut format <> "\
 #!/bin/sh
+# This file is auto-generated.
 [ \"$#\" == \"0\" ] && exec -c $0 \"\"
 ~{export ~a\n~}
 exec ~a~{ '~a'~}
@@ -115,12 +116,11 @@ exec ~a~{ '~a'~}
    ("exporting ~a configuration file~:p" (length configurations))
    (for-each
     (lambda (conf)
-      (prepare-export conf)
       (progress "~a"
                 (colorize-string
-                 (port-filename (config-file-port conf))
+                 (config-file-path conf)
                  %file-color))
-      (export-config variables conf))
+      (variables=>config-file variables conf))
     configurations)))
 
 (define (longest-string lst n)
@@ -255,68 +255,69 @@ VAR=VALUE.  See below for descriptions of some of the useful variables.
    ("resolving ~a packages" (length packages))
    (for-each
     (lambda (pkg)
-      (resolve pkg)
-      (cond
-       ((package-exists? pkg)
-        (progress "~a ~a (~a)"
-                  (colorize-string "OK" %found-color)
+      (with-nest-progress ("~a" (package-name pkg))
+          (resolve! pkg)
+        (cond
+         ((package-exists? pkg)
+          (progress "~a ~a (~a)"
+                    (colorize-string "OK" %found-color)
+                    (package-name pkg)
+                    (or (package-version pkg) "???"))
+          (let ((version (package-version pkg))
+                (min-version (package-minimum-version pkg)))
+            (cond
+             ((and min-version version (string-version<? version min-version)
+                   (push-error!
+                    (make-exception
+                     (make-error)
+                     (make-exception-with-origin
+                      (list
+                       (package-name pkg)
+                       (object-source-origin pkg)))
+                     (make-exception-with-irritants
+                      `((minimum . ,min-version)
+                        (have    . ,version)))
+                     (make-exception-with-message
+                      "Bad version of package")))))
+             ((and min-version (not version))
+              (push-error!
+               (make-exception
+                (make-error)
+                (make-exception-with-origin
+                 (list
                   (package-name pkg)
-                  (or (package-version pkg) "???"))
-        (let ((version (package-version pkg))
-              (min-version (package-minimum-version pkg)))
-          (cond
-           ((and min-version version (string-version<? version min-version)
-                 (push-error!
-                  (make-exception
-                   (make-error)
-                   (make-exception-with-origin
-                    (list
-                     (package-name pkg)
-                     (object-source-origin pkg)))
-                   (make-exception-with-irritants
-                    `((minimum . ,min-version)
-                      (have    . ,version)))
-                   (make-exception-with-message
-                    "Bad version of package")))))
-           ((and min-version (not version))
-            (push-error!
-             (make-exception
-              (make-error)
-              (make-exception-with-origin
-               (list
-                (package-name pkg)
-                (object-source-origin pkg)))
-              (make-exception-with-irritants
-               `((minimum . ,min-version)
-                 (have    . "???")))
-              (make-exception-with-message
-               "Bad version of package"))))
-           (else
-            #t))))
-       ((package-required? pkg)
-        (progress "~a ~a"
-                  (colorize-string "NO" %required-color)
-                  (package-name pkg))
-        (push-error!
-         (make-exception
-          (make-error)
-          (make-exception-with-origin
-           (object-source-origin pkg))
-          (make-exception-with-irritants (package-name pkg))
-          (make-exception-with-message
-           "Missing required package"))))
-       (else
-        (progress "~a ~a"
-                  (colorize-string "NO" %missing-color)
-                  (package-name pkg))
-        (push-error!
-         (make-exception
-          (make-warning)
-          (make-exception-with-origin
-           (object-source-origin pkg))
-          (make-exception-with-irritants (package-name pkg))
-          (make-exception-with-message
-           "Missing optional package"))))))
+                  (object-source-origin pkg)))
+                (make-exception-with-irritants
+                 `((minimum . ,min-version)
+                   (have    . "???")))
+                (make-exception-with-message
+                 "Bad version of package"))))
+             (else
+              #t))))
+         ((package-required? pkg)
+          (progress "~a ~a"
+                    (colorize-string "NO" %required-color)
+                    (package-name pkg))
+          (push-error!
+           (make-exception
+            (make-error)
+            (make-exception-with-origin
+             (object-source-origin pkg))
+            (make-exception-with-irritants (package-name pkg))
+            (make-exception-with-message
+             "Missing required package"))))
+         (else
+          (progress "~a ~a"
+                    (colorize-string "NO" %missing-color)
+                    (package-name pkg))
+          (push-error!
+           (make-exception
+            (make-warning)
+            (make-exception-with-origin
+             (object-source-origin pkg))
+            (make-exception-with-irritants (package-name pkg))
+            (make-exception-with-message
+             "Missing optional package")))))))
     packages)))
 
 (define (progress-exception exn)
@@ -406,8 +407,7 @@ VAR=VALUE.  See below for descriptions of some of the useful variables.
                                                     (cons (package-name pkg) pkg))
                                                   packages)
                                  #:variables ,all-raw-variables))))
-                        (parameterize ((current-srcdir (assoc-ref all-variables "srcdir"))
-                                       (current-builddir (assoc-ref all-variables "builddir")))
+                        (parameterize ((current-srcdir (assoc-ref all-variables "srcdir")))
                           (must-exists! unique-file (current-srcdir))
                           (create-templates templates all-variables)
                           (export-configurations all-variables config-files))

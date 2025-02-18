@@ -1,8 +1,6 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;
 ;; Adapted from guix/colors.scm
-;;
-;; Copyright (c) 2022 Olivier Dion <olivier-dion@proton.me>
 
 (define-module (project utils colors)
   #:use-module (ice-9 match)

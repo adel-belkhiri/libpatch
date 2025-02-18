@@ -2,6 +2,25 @@
   #:export (cond-list
             flatten))
 
+;;; Commentary:
+;;;
+;;; Simple list utilities.
+;;;
+;;; Code:
+
+;;; Append extra elements to BASE-LIST depending on conditions.
+;;;
+;;; Example:
+;;;
+;;;  (cond-list
+;;;      '(1 2 3)
+;;;    ((number? 4)
+;;;     4 5 6)
+;;;     ((number? "4")
+;;;      "4" "5" "6"))
+;;;
+;;;   => (1 2 3 4 5 6)
+;;;
 (define-syntax-rule (cond-list base-list (condition extra-elements ...) ...)
   (append
    base-list
@@ -19,5 +38,10 @@
                    ((pair? elem) (%flatten elem new-lst))
                    (else (cons elem new-lst)))))))
 
-(define (flatten lst)
-  (reverse (%flatten lst '())))
+;;; Flatten LIST.
+;;;
+;;; Example:
+;;;
+;;;   (flatten '(1 ((2) (((((3)))))))) => (1 2 3)
+(define (flatten list)
+  (reverse (%flatten list '())))

@@ -1,8 +1,6 @@
 (define-module (project configure option)
   #:use-module (ice-9 exceptions)
-  #:use-module (ice-9 match)
   #:use-module (oop goops)
-  #:use-module (project configure guess)
   #:use-module (project configure variable)
   #:use-module (project oop)
   #:export (<option>
@@ -12,6 +10,21 @@
             option-synopsis
             option-switch
             option-action))
+
+;;; Commentary:
+;;;
+;;; Options are defined by the developer so that users can tweak the
+;;; configuration of the project from the CLI.
+;;;
+;;; Options are meant to mutate variable value.
+;;;
+;;; An option as a switch, an action and a synopsis.
+;;;
+;;; The synopsis is used to describe the option to end users.  The switch is a
+;;; string that will be used for parsing the command line arguments.  The action
+;;; is a procedure to be called whenever the option is passed on the CLI.
+;;;
+;;; Code:
 
 (define-project-class <option> ()
   (switch
@@ -45,6 +58,10 @@
               (make-exception-with-message
                "Unknown variable")))))))))
 
+;;; These are standard directory options as mandated by the GNU project.
+;;;
+;;; They are stored in a single list variable.  It is intend for the user to
+;;; append to this list their options.
 (define %standard-directory-options
   (map
    make-standard-option

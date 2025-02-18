@@ -1,11 +1,20 @@
-;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;
-;;; Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
-
 (define-module (project utils glob)
   #:use-module (srfi srfi-26)
   #:export (compile-glob-pattern
             match-glob))
+
+;;; Commentary:
+;;;
+;;; Simple glob pattern matching.
+;;;
+;;; `compile-glob-pattern' can be used to compile a pattern.  The resulting
+;;; procedure takes a single argument and returns #t if it matched the pattern,
+;;; otherwise #f.
+;;;
+;;; `match-glob' can be used to match a string to multiple pattern, hiding away
+;;; the details of the compilation.
+;;;
+;;; Code:
 
 (define (make-node match next)
   (lambda (string)
@@ -52,6 +61,12 @@
                      (make-prefix-match (car lst))
                      (map make-contains-match (cdr lst))))))))))
 
+;;; Example:
+;;;
+;;;  (match-glob path
+;;;    (("*.c" "*.h") (handle-c-file path))
+;;;    (("*.cc" "*.hpp") (handle-c++-file path))
+;;;    (else (handle-unknown-file path)))
 (define-syntax match-glob
   (syntax-rules (else)
     ((_ string ((pattern ...) expr expr* ...) ... (else eexpr eexpr* ...))

@@ -13,7 +13,7 @@
   #:use-module (project file-system)
   #:use-module (project graph sort)
   #:use-module (project oop)
-  #:use-module (project popen)
+  #:use-module (project subprocess)
   #:use-module (project utils list)
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
@@ -21,6 +21,7 @@
   #:use-module (srfi srfi-9)
   #:use-module (system base compile)
   #:export (<buildable>
+            always-build?
             build
             builddir
             clean!
@@ -149,6 +150,9 @@
    #:init-value #t
    #:init-keyword #:enabled?))
 
+(define-method (always-build? (this <buildable>))
+  #f)
+
 (define-method (initialize (this <buildable>) initargs)
   (next-method)
 
@@ -201,6 +205,24 @@
                       (exception-args error)))
    errors))
 
+;;; This is really not the best scheduler you will see in your lifetime.  But
+;;; hey, it works.
+;;;
+;;; Not only is this primitive scheduler spawning a lots of thread, it does not
+;;; even honor the (parallel-jobs) parameter.
+;;;
+;;; Using (ice-9 futures) is a no go because it will either deadlock, or starve
+;;; the threads because of waiting on subprocesses.
+;;;
+;;; Using (fibers) is a no go because it it not in main Guile.  Furthermore,
+;;; Fibers does not support waiting on PID, so the same starvation for waiting
+;;; on subprocesses will happen.
+;;;
+;;; There is one possibility to have something better than this primitive
+;;; scheduling, and that is (parallel), which could be merged onto this project.
+;;; However, (parallel) does not support PID for the moment and rely on libev.
+;;; If PID could be supported and epoll(2) is used directly instead of libev,
+;;; then (parallel) could be used.
 (define (schedule/parallel graphes)
   (let ((errors
          (append-map join-thread
@@ -235,20 +257,23 @@
           (print-build-errors errors)
           #f))))
 
+(define (schedule/serial graphes)
+  (for-each
+   (lambda (graph)
+     (vector-for-each
+      (lambda (_ buildables)
+        (false-if-exception
+         (for-each maybe-build buildables)))
+      graph))
+   graphes))
+
 (define-method (require (stuffs <list>))
   (parameterize ((current-traversal (make-hash-table)))
     (let* ((forest (append-map require stuffs))
            (graphes (topological-sort forest identity raise-exception)))
       (if (> (parallel-jobs) 1)
           (schedule/parallel graphes)
-          (for-each
-           (lambda (graph)
-             (vector-for-each
-              (lambda (_ buildables)
-                (false-if-exception
-                 (for-each maybe-build buildables)))
-              graph))
-           graphes)))))
+          (schedule/serial graphes)))))
 
 (define-generic build)
 
@@ -259,16 +284,18 @@
     (build this))
 
   (when (enabled? this)
-    (let ((inputs (inputs-of this))
-          (output (output-of this)))
-      (if (not (file-exists? output))
-          (%build)
-          (let ((input-timestamp
-                 (apply max (map timestamp-of (map output-of inputs))))
-                (output-timestamp
-                 (timestamp-of output)))
-            (when (> input-timestamp output-timestamp)
-              (%build)))))))
+    (if (always-build? this)
+        (%build)
+        (let ((inputs (inputs-of this))
+              (output (output-of this)))
+          (if (not (file-exists? output))
+              (%build)
+              (let ((input-timestamp
+                     (apply max (map timestamp-of (map output-of inputs))))
+                    (output-timestamp
+                     (timestamp-of output)))
+                (when (> input-timestamp output-timestamp)
+                  (%build))))))))
 
 (define-method (maybe-build (file <string>))
   (unless (file-exists? file)

@@ -5,7 +5,8 @@
   #:use-module (project oop)
   #:use-module (project build)
   #:use-module (project file-system)
-  #:use-module (project popen)
+  #:use-module (project io)
+  #:use-module (project subprocess)
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
   #:export (<guile-module>

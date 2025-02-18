@@ -6,7 +6,7 @@
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
   #:use-module (srfi srfi-64)
-  #:use-module (project file-system search)
+  #:use-module (project file-system find)
   #:use-module (project libpatch tools invoke)
   #:use-module (project libpatch tools list-symbols))
 

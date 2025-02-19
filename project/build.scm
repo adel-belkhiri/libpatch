@@ -28,10 +28,11 @@
             inputs-of
             install!
             install-location
-            make-build-error
-            make-wrapped-string
+            install-permissions
             install/strip!
             invoke
+            make-build-error
+            make-wrapped-string
             output-of
             parallel-jobs
             require
@@ -324,25 +325,34 @@
 
 
 ;;; Install methods.
-(define-method (install! (file <string>) (into-directory <string>))
+(define-method (install-permissions (this <buildable>))
+  #o444)
+
+(define-method (install! (file <string>) (into-directory <string>) (permission <number>))
   (if (file-exists? file)
       (let ((target (string-append into-directory "/"
                                    (basename file))))
         (mkdir-p into-directory)
         (format (current-output-port) "\tINSTALL\t~a\n" target)
-        (copy-file file target))
+        (copy-file file target)
+        (chmod target permission))
       (&missing-file! file)))
+
+(define-method (install! (this <string>) (into-directory <string>))
+  (install! this into-directory #o444))
 
 (define-method (install! (this <buildable>))
   (and=> (and (enabled? this) (output-of this))
          (lambda (output)
-           (install! output (install-location this)))))
+           (install! output
+                     (install-location this)
+                     (install-permissions this)))))
 
 (define-method (install! (stuffs <list>))
   (for-each install! stuffs))
 
-(define-method (install! (stuffs <list>) (into-directory <string>))
-  (for-each (cut install! <> into-directory) stuffs))
+(define-method (install! (stuffs <list>) (into-directory <string>) (permissions <number>))
+  (for-each (cut install! <> into-directory permissions) stuffs))
 
 
 ;;; Uinstall methods.

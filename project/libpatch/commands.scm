@@ -91,9 +91,12 @@
 (define* (install-project #:key strip? (install! install!))
 
   (define (install-binaries)
-    (install! "src/bin/patch-coverage" conf:bindir)
-    (install! "src/bin/patch-ftrace" conf:bindir)
-    (install! "src/bin/patch-integrity" conf:bindir))
+    (install!
+     '("src/bin/patch-coverage"
+       "src/bin/patch-ftrace"
+       "src/bin/patch-integrity")
+     conf:bindir
+     #o555))
 
   (define (install-libraries)
 
@@ -102,7 +105,6 @@
             libpatch-coverage
             libpatch-ftrace
             libpatch-integrity))
-
 
     (if strip?
         (install/strip! libraries)
@@ -124,10 +126,12 @@
       (source-file "/include/libpatch/compat.h")
       (source-file "/include/libpatch/patch.h")
       (source-file "/include/libpatch/patch.hpp"))
-     libpatch-includedir)
+     libpatch-includedir
+     #o444)
 
-    (install! (source-file "/include/libpatch/x86_64/patch.h")
-              libpatch-includedir/arch))
+    (install!
+     (source-file "/include/libpatch/x86_64/patch.h")
+     libpatch-includedir/arch))
 
   (define (install-documentation)
     (install! man-pages))

@@ -426,6 +426,9 @@
      (toolchain (toolchain-of bin))
      (pic? (c-binary-library? bin)))))
 
+(define-method (install-permissions (this <c-binary>))
+  #o555)
+
 (define-method (install/strip! (this <c-binary>))
   (install! this)
   (let ((target (string-append (install-location this) "/"

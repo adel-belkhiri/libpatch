@@ -28,6 +28,7 @@
             inputs-of
             install!
             install-location
+            make-build-error
             make-wrapped-string
             install/strip!
             invoke

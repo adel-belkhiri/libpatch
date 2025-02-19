@@ -1,5 +1,6 @@
 (define-module (project build test-suite)
-  #:use-module (ice-9 threads)
+  #:use-module (ice-9 exceptions)
+  #:use-module ((ice-9 threads) #:select (make-mutex with-mutex))
   #:use-module (oop goops)
   #:use-module (project build)
   #:use-module (project oop)
@@ -16,7 +17,12 @@
   (make-parameter '()))
 
 (define-method (build (this <testable>))
-  (check this (current-testing-environment)))
+  (unless (check this (current-testing-environment))
+    (raise-exception
+     (make-exception
+      (make-build-error)
+      (make-exception-with-irritants this)
+      (make-exception-with-message "Test failed")))))
 
 (define serial-mutex (make-mutex))
 

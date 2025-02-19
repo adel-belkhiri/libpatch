@@ -210,9 +210,10 @@ current output port is supposed to be redirected to a '.log' file."
     (close-port log)
     (close-port trs)
     (close-port out)
-    (if (zero? (test-runner-fail-count runner))
-        EXIT_SUCCESS
-        EXIT_FAILURE)))
+    (exit
+     (if (zero? (test-runner-fail-count runner))
+         EXIT_SUCCESS
+         EXIT_FAILURE))))
 
 ;; The tests ought to be ran in another process because of possible crashing.
 ;; This is moslty due to segfaults in FFI.
@@ -221,4 +222,6 @@ current output port is supposed to be redirected to a '.log' file."
 ;; use `primitive-fork' to then call `%run-test'.  Instead, apply the arguments
 ;; to a subprocess.
 (define (run-test . args)
-  (apply-in-subprocess (project test-driver guile) %run-test args))
+  (and=> (status:exit-val (apply-in-subprocess
+                           (project test-driver guile) %run-test args))
+         (cut = <> EXIT_SUCCESS)))

@@ -1244,29 +1244,53 @@ static uptr push_landing_pad(uptr continuation,
 
 static void connect_patch_flow(struct patch_struct *patch)
 {
-	u8 jmp_olx[] = {
-		0xff, 0x25, 0x00, 0x00, 0x00, 0x00,
-			};
 	struct trampoline_closure closure;
 	void *resolve_olx_address;
 	size_t address_padding;
+	u8 jmp_olx[] = {
+		0xff, 0x25, 0x00, 0x00, 0x00, 0x00,
+	};
 
 	closure.dist             = patch->trampoline.ex - patch->trampoline.wr;
 	closure.trampoline_entry = cast(void *, patch->trampoline.wr);
 	closure.trampoline_head  = cast(void *, ((patch->trampoline.wr / instruction_cache_line_size) *
 						 instruction_cache_line_size));
 
+	/*
+	 * The head size is the the amount of space before the entrypoint in the
+	 * trampoline slot.
+	 */
 	assert(closure.trampoline_entry >= closure.trampoline_head);
-	closure.head_size = closure.trampoline_entry - closure.trampoline_head;
+	closure.head_size = fast_modpow2(cast(u64, closure.trampoline_entry),
+					 instruction_cache_line_size);
 
+	/*
+	 * The entry size if the amount of space that the entrypoint can take in
+	 * the trampoline slot.
+	 */
 	assert(instruction_cache_line_size >= closure.head_size);
 	closure.entry_size = instruction_cache_line_size - closure.head_size;
 
+	/*
+	 * The address padding is the padding to add to the trampoline
+	 * entrypoint + the sizeof the jump to the OLX buffer so that the
+	 * target address is naturally aligned.
+	 */
 	address_padding = pow2_padding(cast(uptr, closure.trampoline_entry + sizeof(jmp_olx)),
 				       alignof(uptr));
 
+	/*
+	 * The entrypoint has enought space to fit the jump to the OLX buffer,
+	 * the padding and the OLX buffer naturally aligned.
+	 *
+	 * Otherwise, ensure that the head size (the size before the trampoline
+	 * entrypoint) has enought space to fit the OLX address.
+	 */
 	if (closure.entry_size >= sizeof(jmp_olx) + address_padding + sizeof(patch->olx_addr)) {
 
+		/*
+		 * The OLX address will be stored after the padding.
+		 */
 		s32 disp = address_padding;
 
 		memcpy(&jmp_olx[2], &disp, sizeof(disp));
@@ -1282,7 +1306,11 @@ static void connect_patch_flow(struct patch_struct *patch)
 
 	} else if (closure.head_size >= sizeof(patch->olx_addr)) {
 
-		s32 disp = closure.trampoline_head - closure.trampoline_entry;
+		/*
+		 * The OLX address will be stored at the trampoline head.
+		 */
+		s32 disp = (closure.trampoline_head -
+			    (closure.trampoline_entry + sizeof(jmp_olx)));
 
 		memcpy(&jmp_olx[2], &disp, sizeof(disp));
 		memcpy(closure.trampoline_entry, &jmp_olx, sizeof(jmp_olx));

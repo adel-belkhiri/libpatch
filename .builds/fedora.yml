@@ -39,3 +39,9 @@ tasks:
     - check: |
         cd libpatch
         make check
+    - install: |
+        cd libpatch
+        sudo make install
+    - installcheck: |
+        cd libpatch
+        make installcheck

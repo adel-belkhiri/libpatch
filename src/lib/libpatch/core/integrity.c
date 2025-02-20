@@ -101,7 +101,12 @@ static patch_status function_integrity(struct dw_module *mod, struct dw_function
 		return PATCH_OK;
 	}
 
-	if (0 == fnmatch("*pthread*", fn->sym, 0)) {
+	/*
+	 * Most of the functions problematic with blocking signals is due to
+	 * glibc making a direct syscall of sigprocmask when creating a new
+	 * thread.
+	 */
+	if (0 == fnmatch("*thread*", fn->sym, 0)) {
 		return PATCH_OK;
 	}
 

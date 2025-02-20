@@ -263,21 +263,29 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
      (template-file
       (input "aux/project-repl.in")
       (output "project-repl")
-      (mode #o744))
+      (mode #o755))
+     (template-file
+      (input "aux/pre-inst-env.in")
+      (output "pre-inst-env")
+      (mode #o755))
+     (template-file
+      (input "aux/inst-env.in")
+      (output "inst-env")
+      (mode #o755))
      (template-file
       (input "src/lib/pkgconfig/libpatch.pc.in"))
      (template-file
       (input "src/bin/patch-ftrace.in")
-      (mode #o744))
+      (mode #o755))
      (template-file
       (input "src/bin/patch-coverage.in")
-      (mode #o744))
+      (mode #o755))
      (template-file
       (input "src/bin/patch-integrity.in")
-      (mode #o744))
+      (mode #o755))
      (template-file
       (input "scripts/debug-test.in")
-      (mode #o744))))
+      (mode #o755))))
    (config-files
     (list
      (c-config-file

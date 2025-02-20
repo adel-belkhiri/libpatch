@@ -1,5 +1,103 @@
 #+STARTUP: overview
 
+* TODO Libpatch daemon
+  :PROPERTIES:
+  :ID:       a93d8107-e948-465d-be8d-0ab63e3ac669
+  :Effort:   10
+  :END:
+
+  A daemon for Libpatch is required for a few reasons.
+
+** Preventing masking of SIGILL/SIGTRAP
+
+   On =x86-64=, Libpatch installs a signal handler for =SIGLL= and =SIGTRAP=.
+   This is necessary for the patching protocol and supporting the instruction
+   punning algorithm.
+
+   However, programmers tend to use =sigfillset(3)=, thus blocking all signals
+   either with =sigprocmask(2)= or with =sa_mask= in =struct sigaction=.  Since
+   these are hardware generared signals, the behavior is undefined.  However,
+   experiences on Linux shows that this results in immediate process
+   termination.
+
+   The quick fix was to do symbols override with =LD_PRELOAD=.  However, this
+   won't work if Libpatch is injected in the process.  Instead, the PLT table
+   would be need to be changed for every modules and future modules loaded in
+   the program.  Furthermore, it is still possible to block the signals by using
+   the raw system call directly.  This is what glibc does internally in some of
+   its critical path.
+
+   To be bullet proof, an external agent could monitor the tracee using
+   =ptrace(2)=.  However, to avoid performance regression on syscalls, only
+   signals would be listened for.  Whenever the external agent see =SIGILL= or
+   =SIGTRAP=, it must figure out if this happened because of a patch.  Thus,
+   patch structures should now be stored in that external agent.  This does
+   beg the question of what should reside inside the tracee and what should
+   reside the external agent.
+
+   In the end, all of the analyses made by Libpatch can be done externally.  The
+   only things that need to be done internally by an agent is the allocation of
+   memory for patch flow nodes, the patching itself and calls to
+   =membarrier(2)=.
+
+** Injection of Libpatch at runtime
+
+   Currently, Libpatch is injected in a process with =LD_PRELOAD=.  However, if
+   the internal agent is minimal and if there is an external agent, then
+   Libpatch can be injected into a tracee using =ptrace(2)=.
+
+** Stack unwinding in the garbage collector
+
+   Libpatch's GC is used to protect patch flow node from reclamation until all
+   threads in a tracee can not reach the flow anymore.  This is done by
+   unwinding individual thread stack while the thread is stopped.  This require
+   to fork a subprocess that will =PTRACE_SEIZE= the thread.
+
+   Although it might be possible to unwind a thread stack with a new system call
+   and =sframe= in the future, the GC itself could be moved to an external agent
+   instead.
+
+** Performance consideration
+
+   Tracing a process with =ptrace(2)= is not free.  This is why syscalls tracing
+   must not be done.  Only tracing of signals is necessary, which might a
+   sufficient trade-off for now.
+
+** Debugging consideration
+
+   Debugging can still happen with coredump at postmortem.  However, it would be
+   possible to either extend a debugger like GDB, or trace the debugger itself
+   and emulate the =ptrace(2)= syscall for it.  The latter is probably difficult
+   but would be portable across all debuggers.
+
+** Wrapping it all up
+
+   Libpatch could be splitted into the following libraries:
+
+*** libpatch-server
+
+    A daemon that handle everything =ptrace(2)= related.  The server would
+    expose a small library to communicate with it.
+
+*** libpatch-analyses
+
+    All the program analyses that Libpatch does could be put in there.  It would
+    be used by the libpatch-server to dermine how the patching must be done.  It
+    could however be used outside of the server as an API.
+
+*** libpatch-agent
+
+    An internal agent that must be injected into a target process by the
+    libpatch-server.  It would spawn a thread and communicate via a socket with
+    the libpatch-server.  It would do the memory allocations, patching and
+    threads synchronization.  It would also do module/plugin loading for tools.
+
+*** libpatch-client
+
+    The interface that users would be expected to use for communicating with the
+    libpatch-server.  However, the communication protocol with the server would
+    be ABI.
+
 * TODO Support AROUND execution model for branching instructions
   :PROPERTIES:
   :ID:       90183521-11c5-4f9f-ab29-5e771967e696

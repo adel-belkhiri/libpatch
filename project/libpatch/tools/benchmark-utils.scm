@@ -7,8 +7,8 @@
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
   #:use-module (srfi srfi-37)
-  #:use-module (tools common)
-  #:use-module (tools invoke)
+  #:use-module (project libpatch tools common)
+  #:use-module (project libpatch tools invoke)
   #:export (average
             bytes->mega-bytes
             gnuplot

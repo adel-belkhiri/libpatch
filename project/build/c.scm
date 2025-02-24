@@ -189,7 +189,7 @@
 
 (define-method (inputs% (this <c-binary>))
   (map output-of
-       (filter (cut is-a? <> <c-object>)
+       (filter (negate (cut is-a? <> <c-binary>))
                (inputs-of this))))
 
 (define-method (libs-of (this <c-binary>))

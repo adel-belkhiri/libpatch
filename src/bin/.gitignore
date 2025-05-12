@@ -1,2 +1,4 @@
-ftrace
 patch-coverage
+patch-ftrace
+patch-integrity
+patch-memory-usage

@@ -103,6 +103,8 @@ static void add_pool(const char *name, size_t size,
 	pools      = pool;
 
 	wxe_report(pool->exec, pool->write, pool->size);
+
+	gc_add_pool(trampoline_gc, cast(uptr, pool->exec), pool->size);
 }
 
 static void add_after_null_pool(void)
@@ -405,16 +407,11 @@ static void compile_pattern(struct jmp_pattern *pat)
 
 patch_status init_trampoline(void)
 {
+	trampoline_gc = gc_register_module("trampoline",
+					   reclaim_trampolines);
 	add_after_null_pool();
 	add_lib_pool();
 	add_stack_pool();
-
-	trampoline_gc = gc_register_module("trampoline",
-					   reclaim_trampolines);
-
-	for (struct pool *pool=pools; pool; pool=pool->next) {
-		gc_add_pool(trampoline_gc, cast(uptr, pool->exec), pool->size);
-	}
 
 	return PATCH_OK;
 }

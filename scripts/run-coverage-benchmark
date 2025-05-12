@@ -18,8 +18,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (srfi srfi-26)
  (srfi srfi-37)
  (srfi srfi-43)
- (tools benchmark-utils)
- (tools invoke))
+ (project libpatch tools benchmark-utils)
+ (project libpatch tools invoke))
 
 (define-record-type <package>
   (make-package% name program module)
@@ -70,7 +70,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
               "--format=sexp"
               (string-append "--output=" (port-filename port))
               command
-               module))
+              module))
       (eval (read port) (current-module))))
   (make-package% name command (coverage)))
 
@@ -335,7 +335,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
     ((if parallel? par-map map)
      (lambda (args)
        (apply make-package args))
-     '(("curl" #:module "libcurl*")
+     '(
+       ("curl" #:module "libcurl*")
        ("dbus" #:command "dbus-test-tool" #:module "libdbus*")
        ("ffmpeg" #:module "libavcodec*")
        ("git")
@@ -357,7 +358,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
        ("sqlite" #:command "sqlite3")
        ;; On Guix, `wireshark' is a script wrapper around `.wireshark-real'.
        ("wireshark" #:module "*wireshark*")
-       ("xz"))))
+       ("xz")
+       )))
   (for-each
    (match-lambda
      ((path . procedure)

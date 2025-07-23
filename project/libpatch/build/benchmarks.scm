@@ -53,6 +53,7 @@
         (enabled? (and conf:build-benchmarks conf:has-dyninst))
         (inputs (list source))
         (cppflags (list benchmark-common-include))
+        (cxxflags '("-Wno-calloc-transposed-args"))
         (external-dependencies
          (list conf:dyninst))
         (libs (list "-pthread"))

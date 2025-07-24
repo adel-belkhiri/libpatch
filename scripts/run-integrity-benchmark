@@ -14,7 +14,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (srfi srfi-9)
  (srfi srfi-26)
  (srfi srfi-37)
- (tools benchmark-utils))
+ (project libpatch tools benchmark-utils))
 
 (define-record-type <program>
   (make-program seed path)

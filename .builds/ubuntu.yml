@@ -31,7 +31,7 @@ tasks:
         sudo make install
     - configure: |
         cd libpatch
-        ./configure 'CFLAGS=-DDEBUG'
+        ./configure 'CFLAGS=-DDEBUG' --disable-ftrace-build
     - build: |
         cd libpatch
         make

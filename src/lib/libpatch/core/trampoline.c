@@ -542,7 +542,9 @@ static bool prune_hi_byte(struct pool *pool, void *base,
 	struct byte_pattern *hi_byte;
 
 	min_offset = pool->exec - base;
-	max_offset = min_offset + system_page_size * (1 + bitmap_cnt(pool)) - 64;
+
+	/* Last page is used to encode handlers address. */
+	max_offset = min_offset + pool->size - system_page_size;
 
 	if (max_offset < ARCH_MAX_NEG_JMP_REL ||
 	    min_offset > ARCH_MAX_POS_JMP_REL) {

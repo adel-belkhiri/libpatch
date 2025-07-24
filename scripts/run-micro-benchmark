@@ -17,9 +17,9 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (srfi srfi-1)
  (srfi srfi-26)
  (srfi srfi-37)
- (tools benchmark-utils)
- (tools invoke)
- (tools fs))
+ (project libpatch tools benchmark-utils)
+ (project libpatch tools invoke)
+ (project file-system find))
 
 (define (benchmark-bin path)
   (string-append conf:builddir "/benchmarks/micro/" path))

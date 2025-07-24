@@ -6,13 +6,14 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 (use-modules
  ((config) #:prefix conf:)
  (ice-9 exceptions)
+ (ice-9 match)
  (ice-9 textual-ports)
  (srfi srfi-1)
  (srfi srfi-26)
  (srfi srfi-37)
- (tools benchmark-utils)
- (tools invoke)
- (tools fs))
+ (project libpatch tools benchmark-utils)
+ (project libpatch tools invoke)
+ (project file-system find))
 
 (define (plot-benchmark output results)
 
@@ -24,8 +25,9 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
               (name (car serie))
               (data (cdr serie)))
           (for-each
-           (lambda (x+y)
-             (format tmp "~f ~f\n" (car x+y) (cdr x+y)))
+           (match-lambda
+             ((x . y)
+              (format tmp "~f ~f\n" x y)))
            data)
           (format #f "'~a' title '~a' with linespoints"
                   (port-filename tmp) name)))
@@ -86,7 +88,7 @@ plot ~a
   (if conf:build-benchmarks
       (filter
        (cut cdr <>)
-       `(("dyninst"  . ,(make-benchmark-runner/external (benchmark-bin "dyninst")
+       `(("dyninst"  . ,(make-benchmark-runner/external (benchmark-bin "dyninst-driver")
                                                         (benchmark-bin "for-dyninst")))
          ("gdb"      . ,(make-benchmark-runner/external (benchmark-script "gdb")
                                                         (benchmark-bin "for-gdb")))

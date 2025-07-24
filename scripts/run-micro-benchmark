@@ -43,8 +43,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
         (filter
          (cut cdr <>)
          `(("base"         . ,(require-paths (benchmark-bin "for-base")))
-           ("dyninst"      . ,(require-paths (benchmark-bin "dyninst") (benchmark-bin "for-dyninst")))
-           ("dyninst-ret"  . ,(require-paths (benchmark-bin "dyninst") (benchmark-bin "for-dyninst")))
+           ("dyninst"      . ,(require-paths (benchmark-bin "dyninst-driver") (benchmark-bin "for-dyninst")))
+           ("dyninst-ret"  . ,(require-paths (benchmark-bin "dyninst-driver") (benchmark-bin "for-dyninst")))
            ("gdb"          . ,(require-paths (benchmark-script "gdb") (benchmark-bin "for-gdb")))
            ("libpatch"     . ,(require-paths (benchmark-bin "for-libpatch")))
            ("libpatch-ret" . ,(require-paths (benchmark-bin "for-libpatch")))
@@ -175,7 +175,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                get-line
                raise-invoke-exception)))
     (("uftrace" bin target-program)
-     (invoke bin `("record" "--disable" "--force" "--no-libcall" "-P" "powmod"
+     (invoke bin `("record" "--trace=off" "--force" "--no-libcall" "-P" "powmod"
                    ,target-program "base" ,loops ,thread-count)
              get-line
              raise-invoke-exception))))

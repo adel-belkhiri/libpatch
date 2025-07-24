@@ -15,8 +15,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (srfi srfi-1)
  (srfi srfi-26)
  (srfi srfi-37)
- (tools benchmark-utils)
- (tools fs))
+ (project libpatch tools benchmark-utils)
+ (project file-system find))
 
 ;;; cgroup utilities.
 (define cgroup-prefix
@@ -176,7 +176,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
     (if conf:build-benchmarks
         (filter
          (cut cdr <>)
-         `(("dyninst"  . ,(require-paths (benchmark-bin "dyninst")
+         `(("dyninst"  . ,(require-paths (benchmark-bin "dyninst-driver")
                                          (benchmark-bin "for-dyninst")))
            ("gdb"      . ,(require-paths (benchmark-script "gdb")
                                          (benchmark-bin "for-gdb")))

@@ -17,8 +17,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (srfi srfi-37)
  (system foreign)
  (system foreign-library)
- (tools benchmark-utils)
- (tools fs))
+ (project libpatch tools benchmark-utils)
+ (project file-system find))
 
 (define PROT_READ #x01)
 (define PROT_WRITE #x02)
@@ -247,7 +247,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
         (filter
          (cut cdr <>)
          `(("base"     . ,(require-paths (benchmark-bin "for-base")))
-           ("dyninst"  . ,(require-paths (benchmark-bin "dyninst")
+           ("dyninst"  . ,(require-paths (benchmark-bin "dyninst-driver")
                                          (benchmark-bin "for-dyninst")))
            ("gdb"      . ,(require-paths (benchmark-script "gdb")
                                          (benchmark-bin "for-gdb")))
@@ -376,7 +376,7 @@ plot ~a
     (let ((output (or output
                       (format #f "throughput-T=~a-P=~a-F=~a-D=~a-benchmark.~a"
                               threads patches spamming depth fmt))))
-      (printf "Running throughput-benchmark T=~a/~a;P=~a;F=~a;D=~a ..\n"
+      (printf "Running throughput-benchmark T=~a/~a;P=~a;F=o~a;D=~a ..\n"
               threads (current-processor-count)
               patches
               spamming

@@ -178,6 +178,7 @@ static void init(void)
 cattr_dtor
 static void fini(void)
 {
+#if 0
 	/*
 	 * Might fail if the call chain touches a patch node.  For example,
 	 * _dl_fini could have been called from an OLX buffe.
@@ -187,7 +188,6 @@ static void fini(void)
 	 * We also can not synchronize with the spammer thread because we would
 	 * deadlock!
 	 */
-#if 0
 	(void) patch_fini();
 #endif
 	__atomic_store_n(&go, false, __ATOMIC_RELEASE);

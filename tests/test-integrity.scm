@@ -27,10 +27,6 @@
   (test-equal name
     EXIT_SUCCESS (integrity name rest ...)))
 
-(define-syntax-rule (test-glibc name args ...)
-  (test-integrity name args ...
-                  #:module "libc.so*"))
-
 (test-integrity "make" '("--always-make" "--dry-run"))
 
 
@@ -46,21 +42,21 @@
 
 (test-begin "coreutils" 15)
 
-(test-glibc "date")
-(test-glibc "df")
-(test-glibc "dir")
-(test-glibc "env")
-(test-glibc "hostid")
-(test-glibc "id")
-(test-glibc "ls")
-(test-glibc "nproc")
-(test-glibc "printenv")
-(test-glibc "sync")
-(test-glibc "uname" '("--all"))
-(test-glibc "users")
-(test-glibc "vdir")
-(test-glibc "who")
-(test-glibc "whoami")
+(test-integrity "date")
+(test-integrity "df")
+(test-integrity "dir")
+(test-integrity "env")
+(test-integrity "hostid")
+(test-integrity "id")
+(test-integrity "ls")
+(test-integrity "nproc")
+(test-integrity "printenv")
+(test-integrity "sync")
+(test-integrity "uname" '("--all"))
+(test-integrity "users")
+(test-integrity "vdir")
+(test-integrity "who")
+(test-integrity "whoami")
 
 (test-end "coreutils")
 

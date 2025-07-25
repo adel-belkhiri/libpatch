@@ -69,47 +69,6 @@ static patch_status function_integrity(struct dw_module *mod, struct dw_function
 		return PATCH_OK;
 	}
 
-	/*
-	 *
-	 *
-	 */
-	if (streq(fn->sym, "syscall")) {
-		return PATCH_OK;
-	}
-
-	/*
-	 * __errno_location is called within the handler.  Thus we can not
-	 * instrument it.
-	 */
-	if (0 == fnmatch("*errno_location*", fn->sym, 0)) {
-		return PATCH_OK;
-	}
-
-	/*
-	 * This is the caller of the signal handler, we can not patch it.
-	 */
-	if (0 == fnmatch("*restore_rt*", fn->sym, 0)) {
-		return PATCH_OK;
-	}
-
-	/*
-	 * ret_handler_C can call mmap(2), pthread_mutex_init(3p),
-	 * pthread_setspecific(3p), pthread_mutex_lock(3p),
-	 * pthread_mutex_unlock(3p).
-	 */
-	if (0 == fnmatch("*mmap*", fn->sym, 0)) {
-		return PATCH_OK;
-	}
-
-	/*
-	 * Most of the functions problematic with blocking signals is due to
-	 * glibc making a direct syscall of sigprocmask when creating a new
-	 * thread.
-	 */
-	if (0 == fnmatch("*thread*", fn->sym, 0)) {
-		return PATCH_OK;
-	}
-
 	for (size_t k=0; k<dfunc->insns_count; ++k) {
 		instrument_function_at(dfunc, k,
 				       PATCH_EXEC_MODEL_PROBE_AROUND);
@@ -150,8 +109,16 @@ patch_status patch_integrity(const char *module)
 		goto out;
 	}
 
-	api_ret = module_integrity(mod);
+	/*
+	 * glibc can internally mask SIGTRAP and SIGILL and we can do nothing
+	 * about it.
+	 */
+	if (0 == fnmatch("*glibc*", mod->name, 0)) {
+		goto target_is_glibc;
+	}
 
+	api_ret = module_integrity(mod);
+target_is_glibc:
 	api_ret = PATCH_OK;
 out:
 	API_EXIT(api_ret);

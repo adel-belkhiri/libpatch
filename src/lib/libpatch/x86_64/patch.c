@@ -954,16 +954,32 @@ static void rebalance_shadow_stack(olx_stream stream,
 	memcpy(&call_disp[1], &disp1, sizeof(disp1));
 
 	/*
+	 * ;; Skip the red-zone can call to `DISP1', which is in the OLX buffer.
 	 * lea -128(%rsp), %rsp
 	 * call DISP1
+	 *
+	 * ;; Executed when the instrumented function returns. The return
+	 * ;;address is moved in the `ret_handler'.
+	 *
+	 * ;; Save the red-zone and push a dummy value. This is to fake the
+	 * ;; address of the original caller. This is overwrite in
+	 * ;; `ret_handler_C'.
 	 * lea -128(%rsp), %rsp
 	 * push DUMMY
+	 *
+	 * ;; Encode the second OLX descriptor and call instrumentation before
+	 * ;; returning to program.
 	 * lea -128(%rsp), %rsp
-	 * push DISP2
-	 * call *DISP3(%rip)
+	 * push DISP2 ;; OLX descriptor 2
+	 * call *DISP3(%rip) ;; call to ret_handler
 	 * ret $0x80
-	 * goto_program_continuation:
+	 *
+	 * disp1:
+	 * ;; Restore red-zone and remove the return address of `call DISP1'.
 	 * lea 136(%rsp), %rsp
+	 *
+	 * ;; execute program-relocated instructions
+	 * goto program_continuation
 	 */
 
 	ensure_olx(olx_add_instruction, stream,

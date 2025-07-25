@@ -25,16 +25,21 @@
 
 ** PATCH_OK
 
-   This function always succeeds.
+   The library was successfully close.  All patches were removed and all running
+   threads are outside of any patch regions.
 
 ** PATCH_ERR_INIT
 
    Finalization was done before initilization.
 
+** Other
+
+   Any else mean an error happened during an internal call to *patch_gc()*.
+
 * NOTES
 
-   After this call, every patches are guaranteed to have been removed and all
-   memories associated with Libpatch have been freed.
+   After a successful call to *patch_fini()*, every patches are guaranteed to
+   have been removed and all memories associated with Libpatch have been freed.
 
    All handles returned by the Library are now invalid.
 
@@ -59,5 +64,5 @@
 
 * SEE ALSO
 
-  {{{REFMAN(patch_init,3)}}}, {{{REFMAN(patch_configure,3)}}},
+  {{{REFMAN(patch_init,3)}}}, {{{REFMAN(patch_configure,3)}}}, {{{REFMAN(patch_gc,3)}}}
   {{{REFMAN(libpatch,3)}}}

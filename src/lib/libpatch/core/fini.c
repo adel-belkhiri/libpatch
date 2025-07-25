@@ -41,7 +41,11 @@ patch_status patch_fini(void)
 
 	(void) patch_commit();
 
-	(void) patch_gc(PATCH_GC_ALL, PATCH_GC_PATCH_SYNC);
+	api_ret = patch_gc(PATCH_GC_ALL, PATCH_GC_PATCH_SYNC);
+
+	if (PATCH_OK != api_ret) {
+		goto out;
+	}
 
 	patch_fini_arch();
 
@@ -55,5 +59,6 @@ patch_status patch_fini(void)
 	fini_global();
 
 not_initialized:
+out:
 	API_EXIT(api_ret);
 }

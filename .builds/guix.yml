@@ -61,18 +61,3 @@ tasks:
         --with-c-toolchain=libpatch@checkout=clang-toolchain@12
         --with-configure-flag=libpatch@checkout=--without-benchmarks
         libpatch@checkout
-    - libpatch-clang-11: >
-        guix build
-        --with-c-toolchain=libpatch@checkout=clang-toolchain@11
-        --with-configure-flag=libpatch@checkout=--without-benchmarks
-        libpatch@checkout
-    - libpatch-clang-10: >
-        guix build
-        --with-c-toolchain=libpatch@checkout=clang-toolchain@10
-        --with-configure-flag=libpatch@checkout=--without-benchmarks
-        libpatch@checkout
-    - libpatch-clang-9: >
-        guix build
-        --with-c-toolchain=libpatch@checkout=clang-toolchain@9
-        --with-configure-flag=libpatch@checkout=--without-benchmarks
-        libpatch@checkout

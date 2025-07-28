@@ -346,7 +346,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
        ("httpd")
        ("libpng" #:command "pngfix" #:module "libpng*.so*")
        ("make")
-       ("mozjs" #:command "js102")
+       ("mozjs" #:command "js128")
        ("mysql")
        ("nginx")
        ("opencv" #:command "opencv_version" #:module "libopencv_core*")
@@ -367,6 +367,8 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
    outputs))
 
 (define (main args)
+
+  (setrlimit 'stack #f #f)
 
   (define* (usage #:optional (error-code EXIT_SUCCESS))
     (printf "\

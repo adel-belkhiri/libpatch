@@ -23,7 +23,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   (path program-path))
 
 (define includedir
-  (if conf:has-csmith
+  (if conf:csmith
       (string-append "-I" conf:csmith-include-directory)
       #f))
 
@@ -107,7 +107,7 @@ OPTIONS:
 
 (define (main args)
 
-  (unless conf:has-csmith
+  (unless conf:csmith
     (raise-exception
      (make-exception
       (make-external-error)

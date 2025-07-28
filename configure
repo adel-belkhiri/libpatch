@@ -203,9 +203,9 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
        (name "has-liteinst")
        (value has-liteinst?))
       (variable
-       (name "has-csmith")
+       (name "csmith")
        (value
-        (delay (and (find-binary "csmith") #t))))
+        (delay (find-binary "csmith"))))
       (variable
        (name "csmith-include-directory")
        (value

@@ -114,26 +114,24 @@ generic_handler:
 	test $0x1, %r15b
 	jnz do_xsave
 after_xsave:
-	# %rcx = probe
-	# %rdx = real_pc
-	# %r8  = user_data
-	mov 0x00(%rbx), %rcx
-	mov 0x08(%rbx), %rdx
-	mov 0x10(%rbx), %r8
-
 	# Set context as first parameter.
 	mov %r12, %rdi
+
+	# real_pc
+	mov 0x08(%rbx), %rdx
 	mov %rdx, 0x0(%rdi)
-	mov %r8, 0x88(%rdi)
-	xor %rsi, %rsi
+
+	# user_data
+	mov 0x10(%rbx), %rdx
+	mov %rdx, 0x88(%rdi)
 
 	# Set post state as second parameter
-	mov %r15, %rsi
 	# NOTE: This is dependant on the value of PROBE_STATE_POST.
+	mov %r15, %rsi
 	and $0x4, %rsi
 
 	# Call the probe.
-	call *%rcx
+	call *(%rbx)
 
 	# Restore errno if changed.
 	cmp (%r13), %r14d

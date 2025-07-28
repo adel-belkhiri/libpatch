@@ -90,10 +90,6 @@
             PATCH_EXEC_MODEL_PROBE_RETURN,
     };
 
-    enum patch_abi {
-            PATCH_ABI_SYSV,
-    };
-
     struct patch_exec_model {
             enum patch_exec_model_type type;
             union {
@@ -101,31 +97,21 @@
             };
     };
 
-    enum patch_state {
-            PATCH_DISABLED,
-            PATCH_ENABLED,
-    };
-
     extern patch_status patch_make(const struct patch_location *location,
-                                   const struct patch_exec_model *execution_model,
-                                   enum patch_abi abi,
-                                   enum patch_state default_state,
-                                   uint64_t flags,
-                                   patch_t *patch,
-                                   struct patch_location_results *results);
+    			       const struct patch_exec_model *execution_model,
+    			       const patch_attr *attr,
+    			       patch_t *patch,
+    			       struct patch_location_results *results);
   #+end_src
 
 * DESCRIPTION
 
   The *patch_make()* function creates a new patch at _location_ with
-  _execution_model_ following the _abi_.  _flags_ is a bitwise-or'd selector of
-  *PATCH_MAKE_ALLOW_TRAP* or zero.
+  _execution_model_.  _attr_ is a pointer to a patch attributes region or *NULL*
+  to use the default attributes.
 
   A patch handle is stored in _patch_ if the call was succesfull.  That handle
   can then be used anywhere that require one.
-
-  The patch next state is set to _default_state_, but this state is not
-  committed.
 
 ** Location
 
@@ -134,7 +120,8 @@
 
 *** Location type
 
-    _location->type_ selects the sub-member in the anonymous union of the structure.
+    _location->type_ selects the sub-member in the anonymous union of the
+    structure.
 
 **** PATCH_LOCATION_ADDRESS
 
@@ -161,14 +148,21 @@
 
      The location will be determined between _location->neighbourhood.lower_ and
      _location->neighbourhood.upper_ and around
-     _location->neighhbourhood.around_.  The lower part must be lower and than
-     the upper part and the latter is excluded from the range.
+     _location->neighhbourhood.around_.  The lower part must be lower than the
+     upper part and the latter is excluded from the range.
 
      Candidates in the neighbourhood are sorted according to
      _location->direction_ using a zigzag topology starting from
      _location->neighbourhood.around_.  See *EXAMPLES* on how to use this type of
      location
 
+**** PATCH_LOCATION_SEQUENCE
+
+     This is the same as *PATCH_LOCATION_ADDRESS*, but provided has an array of
+     candidates in _location->sequence.addresses_ of size
+     _location->sequence.count_.  The array is always traversed linearly and
+     does take into account _location->direction_.
+     
 *** Location direction
 
     _location->direction_ stipulates the topological order of the
@@ -235,33 +229,18 @@
     the caller address is at a constant offset on the stack.  See *EXAMPLES* on
     how to use this execution model to instrument function entry/exit.
 
-** ABI
+** Attributes
 
-   The _abi_ stipulates what calling convention is used at the location.  Some
-   runtime have their own ABI convention and will use the system ABI when
-   interacting with the system or libc.  When in doubt, use *PATCH_ABI_OS*.
-
-   On Unix systems, *PATCH_ABI_OS* is *PATCH_ABI_SYSV*.
-
-** Flags
-
-   Flags give hint to Libpatch about various thing.
-
-*** PATCH_MAKE_ALLOW_TRAP
-
-    If Libpatch is unable to patch the location with a relative jump to a
-    trampoline, allow Libpatch to use a software interruption at the location.
-
-    Note software interruption might happen on some architecture even if this
-    flag is not set because of instructions punning.
+   A patch attributes can be provided with _attr_ by passing a pointer to an
+   attributes region.  If not, the default patch attributes are used.  See
+   {{{REFMAN(patch_attr_init,3)}}}.  The attributes of a patch is always copied
+   and thus _attr_ can be freed after a call to *patch_make()*
 
 * RETURN VALUE
 
 ** PATCH_OK
 
-   A solution was found and _*patch_ is filled with an handle.  The patch
-   current state is in the state *PATCH_DISABLED* and thus has no effect on the
-   program.
+   A solution was found and _*patch_ is filled with an handle.
 
 ** PATCH_ERR_INVAL
 
@@ -288,12 +267,6 @@
      _location->range.lower_ is greater or equal than _location->range.upper_
      or _location->range.around_ is lower than _location->range.lower_ or
      _location->range.around_ is greater or equal than _location->range.upper_.
-
-   * _default_state_* is not *PATCH_DISABLED* nor *PATCH_ENABLED*.
-
-** PATCH_ERR_ABI
-
-   _abi_ is not supported.
 
 ** PATCH_ERR_LOCATION
 
@@ -337,15 +310,15 @@
    location.  However, the execution model can not be respected depending on
    _execution_model->type_.
 
-*** PATCH_EXEC_MODEL_PROBE_RETURN
+**** PATCH_EXEC_MODEL_PROBE_RETURN
 
-    * The Canonical Frame Address (CFA) could not be determined for the location.
+     * The Canonical Frame Address (CFA) could not be determined for the location.
 
-    * The CFA could not be encoded in the trampoline descriptor.
+     * The CFA could not be encoded in the trampoline descriptor.
 
-*** PATCH_EXEC_MODEL_PROBE_AROUND_STEP
+**** PATCH_EXEC_MODEL_PROBE_AROUND_STEP
 
-    * The first instruction at the location is a branching instruction.
+     * The first instruction at the location is a branching instruction.
 
 * NOTES
 
@@ -380,4 +353,5 @@
   {{{REFMAN(patch_address,3)}}}, {{{REFMAN(patch_canon,3)}}},
   {{{REFMAN(patch_enable,3)}}}, {{{REFMAN(patch_disable,3)}}},
   {{{REFMAN(patch_drop_location_results,3)}}}
+  {{{REFMAN(patch_attr_init,3)}}}
   {{{REFMAN(libpatch,3)}}}

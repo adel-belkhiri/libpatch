@@ -61,7 +61,7 @@
 
   #+begin_src c
     patch_attr attr;
-    patch_attr_init(&attr);
+    patch_attr_init(&attr, sizeof(attr));
     patch_attr_set_trap_policy(&attr, PATCH_TRAP_POLICY_FORBID);
   #+end_src
 

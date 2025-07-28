@@ -64,7 +64,7 @@ int main(int argc, char *argv[])
 	}
 
 	ensure_patch(patch_init, NULL, 0);
-	ensure_patch(patch_attr_init, &attr);
+	ensure_patch(patch_attr_init, &attr, sizeof(attr));
 	ensure_patch(patch_attr_set_initial_state, &attr, PATCH_ENABLED);
 
 	then = gettime();

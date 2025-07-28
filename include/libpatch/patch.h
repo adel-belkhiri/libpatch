@@ -279,7 +279,6 @@ extern patch_status patch_fini(void);
 extern patch_status patch_configure(const struct patch_option *option);
 
 extern patch_status patch_attr_init(patch_attr *attr, size_t size);
-#define patch_attr_init(attr) patch_attr_init((attr), LIBPATCH_SIZEOF_PATCH_ATTR)
 
 extern patch_status patch_attr_fini(patch_attr *attr);
 

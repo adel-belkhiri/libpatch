@@ -11,14 +11,16 @@
 
   #+begin_src c
     #include <libpatch/patch.h>
-    extern patch_status patch_attr_init(patch_attr *attribute);
+    #define LIBPATCH_SIZEOF_PATCH_ATTR
+    extern patch_status patch_attr_init(patch_attr *attribute, size_t size);
   #+end_src
 
 * DESCRIPTION
 
-  The *patch_attr_init()* function initialize a patch _attribute_ to the default
-  values for every supported attributes.  This attribute can then be used with
-  {{{REFMAN(patch_make,3)}}}.
+  The *patch_attr_init()* function initialize a patch _attribute_ of size _size_
+  to the default values for every supported attributes.  This attribute can then
+  be used with {{{REFMAN(patch_make,3)}}}. The region can be stack allocated or
+  mallocated, but should be at least *LIBPATCH_SIZEOF_PATCH_ATTR* size.
 
 * RETURN VALUE
 
@@ -34,7 +36,7 @@
 
   #+begin_src c
     patch_attr attr;
-    patch_attr_init(&attr);
+    patch_attr_init(&attr, sizeof(attr));
   #+end_src
 
 #+INCLUDE: "footer.org" :minlevel 1

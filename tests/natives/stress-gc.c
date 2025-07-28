@@ -63,7 +63,7 @@ static void stress_gc(enum patch_exec_model_type exec_model_type)
 	patch_attr attr;
 
 	ensure_patch(patch_init, NULL, 0);
-	ensure_patch(patch_attr_init, &attr);
+	ensure_patch(patch_attr_init, &attr, sizeof(attr));
 	ensure_patch(patch_attr_set_initial_state, &attr, PATCH_ENABLED);
 
 	ensure_patch(patch_make,

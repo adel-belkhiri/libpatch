@@ -49,7 +49,7 @@
 
   #+begin_src c
     patch_attr attr;
-    patch_attr_init(&attr);
+    patch_attr_init(&attr, sizeof(attr));
     patch_attr_set_abi(&attr, PATCH_ABI_SYSV);
   #+end_src
 

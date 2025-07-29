@@ -11,10 +11,6 @@
 #include "core/api.h"
 #include "core/attr.h"
 
-#ifdef patch_attr_init
-#  undef patch_attr_init
-#endif
-
 #define PATCH_ATTR(attr) cast(struct patch_attr *, &(attr)->bytes[0])
 
 struct patch_attr default_attr = {

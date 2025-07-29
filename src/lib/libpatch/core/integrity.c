@@ -42,7 +42,9 @@ static void instrument_function_at(struct dfunc *dfunc, size_t k,
 			  &patch);
 }
 
-static patch_status function_integrity(struct dw_module *mod, struct dw_function *fn)
+static patch_status function_integrity(struct dw_module *mod,
+				       struct dw_function *fn,
+				       enum patch_exec_model_type type)
 {
 	patch_status status;
 	struct dfunc *dfunc;
@@ -70,21 +72,21 @@ static patch_status function_integrity(struct dw_module *mod, struct dw_function
 	}
 
 	for (size_t k=0; k<dfunc->insns_count; ++k) {
-		instrument_function_at(dfunc, k,
-				       PATCH_EXEC_MODEL_PROBE_AROUND);
+		instrument_function_at(dfunc, k, type);
 	}
 
 	return PATCH_OK;
 }
 
-static patch_status module_integrity(struct dw_module *mod)
+static patch_status module_integrity(struct dw_module *mod,
+				     enum patch_exec_model_type type)
 {
 	patch_status ret = PATCH_OK;
 	struct dw_function **fn;
 
 	buf_for_each(fn, mod->functions) {
 
-		ret = function_integrity(mod, *fn);
+		ret = function_integrity(mod, *fn, type);
 
 		if (PATCH_OK != ret) {
 			break;
@@ -95,7 +97,8 @@ static patch_status module_integrity(struct dw_module *mod)
 }
 
 cattr_public
-patch_status patch_integrity(const char *module)
+patch_status patch_integrity(const char *module,
+			     enum patch_exec_model_type type)
 {
 	API_ENTRY(api_ret);
 	struct dw_module *mod;
@@ -114,12 +117,11 @@ patch_status patch_integrity(const char *module)
 	 * about it.
 	 */
 	if (0 == fnmatch("*glibc*", mod->name, 0)) {
-		goto target_is_glibc;
+		api_ret = PATCH_OK;
+		goto out;
 	}
 
-	api_ret = module_integrity(mod);
-target_is_glibc:
-	api_ret = PATCH_OK;
+	api_ret = module_integrity(mod, type);
 out:
 	API_EXIT(api_ret);
 }

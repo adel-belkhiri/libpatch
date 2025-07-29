@@ -62,10 +62,12 @@ exec @GUILE_BIN@ --no-auto-compile -e main -s "$0" "$@"
         ,path)))
     args)))
 
-(define* (integrity path args #:key debug? perf? strace? module)
+(define* (integrity path args #:key debug? perf? strace? exec-model-type module)
   (setenv "LIBPATCH_INTEGRITY_DEBUG_PATH" (get-lib-debug-paths))
   (when module
     (setenv "LIBPATCH_INTEGRITY_MODULE" module))
+  (when exec-model-type
+    (setenv "LIBPATCH_INTEGRITY_EXEC_MODEL_TYPE" exec-model-type))
   (or (status:exit-val (integrity% path args debug? perf? strace?))
       EXIT_FAILURE))
 
@@ -132,7 +134,8 @@ OPTIONS:
      (make-enable-option '("debug") 'debug?)
      (make-enable-option '("perf") 'perf?)
      (make-enable-option '("strace") 'strace?)
-     (make-simple-option '(#\m "module") 'module)))
+     (make-simple-option '(#\m "module") 'module)
+     (make-simple-option '("exec-model-type") 'exec-model-type)))
 
   (call-with-values
       (lambda ()
@@ -153,7 +156,8 @@ OPTIONS:
                    '((debug?  . #f)
                      (perf?   . #f)
                      (strace? . #f)
-                     (module  . #f))
+                     (module  . #f)
+                     (exec-model-type . #f))
                    '()
                    #f))
     (lambda (options arguments _)
@@ -163,5 +167,6 @@ OPTIONS:
                     #:module (assq-ref options 'module)
                     #:debug? (assq-ref options 'debug?)
                     #:perf? (assq-ref options 'perf?)
-                    #:strace? (assq-ref options 'strace?)))
+                    #:strace? (assq-ref options 'strace?)
+                    #:exec-model-type (assq-ref options 'exec-model-type)))
         (_ (usage EXIT_FAILURE))))))

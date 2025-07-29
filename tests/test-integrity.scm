@@ -25,12 +25,16 @@
    other-test-count
    ))
 
+(define current-exec-model-type
+  (make-parameter #f))
+
 (define* (integrity path #:optional (args '()) #:key module)
   (if conf:build-libpatch-integrity
       (success-value
        (system (format #f
-                       "patch-integrity ~@['--module=~a' ~]~a ~{'~a' ~}"
+                       "patch-integrity ~@['--module=~a' ~]~@['--exec-model-type=~a' ~]~a ~{'~a' ~}"
                        module
+                       (current-exec-model-type)
                        path args)))
       'skip))
 
@@ -96,6 +100,7 @@
   (define (run-program . args)
     ;; We put a timeout of 2 seconds on the execution because programs generated
     ;; by Csmith can have infinite loops.
+    (pk args)
     (let* ((pipe (apply open-pipe* OPEN_READ "timeout" "2" args))
            (line (get-line pipe)))
       (let ((status (close-pipe pipe)))
@@ -110,7 +115,10 @@
   (define (validate-random-program program checksum)
     (call-with-values
         (lambda ()
-          (run-program "patch-integrity" (program-path program)))
+          (run-program "patch-integrity"
+                       (format #f "~@[--exec-model-type=~a~]"
+                               (current-exec-model-type))
+                       (program-path program)))
       (lambda (status output)
         (cond
          ((and=> output (cut = <> checksum)) 'okay)
@@ -131,19 +139,21 @@
         (lambda () (run-program (program-path program)))
       (lambda (status output)
         (if output
-            (validate-random-program program output)
+            (with-exception-handler identity
+              (lambda () (validate-random-program program output))
+              #:unwind? #t)
             'skip))))
 
   (define (run-csmith-test seed)
     (cond
      ((and conf:csmith conf:build-libpatch-integrity)
       (let ((program (make-random-program seed)))
-          (dynamic-wind
-            (const #t)
-            (lambda ()
-              (test-random-program program))
-            (lambda ()
-              (delete-file (program-path program))))))
+        (dynamic-wind
+          (const #t)
+          (lambda ()
+            (test-random-program program))
+          (lambda ()
+            (delete-file (program-path program))))))
      (else
       'skip)))
 
@@ -157,8 +167,8 @@
       (let ((result (run-csmith-test k)))
         (when (eq? result 'skip)
           (test-skip 1))
-        (test-eq (format #f "csmith ~d" k)
-        'okay result))
+        (test-eq k
+          'okay result))
       (loop (1+ k))))
 
   (test-end "csmith"))
@@ -177,12 +187,17 @@
                   #:module "libguile*"))
 
 (define (run-integrity-tests)
-  (test-begin "integrity" total-test-count)
-  (unless conf:build-libpatch-integrity
-    (test-skip total-test-count))
-  (run-coreutils-tests)
-  (run-csmith-tests)
-  (run-other-tests)
-  (test-end "integrity"))
+  (for-each
+   (lambda (exec-model-type)
+     (define suite-name (format #f "integrity ~a" exec-model-type))
+     (test-begin suite-name total-test-count)
+     (unless conf:build-libpatch-integrity
+       (test-skip total-test-count))
+     (parameterize ((current-exec-model-type exec-model-type))
+       (run-coreutils-tests)
+       (run-csmith-tests)
+       (run-other-tests))
+     (test-end suite-name))
+   '("probe" "around" "return")))
 
 (run-integrity-tests)

@@ -152,6 +152,30 @@ int sigprocmask(int how, const sigset_t *set, sigset_t *old)
 	return pthread_sigmask(how, set, old);
 }
 
+static enum patch_exec_model_type get_integrity_exec_model_type(void)
+{
+	const char *type = getenv("LIBPATCH_INTEGRITY_EXEC_MODEL_TYPE");
+
+	if (!type) {
+		return PATCH_EXEC_MODEL_PROBE;
+	}
+
+	if (streq(type, "probe")) {
+		return PATCH_EXEC_MODEL_PROBE;
+	}
+
+	if (streq(type, "around")) {
+		return PATCH_EXEC_MODEL_PROBE_AROUND;
+	}
+
+	if (streq(type, "return")) {
+		return PATCH_EXEC_MODEL_PROBE_RETURN;
+	}
+
+	fprintf(stderr, "Unknown exec model type `%s'\n", type);
+	exit(EXIT_FAILURE);
+}
+
 cattr_ctor
 static void init(void)
 {
@@ -167,7 +191,9 @@ static void init(void)
 	pthread_create(&spammer_thread, NULL, toggle_patches, NULL);
 
 	ensure_patch(patch_init, options, array_size(options));
-	ensure_patch(patch_integrity, getenv("LIBPATCH_INTEGRITY_MODULE"));
+	ensure_patch(patch_integrity,
+		     getenv("LIBPATCH_INTEGRITY_MODULE"),
+		     get_integrity_exec_model_type());
 	ensure_patch(patch_enable_all);
 	ensure_patch(patch_commit);
 

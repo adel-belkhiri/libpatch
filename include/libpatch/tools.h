@@ -7,6 +7,8 @@
 #ifndef LIBPATCH_TOOLS_H
 #define LIBPATCH_TOOLS_H
 
+#include <libpatch/patch.h>
+
 enum patch_coverage_format {
 	PATCH_COVERAGE_JSON,
 	PATCH_COVERAGE_SEXP,
@@ -20,7 +22,8 @@ extern patch_status patch_resolve(const char *module, const char *function,
 extern patch_status patch_coverage(const char *module, int out,
 				   enum patch_coverage_format fmt);
 
-extern patch_status patch_integrity(const char *module);
+extern patch_status patch_integrity(const char *module,
+				    enum patch_exec_model_type type);
 
 #include <signal.h>
 

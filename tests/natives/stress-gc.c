@@ -85,7 +85,19 @@ static void stress_gc(enum patch_exec_model_type exec_model_type)
 
 	ensure_patch(patch_commit);
 	ensure_patch(patch_attr_fini, &attr);
-	ensure_patch(patch_fini);
+
+	while (1) {
+		patch_status status = patch_fini();
+		switch (status) {
+		case PATCH_OK:
+			return;
+		case PATCH_ERR_GC:
+			break;
+		default:
+			die("Fatal error in patch_fini(): %d",
+			    status);
+		}
+	}
 }
 
 static void probe(struct patch_exec_context *ctx, u8 ret)
@@ -216,7 +228,6 @@ int main(void)
 	enum patch_exec_model_type models[] = {
 		PATCH_EXEC_MODEL_PROBE,
 		PATCH_EXEC_MODEL_PROBE_AROUND,
-		PATCH_EXEC_MODEL_PROBE_AROUND_STEP,
 		PATCH_EXEC_MODEL_PROBE_RETURN,
 	};
 

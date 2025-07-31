@@ -282,7 +282,7 @@
    #:type boolean?))
 
 (define read-dependencies
-  (let ((header-regex (make-regexp "[^ ]+\\.(h|hpp)")))
+  (let ((header-regex (make-regexp "[^ ]+\\.(h|hpp|c|cpp|cxx)")))
     (lambda (port)
       (let loop ((dependencies '()))
         (let ((line (get-line port)))

@@ -144,7 +144,6 @@ static void drop_patch_pflow(struct patch_struct *patch)
 	switch (patch->exec_model.type) {
 	case PATCH_EXEC_MODEL_PROBE:             /* fall through */
 	case PATCH_EXEC_MODEL_PROBE_AROUND:      /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP: /* fall through */
 	case PATCH_EXEC_MODEL_PROBE_RETURN:	 /* fall through */
 		if (patch->exec_model.probe.free_user_data) {
 			annotate_pflow(pflow,
@@ -368,8 +367,6 @@ static const char *exec_model_to_string(enum patch_exec_model_type type)
 		return "probe";
 	case PATCH_EXEC_MODEL_PROBE_AROUND:
 		return "probe-around";
-	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP:
-		return "probe-around-step";
 	case PATCH_EXEC_MODEL_PROBE_RETURN:
 		return "probe-return";
 	}

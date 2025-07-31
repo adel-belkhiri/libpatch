@@ -86,7 +86,6 @@
     enum patch_exec_model_type {
             PATCH_EXEC_MODEL_PROBE,
             PATCH_EXEC_MODEL_PROBE_AROUND,
-            PATCH_EXEC_MODEL_PROBE_AROUND_STEP,
             PATCH_EXEC_MODEL_PROBE_RETURN,
     };
 
@@ -206,19 +205,12 @@
 
 *** PATCH_EXEC_MODEL_PROBE_AROUND
 
-    Execute _execution_model->probe_ before and after the instructions at the
-    patch origin.  To distinguish between the two calls, the second parameter
-    passed to the probe (*post_or_ret*) is set to *1* when executing after
-    the instructions at the patch origin.
+    Execute _execution_model->probe_ before and after the first instruction at
+    the patch origin.  To distinguish between the two calls, the second
+    parameter passed to the probe (*post_or_ret*) is set to *1* when executing
+    after the instructions at the patch origin.
 
     But see *NOTES* about some limitations.
-
-*** PATCH_EXEC_MODEL_PROBE_AROUND_STEP
-
-    Same as *PATCH_EXEC_MODEL_PROBE_AROUND*, but the second execution of the
-    probe is done after the execution of the first instruction at the patch
-    origin.  After this, the rest of the instructions after the patch origin are
-    executed.
 
 *** PATCH_EXEC_MODEL_PROBE_RETURN
 
@@ -315,10 +307,6 @@
      * The Canonical Frame Address (CFA) could not be determined for the location.
 
      * The CFA could not be encoded in the trampoline descriptor.
-
-**** PATCH_EXEC_MODEL_PROBE_AROUND_STEP
-
-     * The first instruction at the location is a branching instruction.
 
 * NOTES
 

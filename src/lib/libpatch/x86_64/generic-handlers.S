@@ -4,7 +4,6 @@
 	.text
 	.global generic_handler
 	.type generic_handler, %function
-
 	# Here what the stack frame looks like.
 	#
 	# 0x98(%rsp): flags

@@ -163,7 +163,6 @@ struct patch_probe {
 enum patch_exec_model_type {
         PATCH_EXEC_MODEL_PROBE,
         PATCH_EXEC_MODEL_PROBE_AROUND,
-        PATCH_EXEC_MODEL_PROBE_AROUND_STEP,
         PATCH_EXEC_MODEL_PROBE_RETURN,
 };
 

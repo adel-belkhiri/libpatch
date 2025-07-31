@@ -58,11 +58,9 @@ extern patch_status disasm_func(const char *mod_sym, const char *func_sym,
 
 extern void flush_disasm_cache(void);
 
-extern patch_status regs_access(const cs_insn *insn,
-				cs_regs regs_read, u8 *read_count,
-				cs_regs regs_write, u8 *write_count);
-
 extern void dump_disasm(FILE *fp);
+
+extern bool disasm_is_branch_instruction(const u8 *bytes, size_t size);
 
 static inline struct dfunc *dfunc_up_ref(struct dfunc *dfunc)
 {
@@ -87,5 +85,14 @@ extern void struct_to_cs_insn(struct insn *insn, cs_insn *cs_insn);
 extern void make_dfunc_arch(struct dfunc *dfunc, struct dfunc_arch *dfunca,
 			    cs_insn *insns, size_t insns_cnt);
 extern void drop_dfunc_arch(struct dfunc_arch *dfunca);
+
+extern cs_insn *disasm_one_insn(const u8 *bytes, size_t size, uptr addr);
+
+static inline void disasm_drop_one_insn(cs_insn *insn)
+{
+	if (insn) {
+		cast(void, cs_free(insn, 1));
+	}
+}
 
 #endif

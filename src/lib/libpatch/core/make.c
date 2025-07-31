@@ -644,7 +644,6 @@ patch_status patch_make(const struct patch_location *location,
 	switch (execution_model->type) {
 	case PATCH_EXEC_MODEL_PROBE:		 /* fall through */
 	case PATCH_EXEC_MODEL_PROBE_AROUND:	 /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP: /* fall through */
 	case PATCH_EXEC_MODEL_PROBE_RETURN:
 		if (NULL == execution_model->probe.procedure) {
 			api_ret = push_error(PATCH_ERR_INVAL,

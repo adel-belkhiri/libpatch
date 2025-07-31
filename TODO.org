@@ -98,7 +98,8 @@
     libpatch-server.  However, the communication protocol with the server would
     be ABI.
 
-* TODO Support AROUND execution model for branching instructions
+* DONE Support AROUND execution model for branching instructions
+  CLOSED: [2025-08-01 Fri 14:37]
   :PROPERTIES:
   :ID:       90183521-11c5-4f9f-ab29-5e771967e696
   :Effort:   5

@@ -5,6 +5,7 @@
   #:use-module (project build c)
   #:use-module (project build test-suite guile)
   #:use-module (project libpatch build libraries)
+  #:use-module (project utils list)
   #:export (all-tests
             libtest
             native-tests))
@@ -16,31 +17,40 @@
    (library? #t)
    (output "tests/libtest.so")))
 
-(define native-tests
+(define native-test-sources
   (let ((maybe-sanitize-thread
          (if conf:tsan-native-benchmarks
              '("-fsanitize=thread")
              '())))
-    (map
-     (match-lambda
-       ((source extra-cflags)
-        (c-binary
-         (enabled? #t)
-         (inputs
-          (list (string-append "tests/natives/" source)
-                libpatch))
-         (cflags
-          (append
-           (list "-O3 -ggdb3")
-           extra-cflags))
-         (ldflags (list "-Llib" "-rdynamic"))
-         (libs (list "-pthread"))
-         (output
-          (string-append "tests/natives/" (basename source ".c"))))))
-     `(("stress.c" ,maybe-sanitize-thread)
-       ("stress-gc.c" ,maybe-sanitize-thread)
-       ("tail-call.c" ())
-       ("float.c" ())))))
+    (cond-list `(("stress.c" ,maybe-sanitize-thread)
+                 ("stress-gc.c" ,maybe-sanitize-thread)
+                 ("tail-call.c" ())
+                 ("float.c" ()))
+      ((string=? conf:arch "x86_64")
+       '("x86-64/around-indirect-register-jump.c" ("-fno-sanitize=all"))
+       '("x86-64/around-indirect-memory-jump.c" ("-fno-sanitize=all"))
+       '("x86-64/around-indirect-register-call.c" ("-fno-sanitize=all"))
+       '("x86-64/around-indirect-memory-call.c" ("-fno-sanitize=all"))
+       '("x86-64/around-ret.c" ("-fno-sanitize=all"))))))
+
+(define native-tests
+  (map
+   (match-lambda
+     ((source extra-cflags)
+      (c-binary
+       (enabled? #t)
+       (inputs
+        (list (string-append "tests/natives/" source)
+              libpatch))
+       (cflags
+        (append
+         (list "-O3 -ggdb3")
+         extra-cflags))
+       (ldflags (list "-Llib" "-rdynamic"))
+       (libs (list "-pthread"))
+       (output
+        (string-append "tests/natives/" (basename source ".c"))))))
+   native-test-sources))
 
 (define-syntax-rule (libpatch-test-suite fields ...)
   (guile-test-suite

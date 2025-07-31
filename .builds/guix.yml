@@ -21,6 +21,18 @@ tasks:
         guix build
         --with-source=libpatch-tsan=libpatch
         libpatch-tsan
+    - libpatch-gcc-15: >
+        guix build
+        --with-c-toolchain=libpatch@checkout=gcc-toolchain@15
+        libpatch@checkout
+    - libpatch-gcc-14: >
+        guix build
+        --with-c-toolchain=libpatch@checkout=gcc-toolchain@14
+        libpatch@checkout
+    - libpatch-gcc-13: >
+        guix build
+        --with-c-toolchain=libpatch@checkout=gcc-toolchain@13
+        libpatch@checkout
     - libpatch-gcc-12: >
         guix build
         --with-c-toolchain=libpatch@checkout=gcc-toolchain@12
@@ -45,6 +57,42 @@ tasks:
         --with-c-toolchain=libpatch@checkout=gcc-toolchain@8
         --with-configure-flag=libpatch@checkout=--without-benchmarks
         libpatch@checkout
+    - libpatch-clang-20: >
+       guix build
+       --with-source=libpatch@checkout=libpatch
+       --with-c-toolchain=libpatch@checkout=clang-toolchain@20
+       --with-configure-flag=libpatch@checkout=--without-benchmarks
+       libpatch@checkout
+    - libpatch-clang-19: >
+       guix build
+       --with-source=libpatch@checkout=libpatch
+       --with-c-toolchain=libpatch@checkout=clang-toolchain@19
+       --with-configure-flag=libpatch@checkout=--without-benchmarks
+       libpatch@checkout
+    - libpatch-clang-18: >
+       guix build
+       --with-source=libpatch@checkout=libpatch
+       --with-c-toolchain=libpatch@checkout=clang-toolchain@18
+       --with-configure-flag=libpatch@checkout=--without-benchmarks
+       libpatch@checkout
+    - libpatch-clang-17: >
+       guix build
+       --with-source=libpatch@checkout=libpatch
+       --with-c-toolchain=libpatch@checkout=clang-toolchain@17
+       --with-configure-flag=libpatch@checkout=--without-benchmarks
+       libpatch@checkout
+    - libpatch-clang-16: >
+       guix build
+       --with-source=libpatch@checkout=libpatch
+       --with-c-toolchain=libpatch@checkout=clang-toolchain@16
+       --with-configure-flag=libpatch@checkout=--without-benchmarks
+       libpatch@checkout
+    - libpatch-clang-15: >
+       guix build
+       --with-source=libpatch@checkout=libpatch
+       --with-c-toolchain=libpatch@checkout=clang-toolchain@15
+       --with-configure-flag=libpatch@checkout=--without-benchmarks
+       libpatch@checkout
     - libpatch-clang-14: >
        guix build
        --with-source=libpatch@checkout=libpatch

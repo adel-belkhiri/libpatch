@@ -22,18 +22,28 @@
             (emit-success-result
              (cdr (waitpid cpid))))))))))
 
-(test-begin "natives" 4)
+(define-syntax-rule (test-native name)
+  (test-assert name
+    (run-native-test name)))
 
-(test-assert "float"
-  (run-native-test "float"))
+(test-begin "natives" 9)
 
-(test-assert "tail-call"
-  (run-native-test "tail-call"))
+(test-native "float")
 
-(test-assert "stress"
-  (run-native-test "stress"))
+(test-native "around-indirect-register-jump")
 
-(test-assert "stress-gc"
-  (run-native-test "stress-gc"))
+(test-native "around-indirect-register-call")
+
+(test-native "around-indirect-memory-jump")
+
+(test-native "around-indirect-memory-call")
+
+(test-native "around-ret")
+
+(test-native "tail-call")
+
+(test-native "stress")
+
+(test-native "stress-gc")
 
 (test-end "natives")

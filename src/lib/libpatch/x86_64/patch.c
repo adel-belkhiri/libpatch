@@ -1025,10 +1025,10 @@ static void rebalance_shadow_stack(olx_stream stream,
 		   sizeof(restore_redzone_and_caller));
 }
 
-static void call_handler(const struct patch_struct *patch,
-			 struct probe_descriptor *pdesc,
-			 olx_stream stream,
-			 uptr *ret_address)
+static void add_call_to_handler(const struct patch_struct *patch,
+				struct probe_descriptor *pdesc,
+				olx_stream stream,
+				uptr *ret_address)
 {
 	/* lea -0x80(%rsp), %rsp */
 	u8 save_redzone[] = {
@@ -1050,7 +1050,6 @@ static void call_handler(const struct patch_struct *patch,
 	switch (patch->exec_model.type) {
 	case PATCH_EXEC_MODEL_PROBE:              /* fall through */
 	case PATCH_EXEC_MODEL_PROBE_AROUND:       /* fall throught */
-	case PATCH_EXEC_MODEL_PROBE_AROUND_STEP:
 		handler_address = cast(uptr, &generic_handler);
 		break;
 	case PATCH_EXEC_MODEL_PROBE_RETURN:
@@ -1078,6 +1077,456 @@ static void call_handler(const struct patch_struct *patch,
 		   NULL,
 		   0);
 }
+
+static bool is_insn_branch(const cs_insn *insn, bool *ret)
+{
+	cs_detail *detail = insn->detail;
+
+	assert(detail);
+
+	if (ret) {
+		*ret = false;
+	}
+
+	for (size_t gi=0; gi<detail->groups_count; ++gi) {
+		switch (detail->groups[gi]) {
+		case CS_GRP_RET:
+			if (ret) {
+				*ret = true;
+			}
+			/* fall through */
+		case CS_GRP_JUMP:
+			/* fall through */
+		case CS_GRP_CALL:
+			/* fall through */
+		case CS_GRP_BRANCH_RELATIVE:
+			return true;
+		default:
+			break;
+		}
+	}
+
+	return false;
+}
+
+static void add_resolve_pc_with_register(olx_stream stream,
+					 const struct probe_descriptor *pdesc,
+					 enum x86_reg reg)
+{
+	u8 push_reg;
+	bool do_andq = false;
+	bool rex = false;
+	bool rsp_bias = false;
+
+	switch (reg) {
+	case X86_REG_AX:
+		do_andq = true;
+		/* fall through */
+	case X86_REG_RAX:
+		push_reg = 0x50;
+		break;
+
+	case X86_REG_BX:
+		do_andq = true;
+		/* fall through */
+	case X86_REG_RBX:
+		push_reg = 0x53;
+		break;
+
+	case X86_REG_CX:
+		do_andq = true;
+		/* fall through */
+	case X86_REG_RCX:
+		push_reg = 0x51;
+		break;
+
+	case X86_REG_DX:
+		do_andq = true;
+		/* fall through */
+	case X86_REG_RDX:
+		push_reg = 0x52;
+		break;
+
+	case X86_REG_SI:
+		do_andq = true;
+		/* fall through */
+	case X86_REG_RSI:
+		push_reg = 0x56;
+		break;
+
+	case X86_REG_DI:
+		do_andq = true;
+		/* fall through */
+	case X86_REG_RDI:
+		push_reg = 0x57;
+		break;
+	case X86_REG_SP:
+		do_andq = true;
+		/* fall through */
+	case X86_REG_RSP:
+		push_reg = 0x54;
+		rsp_bias = true;
+		break;
+
+	case X86_REG_BP:
+		do_andq = true;
+		/* fall through */
+	case X86_REG_RBP:
+		push_reg = 0x55;
+		break;
+
+	case X86_REG_R8W:
+		do_andq = true;
+		/* fall through */
+	case X86_REG_R8:
+		rex = true;
+		push_reg = 0x50;
+		break;
+
+	case X86_REG_R9W:
+		do_andq = true;
+		/* fall through */
+	case X86_REG_R9:
+		rex = true;
+		push_reg = 0x51;
+		break;
+
+	case X86_REG_R10W:
+		do_andq = true;
+		/* fall through */
+	case X86_REG_R10:
+		rex = true;
+		push_reg = 0x52;
+		break;
+
+	case X86_REG_R11W:
+		do_andq = true;
+		/* fall through */
+	case X86_REG_R11:
+		rex = true;
+		push_reg = 0x53;
+		break;
+
+	case X86_REG_R12W:
+		do_andq = true;
+		/* fall through */
+	case X86_REG_R12:
+		rex = true;
+		push_reg = 0x54;
+		break;
+
+	case X86_REG_R13W:
+		do_andq = true;
+		/* fall through */
+	case X86_REG_R13:
+		rex = true;
+		push_reg = 0x55;
+		break;
+
+	case X86_REG_R14W:
+		do_andq = true;
+		/* fall through */
+	case X86_REG_R14:
+		rex = true;
+		push_reg = 0x56;
+		break;
+
+	case X86_REG_R15W:
+		do_andq = true;
+		/* fall through */
+	case X86_REG_R15:
+		rex = true;
+		push_reg = 0x57;
+		break;
+	default:
+		panic("Unsupported register");
+	}
+	if (rex) {
+		/*
+		 * Add the rex prefix to push r8 to r15:
+		 *
+		 * rex push R
+		 */
+		u8 rex_push_reg[] = { 0x41, push_reg };
+		ensure_olx(olx_add_instruction, stream,
+			   &rex_push_reg, sizeof(rex_push_reg));
+	} else {
+		/*
+		 * push R
+		 */
+		ensure_olx(olx_add_instruction, stream,
+			   &push_reg, sizeof(push_reg));
+	}
+
+	/*
+	 * The value of the RSP register that was pushed is shifted by -128
+	 * because of the red-zone preserving.  Shift that back to the real RSP
+	 * value.
+	 */
+	if (rsp_bias) {
+		/*
+		 * addq $0x80, (%rsp)
+		 */
+		u8 addq[]= {
+			0x48, 0x81, 0x04, 0x24, 0x80, 0x00, 0x00, 0x00,
+		};
+		ensure_olx(olx_add_instruction, stream,
+			   &addq, sizeof(addq));
+	}
+
+	/*
+	 * The actual register pushed is a 16-bit register, e.g. jmp *%ax.
+	 *
+	 * Mask the MSB of the 64-bit pushed value.
+	 */
+	if (do_andq) {
+		/*
+		 * andq $0xffff, (%rsp)
+		 */
+		u8 andq[] = {
+			0x48, 0x81, 0x24, 0x24, 0xff, 0xff, 0x00, 0x00,
+		};
+		ensure_olx(olx_add_instruction, stream,
+			   &andq, sizeof(andq));
+	}
+}
+
+static void add_resolve_pc_with_memory(olx_stream stream,
+				       const struct probe_descriptor *pdesc,
+				       const cs_insn *insn,
+				       const cs_x86 *x86)
+{
+
+	/*
+	 * Push the actual program counter on the stack.  This is made by taking
+	 * the original instruction and changing one bit in the REG section of
+	 * the Mod R/M byte so that the instruction:
+	 *
+	 *   jmp *segment:disp(base,scale,index)
+	 *
+	 * become:
+	 *
+	 *   push *segment:disp(base,scale,index)
+	 */
+	u8 push_mem[insn->size + sizeof(s32)];
+	size_t total_size;
+	const cs_x86_op *op;
+	const x86_op_mem *mem;
+
+	op = &x86->operands[0];
+	mem = &op->mem;
+
+	assert(X86_OP_MEM == op->type);
+	assert(CS_AC_READ == op->access);
+
+	memcpy(&push_mem, insn->bytes, insn->size);
+
+	total_size = insn->size;
+
+	/*
+	 * jmp r/m64 is encoded has: FF /4
+	 *
+	 * call r/m64 is encoded has: FF /2
+	 *
+	 * which means that the REG bits are set to 0b100 or 0b010.
+	 *
+	 * push r/m64 is encoded has: FF /6
+	 *
+	 * which means that the REG bits needs to be 0b110.
+	 *
+	 * Remove the REG bits and set them so change the instruction to
+	 * `push'.
+	 */
+	push_mem[x86->encoding.modrm_offset] &= ~0b00111000;
+	push_mem[x86->encoding.modrm_offset] |= 0b00110000;
+
+	/*
+	 * Stack pointer is used as the base.  In that case, the saving
+	 * of the red-zone must be canceled out onto the displacement.
+	 *
+	 * I don't think it is possible for the stack pointer to be used
+	 * as the index register in the SIB byte.  Intel manual seems to
+	 * mark it as scaled index of "none", that is no scaling.  Lucky
+	 * us.
+	 */
+	assert(X86_REG_RSP != mem->index);
+
+	if (X86_REG_RSP == mem->base) {
+		s32 disp = x86->disp + 128;
+
+		size_t disp_offset;
+
+		if (x86->encoding.disp_size) {
+			disp_offset = x86->encoding.disp_offset;
+		} else {
+			disp_offset = total_size;
+		}
+
+		memcpy(&push_mem[disp_offset], &disp, sizeof(disp));
+
+		total_size += sizeof(disp) - x86->encoding.disp_size;
+
+		/*
+		 * The most significant bit of the Mod bits of the
+		 * ModR/M byte must be set to encode a 32-bit
+		 * displacement next.
+		 */
+		push_mem[x86->encoding.modrm_offset] |= 0b10000000;
+	}
+
+	assert(total_size <= sizeof(push_mem));
+
+	ensure_olx(olx_add_instruction, stream,
+		   &push_mem, total_size);
+
+}
+
+static void add_resolve_pc_with_ret(olx_stream stream,
+				    const struct probe_descriptor *pdesc,
+				    const cs_insn *insn)
+{
+	/*
+	 * Push the actual program counter on the stack.  Since the program is
+	 * already on the stack just before the saving of the red-zone, this can
+	 * be done by the following instruction:
+	 *
+	 *   push 0x80(%rsp)
+	 */
+	u8 push_rsp[] = {
+		0xff, 0xb4, 0x24, 0x80, 0x00, 0x00, 0x00,
+	};
+
+	ensure_olx(olx_add_instruction, stream,
+		   &push_rsp, sizeof(push_rsp));
+}
+
+/*
+ * Given INSN is a jump instruction, insert a call to the dynamic generic
+ * handler in STREAM, using the probe descriptor PDESC as the base.
+ */
+static void add_call_to_dynamic_generic_handler(olx_stream stream,
+						const struct probe_descriptor *pdesc,
+						const cs_insn *insn,
+						bool is_ret)
+{
+	cs_x86 *x86;
+	const cs_x86_op *op;
+
+	assert(is_insn_branch(insn, NULL));
+	assert(insn->detail);
+
+	x86 = &insn->detail->x86;
+	op = &x86->operands[0];
+
+	/*
+	 * Immediate jump, we can simply add a call to the generic handler since
+	 * the program counter can be determined statically.
+	 */
+	if ((1 == x86->op_count) && (X86_OP_IMM == op->type)) {
+		add_call_to_generic_handler(stream, pdesc, op->imm);
+		return;
+	}
+
+	/*
+	 * Save the red-zone by moving the stack pointer by 128 bytes down,
+	 * without affection the flags.
+	 */
+	{
+		u8 prologue[] = {
+			/* lea -128(%rsp), %rsp */
+			0x48, 0x8d, 0x64, 0x24, 0x80,
+		};
+
+		ensure_olx(olx_add_instruction, stream,
+			   &prologue, sizeof(prologue));
+	}
+
+	if (is_ret) {
+		add_resolve_pc_with_ret(stream, pdesc, insn);
+	} else {
+
+		/*
+		 * Only a plain `ret' instruction can be a branch without any
+		 * operand.
+		 */
+		if (1 != x86->op_count) {
+			panic("Wrong assumption made about x86-64 branch "
+			      "operands: %zu\n",
+			      x86->op_count);
+		}
+
+		switch (op->type) {
+		case X86_OP_REG:
+			add_resolve_pc_with_register(stream, pdesc, op->reg);
+			break;
+		case X86_OP_MEM:
+			/*
+			 * FIXME: Proper error handling.
+			 *
+			 * FF /5 is for far jump.  We don't support those
+			 */
+			if (0b00101000 == (x86->modrm & 0b00111000)) {
+				panic("Libpatch does not support the AROUND "
+				      "execution model for far jumps: "
+				      "#:address %p #:instruction `%s %s'",
+				      insn->address,
+				      insn->mnemonic,
+				      insn->op_str);
+			}
+			add_resolve_pc_with_memory(stream, pdesc, insn, x86);
+			break;
+		default:
+			panic("Unknown operand type %d", op->type);
+			break;
+		}
+	}
+
+	/*
+	 * Add a constant on the stack, which is the displacement to add to the
+	 * caller address in the handler to get the address of the probe
+	 * descriptor.
+	 */
+	{
+		struct probe_descriptor olx_descriptor = *pdesc;
+		u8 push_disp[] = {
+			/* push DISP */
+			0x68, -1, -1, -1, -1,
+		};
+
+		/*
+		 * No need for notrack because the handler has a endbr64
+		 * instruction.
+		 */
+		u8 call_handler[] = {
+			/* call *DISP(%rip) */
+			0xff, 0x15, -1, -1, -1, -1,
+		};
+
+		uptr continuation = cast(uptr, &dynamic_handler);
+
+		olx_descriptor.real_pc = -1;
+		olx_descriptor.states |= PROBE_STATE_POST;
+
+		ensure_olx(olx_add_instruction_referencing_data, stream,
+			   &push_disp, sizeof(push_disp),
+			   1, OLX_ENCODE32,
+			   &olx_descriptor, sizeof(olx_descriptor),
+			   alignof(struct probe_descriptor),
+			   NULL,
+			   -sizeof(call_handler));
+
+		static_assert_pow2(alignof(struct probe_descriptor));
+
+		ensure_olx(olx_add_instruction_referencing_data, stream,
+			   &call_handler, sizeof(call_handler),
+			   2, OLX_ENCODE32,
+			   &continuation, sizeof(uptr), alignof(uptr),
+			   NULL,
+			   0);
+	}
+}
+
+
 
 static void make_patch_olx(struct patch_struct *patch,
 			   uptr (*new_landing_pad)(uptr, void *),
@@ -1120,7 +1569,7 @@ static void make_patch_olx(struct patch_struct *patch,
 	 * This pass the hand to the handler.  A call is required to protect the
 	 * patch flow from the garbage collector.
 	 */
-	call_handler(patch, &pdesc, stream, &ret_address);
+	add_call_to_handler(patch, &pdesc, stream, &ret_address);
 
 	/*
 	 * Shadow stack, from CFE, needs to be rebalance because the handler has
@@ -1131,13 +1580,86 @@ static void make_patch_olx(struct patch_struct *patch,
 	}
 
 	/*
-	 * Always add the first instruction.
+	 * If the execution model is AROUND and the first instruction is a
+	 * branching instructions (e.g. jmp, call, ret), the program counter
+	 * needs to be resolved and pass down the post handler before actually
+	 * executing the instruction.
+	 *
+	 * In the case of indirect branches, the program counter needs to be
+	 * resolve dynamically and thus a probe descriptor needs to be allocate
+	 * dynamically also.
 	 */
-	{
+	if (PATCH_EXEC_MODEL_PROBE_AROUND == exec_type) {
+
+		cs_insn *insn;
+		bool is_ret;
+
+		insn = disasm_one_insn(patch_insn_bytes(patch, 0),
+				       patch_insn_size(patch, 0),
+				       patch_insn_addr(patch, 0));
+
+		/* FIXME: Proper error handling. */
+		if (!insn) {
+			panic("Could not disassemble head instruction of patch");
+		}
+
+		if (is_insn_branch(insn, &is_ret)) {
+			add_call_to_dynamic_generic_handler(stream,
+							    &pdesc,
+							    insn,
+							    is_ret);
+
+			u64 offset;
+
+			ensure_olx(olx_stream_current_instruction_offset, stream,
+				   &offset);
+
+			offsets[0] = offset;
+
+			ensure_olx(olx_add_instruction_and_relocate,
+				   stream,
+				   patch_insn_bytes(patch, 0),
+				   patch_insn_size(patch, 0),
+				   patch_insn_addr(patch, 0),
+				   new_landing_pad,
+				   state);
+		} else {
+
+			u64 offset;
+			uptr pc;
+
+			ensure_olx(olx_stream_current_instruction_offset, stream,
+				   &offset);
+
+			offsets[0] = offset;
+
+			ensure_olx(olx_add_instruction_and_relocate,
+				   stream,
+				   patch_insn_bytes(patch, 0),
+				   patch_insn_size(patch, 0),
+				   patch_insn_addr(patch, 0),
+				   new_landing_pad,
+				   state);
+
+
+			if (insns_cnt == 1) {
+				pc = patch_end(patch);
+			} else {
+				pc = patch_insn_addr(patch, 1);
+			}
+
+			add_call_to_generic_handler(stream, &pdesc, pc);
+
+		}
+
+		disasm_drop_one_insn(insn);
+	} else {
+
 		u64 offset;
 
 		ensure_olx(olx_stream_current_instruction_offset, stream,
 			   &offset);
+
 		offsets[0] = offset;
 
 		ensure_olx(olx_add_instruction_and_relocate,
@@ -1147,19 +1669,6 @@ static void make_patch_olx(struct patch_struct *patch,
 			   patch_insn_addr(patch, 0),
 			   new_landing_pad,
 			   state);
-	}
-
-	if (PATCH_EXEC_MODEL_PROBE_AROUND_STEP == exec_type) {
-
-		uptr pc;
-
-		if (insns_cnt == 1) {
-			pc = patch_end(patch);
-		} else {
-			pc = patch_insn_addr(patch, 1);
-		}
-
-		add_call_to_generic_handler(stream, &pdesc, pc);
 	}
 
 	for (size_t k=1; k<insns_cnt; ++k) {
@@ -1180,16 +1689,9 @@ static void make_patch_olx(struct patch_struct *patch,
 			   state);
 	}
 
-	switch (exec_type){
-	case PATCH_EXEC_MODEL_PROBE_AROUND:
-		add_call_to_generic_handler(stream, &pdesc, patch_end(patch));
-		/* fall through */
-	default:
-		add_jmp_to_continuation(stream,
-					new_landing_pad, state,
-					patch_end(patch));
-		break;
-	}
+	add_jmp_to_continuation(stream,
+				new_landing_pad, state,
+				patch_end(patch));
 
 	u64 total_instruction_byte;
 

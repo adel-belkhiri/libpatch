@@ -25,7 +25,6 @@
             make-sequence-location
             make-exec-model-probe
             make-exec-model-probe-around
-            make-exec-model-probe-around-step
             make-exec-model-probe-return
             print-errors
             print-results
@@ -295,9 +294,6 @@
 
 (define (make-exec-model-probe-around . args)
   (apply make-exec-model-probe% ffi:PATCH_EXEC_MODEL_PROBE_AROUND args))
-
-(define (make-exec-model-probe-around-step . args)
-  (apply make-exec-model-probe% ffi:PATCH_EXEC_MODEL_PROBE_AROUND_STEP args))
 
 (define (make-exec-model-probe-return . args)
   (apply make-exec-model-probe% ffi:PATCH_EXEC_MODEL_PROBE_RETURN args))

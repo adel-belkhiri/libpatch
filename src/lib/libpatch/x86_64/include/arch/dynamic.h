@@ -7,6 +7,8 @@ extern void ret_handler(void);
 
 extern void generic_handler(void);
 
+extern void dynamic_handler(void);
+
 extern void libpatch_on_trap(int sig, siginfo_t *info, void *ucontext);
 
 #endif	/* LIBPATCH_X86_64_DYNAMIC_H */

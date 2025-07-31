@@ -487,7 +487,8 @@ patch_status init_dwarf(void)
 	the_default_module = xmalloc(PATH_MAX);
 
 	if (NULL == realpath("/proc/self/exe", the_default_module)) {
-		panic("could not resolve /proc/self/exe - %m");
+		panic("could not resolve /proc/self/exe #:prefix %s - %m",
+		      the_default_module);
 	}
 
 	{

@@ -68,6 +68,7 @@
         "src/lib/libpatch/x86_64/dwarf.c"
         "src/lib/libpatch/x86_64/dynamic.c"
         "src/lib/libpatch/x86_64/generic-handlers.S"
+        "src/lib/libpatch/x86_64/dynamic-handler.S"
         "src/lib/libpatch/x86_64/init.c"
         "src/lib/libpatch/x86_64/patch.c"
         "src/lib/libpatch/x86_64/ret-handlers.S"))))

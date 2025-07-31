@@ -266,30 +266,6 @@ out:
 	return ret;
 }
 
-patch_status regs_access(const cs_insn *insn,
-			 cs_regs regs_read, u8 *read_count,
-			 cs_regs regs_write, u8 *write_count)
-{
-	patch_status ret = PATCH_BUG;
-	cs_err err;
-
-	err = cs_regs_access(disassembler, insn,
-			     regs_read, read_count,
-			     regs_write, write_count);
-
-	if (CS_ERR_OK == err) {
-		ret = PATCH_OK;
-	} else {
-		ret = push_error(PATCH_ERR_DISASM,
-				 "error while getting registers accesses of instruction",
-				 "#:instruction %s %s #:error %s",
-				 insn->mnemonic, insn->op_str,
-				 cs_strerror(err));
-	}
-
-	return ret;
-}
-
 void dump_disasm(FILE *fp)
 {
 	fputs("disasm:\n", fp);
@@ -329,4 +305,20 @@ void struct_to_cs_insn(struct insn *insn, cs_insn *cs_insn)
 				     cs_insn))) {
 		panic("failed to go back to Capstone: %s", CS_ERR());
 	}
+}
+
+cs_insn *disasm_one_insn(const u8 *bytes, size_t size, uptr addr)
+{
+	cs_insn *insn;
+
+	size_t count = cs_disasm(disassembler,
+				 bytes, size,
+				 addr,
+				 1, &insn);
+
+	if (1 == count) {
+		return insn;
+	}
+
+	return NULL;
 }

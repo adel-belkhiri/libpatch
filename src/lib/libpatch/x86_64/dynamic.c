@@ -103,3 +103,12 @@ void libpatch_on_trap(int sig, siginfo_t *info, void *ucontext)
 
 	} rcu_read_unlock_bp();
 }
+
+void dynamic_handler_C(struct patch_exec_context *ctx,
+		       struct probe_descriptor *pd,
+		       uptr real_pc)
+{
+	ctx->user_data = pd->user_data;
+	ctx->program_counter = real_pc;
+	pd->procedure(ctx, 1);
+}

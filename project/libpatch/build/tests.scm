@@ -31,7 +31,8 @@
        '("x86-64/around-indirect-memory-jump.c" ("-fno-sanitize=all"))
        '("x86-64/around-indirect-register-call.c" ("-fno-sanitize=all"))
        '("x86-64/around-indirect-memory-call.c" ("-fno-sanitize=all"))
-       '("x86-64/around-ret.c" ("-fno-sanitize=all"))))))
+       '("x86-64/around-ret.c" ("-fno-sanitize=all"))
+       '("x86-64/validate-stack-pointer.c" ())))))
 
 (define native-tests
   (map

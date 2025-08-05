@@ -68,7 +68,7 @@ generic_handler:
 	# Caller address: 0x8
 	# Caller push DISP32: 0x8
 	# Caller red-zone preserve: 0x80
-	lea 0x130(%rsp), %rsi
+	lea 0x138(%rsp), %rsi
 	movq %rsi, 8(%rsp)
 
 	# Pointer to struct patch_exec_context.

@@ -1,5 +1,24 @@
 #+STARTUP: overview
 
+* TODO Optimize OLX buffer
+  :PROPERTIES:
+  :ID:       c9d42574-039d-4d8d-aec7-7676d089c8ab
+  :Effort:   3  
+  :END:
+
+  Relative branches are currently emulated by adding an indirect jump to a
+  landing pad in the trampoline.  This can be slow for tight loops.
+
+  The idea would be to check if the target is within the OLX buffer, after offet
+  translation.  That way, the relative branch can just be emitted as is.
+
+  For example, consider a jump instruction ~jump 3~.  We check if the
+  instruction 3 bytes after that instruction is also emulated by the same OLX
+  buffer.  If so, we can leave the instruction as it.  Otherwise, emulation via
+  landing pads is require.
+
+  This must be done in libolx.
+
 * TODO Libpatch daemon
   :PROPERTIES:
   :ID:       a93d8107-e948-465d-be8d-0ab63e3ac669

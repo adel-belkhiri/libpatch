@@ -77,11 +77,12 @@ Usage: patch-integrity [OPTIONS] PROGRAM [ARGS ...]
 Test integrity of PROGRAM ARGS ...
 
 OPTIONS:
-      --debug              run PROGRAM under gdb(1)
-  -h, --help               display this message
-  -m, --module=MODULE      test integrity of MODULE instead of executable
-      --perf               run PROGRAM under perf(1)
-      --strace             run PROGRAM under strace(1)
+      --debug                   run PROGRAM under gdb(1)
+      --exec-model-type=TYPE    use execution model TYPE
+  -h, --help                    display this message
+  -m, --module=MODULE           test integrity of MODULE instead of executable
+      --perf                    run PROGRAM under perf(1)
+      --strace                  run PROGRAM under strace(1)
 ")
   (exit exit-value))
 

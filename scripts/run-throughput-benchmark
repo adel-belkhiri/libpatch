@@ -4,7 +4,6 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
- ((config) #:prefix conf:)
  (ice-9 control)
  (ice-9 exceptions)
  (ice-9 format)

@@ -1,14 +1,18 @@
 (define-module (project libpatch tools benchmark-utils)
+  #:use-module ((config) #:prefix conf:)
   #:use-module (ice-9 match)
   #:use-module (ice-9 popen)
   #:use-module (ice-9 textual-ports)
   #:use-module (ice-9 top-repl)
   #:use-module (json)
+  #:use-module (project libpatch tools common)
+  #:use-module (project libpatch tools invoke)
+  #:use-module (rnrs bytevectors)
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
   #:use-module (srfi srfi-37)
-  #:use-module (project libpatch tools common)
-  #:use-module (project libpatch tools invoke)
+  #:use-module (system foreign)
+  #:use-module (system foreign-library)
   #:export (average
             bytes->mega-bytes
             gnuplot
@@ -18,7 +22,8 @@
             options->keywords
             print-benchmark/json
             standard-deviation
-            with-environment)
+            with-environment
+            set-unlimited-stack)
   #:re-export (abort?
                printf
                eprintf)
@@ -122,3 +127,34 @@
 (define (print-benchmark/json path data)
   (call-with-output-file path
     (cut scm->json data <> #:pretty #t)))
+
+(define get-pthread-default-attr
+  (let ((fn (foreign-library-function #f "pthread_getattr_default_np"
+                                      #:return-type int
+                                      #:arg-types '(*))))
+    (lambda (bv)
+      (fn (bytevector->pointer bv)))))
+
+(define set-pthread-default-attr
+  (let ((fn (foreign-library-function #f "pthread_setattr_default_np"
+                            #:return-type int
+                            #:arg-types '(*))))
+    (lambda (bv)
+      (fn (bytevector->pointer bv)))))
+
+(define set-pthread-attr-stack-size
+  (let ((fn (foreign-library-function #f "pthread_attr_setstacksize"
+                                      #:return-type int
+                                      #:arg-types (list '* size_t))))
+    (lambda (bv size)
+      (fn (bytevector->pointer bv) size))))
+
+(define (set-unlimited-stack)
+  (let ((attr (make-bytevector conf:pthread_attr_t_sizeof)))
+    (and
+     (zero? (get-pthread-default-attr attr))
+     (zero? (set-pthread-attr-stack-size attr (* 1024 1024 1024)))  ; 1 GB
+     (zero? (set-pthread-default-attr attr))
+     (begin
+       (setrlimit 'stack #f #f)
+       #t))))

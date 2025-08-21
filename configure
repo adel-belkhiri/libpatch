@@ -156,6 +156,15 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
              (make-exception-with-message
               "missing required binary")))))))
       (variable
+       (name "pthread_attr_t_sizeof")
+       (value
+        (lambda* (#:key variables #:allow-other-keys)
+          (string->number
+           (c-toolchain-print-expression
+            (variable-value (assoc-ref variables "CC"))
+            "%zu" "sizeof(pthread_attr_t)"
+            #:includes '("<pthread.h>"))))))
+      (variable
        (name "CC")
        (value (delay (guess-c-toolchain))))
       (variable

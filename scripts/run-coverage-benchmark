@@ -328,38 +328,43 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                      (/ count total)))
            table))))))
 
-(define (run-benchmark parallel? outputs)
+(define (run-benchmark parallel? outputs package-names)
   ;; Disabling positions recording for readon
   (read-disable 'positions)
   (define packages
     ((if parallel? par-map map)
      (lambda (args)
        (apply make-package args))
-     '(
-       ("curl" #:module "libcurl*")
-       ("dbus" #:command "dbus-test-tool" #:module "libdbus*")
-       ("ffmpeg" #:module "libavcodec*")
-       ("git")
-       ("glibc" #:command "getconf" #:module "ld-linux*")
-       ("glibc" #:command "getconf" #:module "libc.so*")
-       ("gnutls" #:command "psktool" #:module "libgnutls*")
-       ("httpd")
-       ("libpng" #:command "pngfix" #:module "libpng*.so*")
-       ("make")
-       ("mozjs" #:command "js128")
-       ("mysql")
-       ("nginx")
-       ("opencv" #:command "opencv_version" #:module "libopencv_core*")
-       ("openmpi" #:command "ompi_info" #:module "libmpi*")
-       ("parted" #:module "libparted*")
-       ("python" #:command "python3" #:module "libpython*")
-       ("qtbase" #:command "qmake" #:module "libQt*Core*")
-       ("rpm" #:module "librpm*")
-       ("sqlite" #:command "sqlite3")
-       ;; On Guix, `wireshark' is a script wrapper around `.wireshark-real'.
-       ("wireshark" #:module "*wireshark*")
-       ("xz")
-       )))
+     (filter
+      (lambda (args)
+        (if (null? package-names)
+            #t
+            (member (car args) package-names)))
+      '(
+        ("curl" #:module "libcurl*")
+        ("dbus" #:command "dbus-test-tool" #:module "libdbus*")
+        ("ffmpeg" #:module "libavcodec*")
+        ("git")
+        ("glibc" #:command "getconf" #:module "ld-linux*")
+        ("glibc" #:command "getconf" #:module "libc.so*")
+        ("gnutls" #:command "psktool" #:module "libgnutls*")
+        ("httpd")
+        ("libpng" #:command "pngfix" #:module "libpng*.so*")
+        ("make")
+        ("mozjs" #:command "js128")
+        ("mysql")
+        ("nginx")
+        ("opencv" #:command "opencv_version" #:module "libopencv_core*")
+        ("openmpi" #:command "ompi_info" #:module "libmpi*")
+        ("parted" #:module "libparted*")
+        ("python" #:command "python3" #:module "libpython*")
+        ("qtbase" #:command "qmake" #:module "libQt*Core*")
+        ("rpm" #:module "librpm*")
+        ("sqlite" #:command "sqlite3")
+        ;; On Guix, `wireshark' is a script wrapper around `.wireshark-real'.
+        ("wireshark" #:module "*wireshark*")
+        ("xz")
+        ))))
   (for-each
    (match-lambda
      ((path . procedure)
@@ -368,7 +373,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 
 (define (main args)
 
-  (setrlimit 'stack #f #f)
+  (set-unlimited-stack)
 
   (define* (usage #:optional (error-code EXIT_SUCCESS))
     (printf "\
@@ -387,19 +392,19 @@ OPTIONS:
 
   (define (make-output-option switches procedure)
     (option switches #t #f
-            (lambda (option name value options outputs args)
+            (lambda (option name value options outputs packages)
               (values
                options
                (cons (cons value procedure) outputs)
-               args))))
+               packages))))
 
   (define (make-enable-option switches symbol)
     (option switches #f #f
-            (lambda (option name value options outputs args)
+            (lambda (option name value options outputs packages)
               (values
                (acons symbol #t options)
                outputs
-               args))))
+               packages))))
 
   (define options
     (list
@@ -426,14 +431,15 @@ OPTIONS:
          (lambda (_ name . rest)
            (eprintf "Unknown option `~a'.\n" name)
            (usage EXIT_FAILURE))
-         (lambda (operand options)
-           #f)
+         (lambda (operand options outputs packages)
+           (values options outputs (cons operand packages)))
          '((parallel? . #f))
          '()
-         (const #t)))
-    (lambda (options outputs args)
+         '()))
+    (lambda (options outputs packages)
       (run-benchmark
        (assq-ref options 'parallel?)
        (if (null? outputs)
            `(("/dev/stdout" . ,(lambda _ (exit 0))))
-           outputs)))))
+           outputs)
+       packages))))

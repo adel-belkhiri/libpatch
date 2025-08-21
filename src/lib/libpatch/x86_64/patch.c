@@ -30,6 +30,7 @@
 
 #define INT3     0xcc
 #define JMP8     0xeb
+#define CALL32   0xe8
 #define JMP32    0xe9
 #define NOP      0x90
 
@@ -45,6 +46,26 @@ struct landing_pad {
 			s32 jmp_disp;
 		} cattr_packed;
 	};
+} cattr_packed;
+
+struct call_landing_pad {
+	u8 endbr64[4];
+	struct {
+		union {
+			u8 bytes[5];
+			struct {
+				u8  opcode;
+				s32 disp;
+			} cattr_packed;
+		} call;
+		union {
+			u8 jmp32[5];
+			struct {
+				u8  opcode;
+				s32 disp;
+			} cattr_packed;
+		} jmp;
+	} cattr_packed;
 } cattr_packed;
 
 static_assert(sizeof(struct landing_pad) == 9,
@@ -876,7 +897,7 @@ static void add_call_to_generic_handler(olx_stream stream,
 }
 
 static void add_jmp_to_continuation(olx_stream stream,
-				    uptr (*new_landing_pad)(uptr, void *),
+				    uptr (*new_landing_pad)(uptr, uptr, int, void *),
 				    void *state,
 				    uptr continuation)
 {
@@ -887,7 +908,7 @@ static void add_jmp_to_continuation(olx_stream stream,
 
 	uptr to_trampoline;
 
-	to_trampoline = new_landing_pad(continuation, state);
+	to_trampoline = new_landing_pad(0, continuation, 0, state);
 
 	ensure_olx(olx_add_instruction_referencing_data,
 		   stream,
@@ -1529,7 +1550,7 @@ static void add_call_to_dynamic_generic_handler(olx_stream stream,
 
 
 static void make_patch_olx(struct patch_struct *patch,
-			   uptr (*new_landing_pad)(uptr, void *),
+			   uptr (*new_landing_pad)(uptr, uptr, int, void *),
 			   void *state)
 {
 	olx_stream stream;
@@ -1689,9 +1710,23 @@ static void make_patch_olx(struct patch_struct *patch,
 			   state);
 	}
 
-	add_jmp_to_continuation(stream,
-				new_landing_pad, state,
-				patch_end(patch));
+	/*
+	 * Do not add a jump to the program continuation in the OLX buffer if
+	 * the last relocated instruction is a relative call/jmp.
+	 *
+	 * This save a landing pad slot that is not necessary to be used because
+	 * it is guaranteed that the relative branch will continue to the
+	 * program.
+	 */
+	switch (patch_insn_bytes(patch, insns_cnt - 1)[0]) {
+	case CALL32:
+	case JMP32:
+		break;
+	default:
+		add_jmp_to_continuation(stream,
+					new_landing_pad, state,
+					patch_end(patch));
+	}
 
 	u64 total_instruction_byte;
 
@@ -1720,8 +1755,8 @@ struct trampoline_closure {
 	size_t entry_size;
 };
 
-static uptr push_landing_pad(uptr continuation,
-			     void *state)
+static uptr push_jump_landing_pad(uptr continuation,
+				  void *state)
 {
 	struct trampoline_closure *c = state;
 	void *origin;
@@ -1744,7 +1779,7 @@ static uptr push_landing_pad(uptr continuation,
 		panic("Unmet strong condition for trampoline layout");
 	}
 
-	disp = continuation - cast(uptr, origin) - sizeof(struct landing_pad);
+	disp = continuation - (cast(uptr, origin) + sizeof(struct landing_pad));
 
 	assert((disp >= ARCH_MAX_NEG_JMP_REL) &&
 	       (disp <= ARCH_MAX_POS_JMP_REL));
@@ -1758,6 +1793,65 @@ static uptr push_landing_pad(uptr continuation,
 	memcpy(origin, &pad, sizeof(pad));
 
 	return cast(uptr, origin);
+}
+
+static uptr push_call_landing_pad(uptr source,
+				  uptr continuation,
+				  void *state)
+{
+	struct trampoline_closure *c = state;
+	void *origin;
+	ptrdiff_t call_disp, jmp_disp;
+
+	if (c->entry_size >= sizeof(struct call_landing_pad)) {
+
+		origin = c->trampoline_entry + c->dist;
+
+		c->trampoline_entry += sizeof(struct call_landing_pad);
+		c->entry_size       -= sizeof(struct call_landing_pad);
+
+	} else if (c->head_size >= sizeof(struct call_landing_pad)) {
+
+		origin = c->trampoline_head + c->dist;
+
+		c->trampoline_head += sizeof(struct call_landing_pad);
+		c->head_size       -= sizeof(struct call_landing_pad);
+	} else {
+		panic("Unmet strong condition for trampoline layout");
+	}
+
+	call_disp = continuation - (cast(uptr, origin) + sizeof(struct call_landing_pad) - JMP_INSN_SIZE);
+	jmp_disp = source - (cast(uptr, origin) + sizeof(struct call_landing_pad));
+
+	assert((call_disp >= ARCH_MAX_NEG_JMP_REL) &&
+	       (call_disp <= ARCH_MAX_POS_JMP_REL));
+
+	assert((jmp_disp >= ARCH_MAX_NEG_JMP_REL) &&
+	       (jmp_disp <= ARCH_MAX_POS_JMP_REL));
+
+	struct call_landing_pad pad = {
+		.endbr64    = { 0xf3, 0x0f, 0x1e, 0xfa },
+		.call.opcode = CALL32,
+		.call.disp  = call_disp,
+		.jmp.opcode = JMP32,
+		.jmp.disp   = jmp_disp,
+	};
+
+	memcpy(origin, &pad, sizeof(pad));
+
+	return cast(uptr, origin);
+}
+
+static uptr push_landing_pad(uptr source,
+			     uptr continuation,
+			     int is_call,
+			     void *state)
+{
+	if (is_call) {
+		return push_call_landing_pad(source, continuation, state);
+	}
+
+	return push_jump_landing_pad(continuation, state);
 }
 
 static void connect_patch_flow(struct patch_struct *patch)

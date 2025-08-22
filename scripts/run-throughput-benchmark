@@ -4,6 +4,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
 !#
 
 (use-modules
+ ((config) #:prefix conf:)
  (ice-9 control)
  (ice-9 exceptions)
  (ice-9 format)
@@ -254,10 +255,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
            ("liteinst" . ,(require-paths (benchmark-bin "for-liteinst")))))
         '())))
 
-(define (run-benchmark benchmark patches threads spamming stack-depth duration frequency)
-
-  (define n-threads
-    (string->number threads))
+(define (run-benchmark benchmark patches n-threads spamming stack-depth duration frequency)
 
   (define* (run-benchmark% name . prog-args)
     (printf "Running benchmark ~a ..\n" name)
@@ -270,7 +268,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
            (args (append
                   prog-args
                   (list
-                   threads
+                   (number->string n-threads)
                    shm-name)))
            (cpid (primitive-fork)))
       (if (= cpid 0)
@@ -375,7 +373,7 @@ plot ~a
     (let ((output (or output
                       (format #f "throughput-T=~a-P=~a-F=~a-D=~a-benchmark.~a"
                               threads patches spamming depth fmt))))
-      (printf "Running throughput-benchmark T=~a/~a;P=~a;F=o~a;D=~a ..\n"
+      (printf "Running throughput-benchmark T=~a/~a;P=~a;F=~a;D=~a ..\n"
               threads (current-processor-count)
               patches
               spamming
@@ -414,7 +412,7 @@ OPTIONS
   -p, --patches=N          run benchmarks with N patches
   -r, --repl               manipulate results in a REPL
   -s, --spamming=HZ        frequency of spamming in hertz
-  -t, --threads=N          run benchmarks with N threads
+  -t, --threads=N|F        run benchmarks with N threads or F * npuc
 " (car (program-arguments)))
     (exit EXIT_SUCCESS))
 
@@ -450,7 +448,23 @@ OPTIONS
      (make-simple-option "patches" #:short-name #\p #:require-arg? #t)
      (make-simple-option "repl" #:short-name #\r)
      (make-simple-option "spamming" #:short-name #\s #:require-arg? #t)
-     (make-simple-option "threads" #:short-name #\t #:require-arg? #t)))
+     (make-simple-option "threads" #:short-name #\t #:require-arg? #t
+                         #:transform
+                         (lambda (arg)
+                           (let ((number (string->number arg)))
+                             (cond
+                              ((exact-integer? number) number)
+                              ((and (> number 0) (<= number 1))
+                               (inexact->exact
+                                (round
+                                 (* number (current-processor-count)))))
+                              (else
+                               (raise-exception
+                                (make-external-error)
+                                (make-exception-with-origin (program-arguments))
+                                (make-exception-with-irritants arg)
+                                (make-exception-with-message
+                                 "Argument to `--threads' must either be an integer or a number between 0 and 1.")))))))))
 
   (sigaction SIGINT
     (lambda _
@@ -479,7 +493,7 @@ OPTIONS
            (patches   . "4096")
            (repl      . #f)
            (spamming  . "0.2")
-           (threads   . ,(number->string (current-processor-count))))
+           (threads   . ,(current-processor-count)))
          '()))
     (lambda (options benchmarks)
       (apply main% (reverse benchmarks)

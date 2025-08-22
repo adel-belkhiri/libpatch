@@ -69,6 +69,7 @@ int main(void)
                  (make-exception-with-message
                   "Error while compiling C program"))))
              ;; On Linux, the file needs to be closed before executing it.
+             (chmod binary-port #o755)
              (close-port binary-port)
              (match-let* (((in . out) (pipe))
                           (status (popen binary-path '() #:output out)))

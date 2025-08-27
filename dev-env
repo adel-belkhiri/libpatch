@@ -8,4 +8,5 @@ guix shell                                     \
      --development                             \
      --file="$HERE/.guix/modules/libpatch.scm" \
      --manifest="$HERE/.guix/manifest.scm"     \
+     gcc-toolchain@14                          \
      -- $@

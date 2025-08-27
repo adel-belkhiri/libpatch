@@ -1,26 +1,98 @@
 #!/bin/sh
 #-*-Scheme-*-
-exec guile --no-auto-compile -e main -s "$0" "$@"
+GUILE_AUTO_COMPILE=1 exec guile -e main -s "$0" "$@"
 !#
 
 (use-modules
  ((config) #:prefix conf:)
+ (ice-9 atomic)
+ (ice-9 control)
  (ice-9 exceptions)
  (ice-9 match)
  (ice-9 popen)
+ (ice-9 pretty-print)
  (ice-9 textual-ports)
  (ice-9 threads)
  (srfi srfi-1)
  (srfi srfi-9)
  (srfi srfi-26)
  (srfi srfi-37)
+ (project file-system find)
  (project libpatch tools benchmark-utils))
 
-(define-record-type <program>
-  (make-program seed path)
-  program?
-  (seed program-seed)
-  (path program-path))
+(define-record-type <benchmark>
+  (%make-benchmark name program arguments)
+  benchmark?
+  (name benchmark-name)
+  (program benchmark-program)
+  (arguments benchmark-arguments))
+
+(define* (make-benchmark name program
+                         #:key
+                         (arguments '()))
+  (%make-benchmark name program arguments))
+
+(define-record-type <benchmark-result>
+  (%make-benchmark-result success fatal mismatch timeout)
+  benchmark-result?
+  (success benchmark-result-success)
+  (fatal benchmark-result-fatal)
+  (mismatch benchmark-result-mismatch)
+  (timeout benchmark-result-timeout))
+
+(define (make-benchmark-result)
+  (%make-benchmark-result (make-atomic-box 0)
+                          (make-atomic-box 0)
+                          (make-atomic-box 0)
+                          (make-atomic-box 0)))
+
+(define (benchmark-result-success! result)
+  (let* ((success-box (benchmark-result-success result)))
+    (let loop ()
+      (let* ((success (atomic-box-ref success-box))
+             (next-success (1+ success)))
+        (let ((old-success
+               (atomic-box-compare-and-swap! success-box
+                                             success
+                                             (1+ success))))
+          (unless (= old-success success)
+            (loop)))))))
+
+(define (benchmark-result-fatal! result)
+  (let* ((fatal-box (benchmark-result-fatal result)))
+    (let loop ()
+      (let* ((fatal (atomic-box-ref fatal-box))
+             (next-fatal (1+ fatal)))
+        (let ((old-fatal
+               (atomic-box-compare-and-swap! fatal-box
+                                             fatal
+                                             (1+ fatal))))
+          (unless (= old-fatal fatal)
+            (loop)))))))
+
+(define (benchmark-result-mismatch! result)
+  (let* ((mismatch-box (benchmark-result-mismatch result)))
+    (let loop ()
+      (let* ((mismatch (atomic-box-ref mismatch-box))
+             (next-mismatch (1+ mismatch)))
+        (let ((old-mismatch
+               (atomic-box-compare-and-swap! mismatch-box
+                                             mismatch
+                                             (1+ mismatch))))
+          (unless (= old-mismatch mismatch)
+            (loop)))))))
+
+(define (benchmark-result-timeout! result)
+  (let* ((timeout-box (benchmark-result-timeout result)))
+    (let loop ()
+      (let* ((timeout (atomic-box-ref timeout-box))
+             (next-timeout (1+ timeout)))
+        (let ((old-timeout
+               (atomic-box-compare-and-swap! timeout-box
+                                             timeout
+                                             (1+ timeout))))
+          (unless (= old-timeout timeout)
+            (loop)))))))
 
 (define includedir
   (if conf:csmith
@@ -35,72 +107,173 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
         (lambda ()
           (with-error-to-file "/dev/null"
             (lambda ()
-              (pipeline `(("csmith" "--seed" ,(number->string seed))
-                          ("gcc" "-O0" "-ggdb3" ,includedir "-x" "c" "-o" ,dst-file-name "-"))))))
+              (pipeline `(("csmith"
+                           "--no-inline-function"
+                           "--float"
+                           "--quiet"
+                           "--paranoid"
+                           "--seed" ,(number->string seed))
+                          ("gcc""-fhardened""-march=sandybridge" "-Wno-incompatible-pointer-types" "-fno-inline" "-Ofast" "-ggdb3" ,includedir "-x" "c" "-o" ,dst-file-name "-"))))))
       (lambda (from to pids)
         (close from)
         (close to)
         (for-each waitpid pids)))
-    (make-program seed dst-file-name)))
+    dst-file-name))
 
-(define (run-program . args)
-  ;; We put a timeout of 2 seconds on the execution because programs generated
-  ;; by Csmith can have infinite loops.
-  (let* ((pipe (apply open-pipe* OPEN_READ "timeout" "2" args))
-         (line (get-line pipe)))
-    (let ((status (close-pipe pipe)))
-      (values
-       status
-       (if (and=> (status:exit-val status) (cut = <> EXIT_SUCCESS))
-           (string->number
-            (string-drop line (1+ (string-rindex line #\space)))
-            16)
-           #f)))))
+(define* (run-program program arguments
+                      #:key
+                      preload (timeout 20)
+                      self-timeout?)
+  (with-error-to-file "/dev/null"
+    (lambda ()
+      (let* ((pipe (apply open-pipe* OPEN_READ
+                          (append
+                           (if self-timeout?
+                               '()
+                               `("timeout" ,(number->string timeout)))
+                           (if preload
+                               `("env" ,(format #f "LD_PRELOAD=~a" preload))
+                               '())
+                           (cons program arguments))))
+             (line (get-line pipe)))
+        (let ((status (close-pipe pipe)))
+          (values
+           status
+           (and
+            (string? line)
+            (and=> (status:exit-val status) (cut = <> EXIT_SUCCESS))
+            (string->number
+             (string-drop line (1+ (string-rindex line #\space)))
+             16))))))))
 
-(define (validate-random-program program checksum)
+(define (validate-random-program program checksum benchmark)
   (call-with-values
       (lambda ()
-        (run-program "patch-integrity" (program-path program)))
+        (let ((wd (mkdtemp "/tmp/libpatch-integrity-benchmark-XXXXXX")))
+          (dynamic-wind
+            (const #f)
+            (lambda ()
+              (let ((arguments (benchmark-arguments benchmark)))
+                (cond
+                 ((eq? arguments 'preload)
+                  (run-program
+                   program '()
+                   #:preload (benchmark-program benchmark)))
+                 ((eq? arguments 'self-timeout?)
+                  (run-program
+                   (benchmark-program benchmark) (list program)
+                   #:self-timeout? #t))
+                 ((procedure? arguments)
+                  (run-program
+                   (benchmark-program benchmark)
+                   (append
+                    (arguments wd)
+                    (list program))))
+                 (else
+                  (run-program
+                   (benchmark-program benchmark)
+                   (append
+                    arguments
+                    (list program)))))))
+            (lambda ()
+              (system* "rm" "-rf" wd)))))
     (lambda (status output)
       (cond
-       ((and=> output (cut = <> checksum)) #t)
-       ((and=> (status:exit-val status) (cut = <> 124)) 'timeout)
+       ((and
+         (and=> (status:exit-val status) (cut = <> EXIT_SUCCESS))
+         (number? output))
+        (if (= output checksum)
+            #t
+            (throw 'mismatch)))
+       ((or
+         (and=> (status:term-sig status) (cut = <> SIGALRM))
+         (and=> (status:exit-val status) (cut = <> 124)))
+        (throw 'timeout))
        (else
-        (raise-exception
-         (make-exception
-          (make-exception-with-origin (program-seed program))
-          (make-exception-with-irritants
-           `((checksum . ,checksum)
-             (result   . ,output)
-             (status   . ,status)))
-          (make-exception-with-message
-           "checksums mismatch"))))))))
+        (throw 'fatal))))))
 
-(define (test-random-program program)
-  (call-with-values
-      (lambda () (run-program (program-path program)))
-    (lambda (status output)
-      (when output
-        (validate-random-program program output)))))
+(define (run-benchmark program checksum benchmark result)
+  (with-exception-handler
+      (lambda (exn)
+        (case (exception-kind exn)
+          ((mismatch)
+           (benchmark-result-mismatch! result))
+          ((fatal)
+           (benchmark-result-fatal! result))
+          ((timeout)
+           (benchmark-result-timeout! result))
+          (else
+           (raise-exception exn))))
+    (lambda ()
+      (validate-random-program program checksum benchmark)
+      (benchmark-result-success! result))
+    #:unwind? #t))
 
-(define (run-test seed)
+(define (run-benchmarks benchmarks results seed)
   (let ((program (make-random-program seed)))
     (dynamic-wind
       (const #t)
       (lambda ()
-        (test-random-program program))
+        (call-with-values
+            (lambda ()
+              (run-program program '() #:timeout 1))
+          (lambda (status checksum)
+            (cond
+             (checksum
+              (for-each (cut run-benchmark program checksum <...>)
+                        benchmarks
+                        results)
+              #t)
+             (else
+              #f)))))
       (lambda ()
-        (delete-file (program-path program))))))
+        (false-if-exception
+         (delete-file program))))))
+
+(define +benchmarks+
+  (let ((benchmark-path
+         (lambda (path)
+           (false-if-exception
+            (canonicalize-path
+             (string-append conf:builddir "/benchmarks/integrity/" path)))))
+        (require-path
+         (lambda (path)
+           (let/ec k
+             (let ((real-path (false-if-exception
+                               (canonicalize-path path))))
+               (if real-path
+                   real-path
+                   (k #f)))))))
+    (if conf:build-benchmarks
+        (filter
+         (cut benchmark-program <>)
+         (list
+          (make-benchmark "dyninst"
+                          (require-path (benchmark-path "dyninst-driver"))
+                          #:arguments 'self-timeout?)
+          (make-benchmark "libpatch"
+                          (require-path (find-binary "patch-integrity"))
+                          #:arguments '("--no-toggle"))
+          (make-benchmark "liteinst"
+                          (require-path (benchmark-path "libliteinst-integrity.so"))
+                          #:arguments 'preload)
+          (make-benchmark "uftrace"
+                          (require-path (find-binary "uftrace"))
+                          #:arguments
+                          (lambda (wd)
+                            `("record" ,(string-append "--data=" wd) "--force" "--no-libcall" "--patch" ".")))))
+        '())))
 
 (define (usage exit-value)
   (format (current-output-port) "\
-Usage: run-integrity-benchmark [OPTIONS] [SEED]
-Run integrity benchmark or test SEED.
+Usage: run-integrity-benchmark [OPTIONS] [BENCHMARKS] ...
+Run integrity BENCHMARKS.
 
 OPTIONS:
   -l, --loops=N            loop N times per thread
   -h, --help               display this message
-  -r, --random             do not use the default random seed
+      --list-benchmarks    list possible benchmarks
+      --seed=SEED          run only SEED
   -t, --threads=N          number of parallel thread (default # CPU online)
 ")
   (exit exit-value))
@@ -126,12 +299,14 @@ OPTIONS:
                          #:short-name #\t
                          #:require-arg? #t
                          #:transform string->number)
-     (option '(#\r "random") #f #f
-             (lambda (option name value . args)
-               (set! *random-state* (random-state-from-platform))
-               (printf "random-state: ~a\n"
-                       (random-state->datum *random-state*))
-               (apply values args)))))
+     (option '("list-benchmarks") #f #f
+             (lambda _
+               (printf "Available benchmarks are:\n\n~{  - ~a\n~}\n"
+                       (map benchmark-name +benchmarks+))
+               (exit EXIT_SUCCESS)))
+     (make-simple-option "seed"
+                         #:require-arg? #t
+                         #:transform string->number)))
 
   (sigaction SIGINT
     (lambda _
@@ -145,34 +320,64 @@ OPTIONS:
                    (lambda (_ name . rest)
                      (eprintf "Unknown option `~a'.\n" name)
                      (usage EXIT_FAILURE))
-                   (lambda (operand options seed)
-                     (values options operand))
-                   `((loops . 1000000)
-                     (threads . ,(current-processor-count)))
-                   #f))
-    (lambda (options seed)
-      (if seed
-          (run-test (string->number seed))
-          (let ((N (assq-ref options 'threads))
+                   (lambda (operand options benchmarks)
+                     (values options (cons operand benchmarks)))
+                   `((loops . 1000)
+                     (threads . ,(current-processor-count))
+                     (seed . #f))
+                   '()))
+    (lambda (options filter-benchmarks)
+      (let* ((benchmarks
+              (if (null? filter-benchmarks)
+                  +benchmarks+
+                  (filter
+                   (lambda (benchmark)
+                     (member (benchmark-name benchmark) filter-benchmarks))
+                   +benchmarks+)))
+             (results (map (lambda _ (make-benchmark-result)) benchmarks)))
+        (or
+         (and=> (assq-ref options 'seed)
+                (cut run-benchmarks benchmarks results <>))
+         (let* ((N (assq-ref options 'threads))
                 (L (assq-ref options 'loops))
-                (main-thread (current-thread)))
-            (for-each
-             join-thread
-             (unfold
-              (cut = <> N)
-              (lambda _
-                (begin-thread
-                 (with-exception-handler
-                     (lambda (exn)
-                       (system-async-mark
-                        (lambda () (raise-exception exn))
-                        main-thread))
-                   (lambda ()
-                     (let lp ((k 0))
-                       (unless (= k L)
-                         (let ((seed (random 1000000)))
-                           (run-test seed)
-                           (lp (1+ k))))))
-                   #:unwind? #t)))
-              1+
-              0)))))))
+                (L-quotient (quotient L N))
+                (L-remainder (remainder L N))
+                (main-thread (current-thread))
+                (threads
+                 (unfold
+                  (cut = <> N)
+                  (lambda _
+                    (begin-thread
+                     (with-exception-handler
+                         (lambda (exn)
+                           (system-async-mark
+                            (lambda () (raise-exception exn))
+                            main-thread))
+                       (lambda ()
+                         (let loop ((left L-quotient))
+                           (unless (zero? left)
+                             (if (run-benchmarks benchmarks results (random 100000))
+                                 (loop (1- left))
+                                 (loop left)))))
+                       #:unwind? #t)))
+                  1+
+                  0)))
+           (let loop ((left L-remainder))
+             (unless (zero? left)
+               (if (run-benchmarks benchmarks results (random 100000))
+                   (loop (1- left))
+                   (loop left))))
+           (for-each join-thread threads)))
+        (pretty-print
+         (map
+          (lambda (benchmark result)
+            `(,(benchmark-name benchmark) .
+              ((success . ,(atomic-box-ref (benchmark-result-success result)))
+               (fatal . ,(atomic-box-ref (benchmark-result-fatal result)))
+               (mismatch . ,(atomic-box-ref (benchmark-result-mismatch result)))
+               (timeout . ,(atomic-box-ref (benchmark-result-timeout result))))))
+          benchmarks
+          results))))))
+
+
+;; 58828

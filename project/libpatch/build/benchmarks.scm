@@ -14,19 +14,20 @@
                          #:key
                          (generate-base? #t)
                          (generate-gdb? #t)
+                         (generate-libpatch? #t)
                          (generate-dyninst? #t)
                          (generate-liteinst? #t))
-  (cond-list
-      (list
-       ;; For Libpatch.
-       (let ((source (string-append directory "/libpatch.c")))
-         (c-binary
-          (enabled? conf:build-benchmarks)
-          (inputs (cons* source libpatch extra-inputs))
-          (cppflags (list benchmark-common-include))
-          (ldflags (list "-rdynamic"))
-          (libs extra-libs)
-          (output (string-append directory "/for-libpatch")))))
+  (cond-list '()
+    (generate-libpatch?
+     ;; For Libpatch.
+     (let ((source (string-append directory "/libpatch.c")))
+       (c-binary
+        (enabled? conf:build-benchmarks)
+        (inputs (cons* source libpatch extra-inputs))
+        (cppflags (list benchmark-common-include))
+        (ldflags (list "-rdynamic"))
+        (libs extra-libs)
+        (output (string-append directory "/for-libpatch")))))
     (generate-base?
      ;; For baseline.
      (let ((source (string-append directory "/base.c")))
@@ -103,4 +104,26 @@
                    '("-pthread" "-ldl"))
    (make-benchmark "benchmarks/throughput"
                    (list benchmark-dummy)
-                   '("-pthread" "-lrt" "-ldl"))))
+                   '("-pthread" "-lrt" "-ldl"))
+   (list
+    (c++-binary
+     (enabled? (and conf:build-benchmarks conf:has-liteinst))
+     (inputs (list "benchmarks/integrity/liteinst.cpp"))
+     (external-dependencies
+      (list conf:liteinst))
+     (cxxflags (list
+                "-O2"
+                "-Wno-reorder"
+                "-Wno-pointer-arith"))
+     (ldflags (list "-rdynamic"))
+     (library? #t)
+     (output "benchmarks/integrity/libliteinst-integrity.so"))
+    (c++-binary
+     (enabled? (and conf:build-benchmarks conf:has-dyninst))
+     (inputs (list "benchmarks/integrity/dyninst-driver.cpp"))
+     (cppflags (list benchmark-common-include))
+     (cxxflags '("-O2" "-Wno-calloc-transposed-args"))
+     (external-dependencies
+      (list conf:dyninst))
+     (libs (list "-pthread"))
+     (output "benchmarks/integrity/dyninst-driver")))))

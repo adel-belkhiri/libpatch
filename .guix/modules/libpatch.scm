@@ -208,7 +208,7 @@ coverage.")
           (string-append "PREFIX=" (assoc-ref %outputs "out"))
           "CC=gcc"
           "CXX=g++"
-          "CFLAGS=-O2 -g")
+          "CFLAGS=-O2 -g -DNDEBUG")
          #:phases
          (modify-phases %standard-phases
            (delete 'configure))))

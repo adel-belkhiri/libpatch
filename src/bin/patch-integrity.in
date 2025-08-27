@@ -62,12 +62,14 @@ exec @GUILE_BIN@ --no-auto-compile -e main -s "$0" "$@"
         ,path)))
     args)))
 
-(define* (integrity path args #:key debug? perf? strace? exec-model-type module)
+(define* (integrity path args #:key debug? perf? strace? no-toggle? exec-model-type module)
   (setenv "LIBPATCH_INTEGRITY_DEBUG_PATH" (get-lib-debug-paths))
   (when module
     (setenv "LIBPATCH_INTEGRITY_MODULE" module))
   (when exec-model-type
     (setenv "LIBPATCH_INTEGRITY_EXEC_MODEL_TYPE" exec-model-type))
+  (when no-toggle?
+    (setenv "LIBPATCH_INTEGRITY_NO_TOGGLE" "1"))
   (or (status:exit-val (integrity% path args debug? perf? strace?))
       EXIT_FAILURE))
 
@@ -81,6 +83,7 @@ OPTIONS:
       --exec-model-type=TYPE    use execution model TYPE
   -h, --help                    display this message
   -m, --module=MODULE           test integrity of MODULE instead of executable
+      --no-toggle               do not run toggling thread
       --perf                    run PROGRAM under perf(1)
       --strace                  run PROGRAM under strace(1)
 ")
@@ -136,7 +139,8 @@ OPTIONS:
      (make-enable-option '("perf") 'perf?)
      (make-enable-option '("strace") 'strace?)
      (make-simple-option '(#\m "module") 'module)
-     (make-simple-option '("exec-model-type") 'exec-model-type)))
+     (make-simple-option '("exec-model-type") 'exec-model-type)
+     (make-enable-option '("no-toggle") 'no-toggle?)))
 
   (call-with-values
       (lambda ()

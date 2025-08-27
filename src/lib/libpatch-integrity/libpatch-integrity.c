@@ -187,8 +187,11 @@ static void init(void)
 	};
 
 	static pthread_t spammer_thread;
+	bool no_toggle = getenv("LIBPATCH_INTEGRITY_NO_TOGGLE");
 
-	pthread_create(&spammer_thread, NULL, toggle_patches, NULL);
+	if (!no_toggle) {
+		pthread_create(&spammer_thread, NULL, toggle_patches, NULL);
+	}
 
 	ensure_patch(patch_init, options, array_size(options));
 	ensure_patch(patch_integrity,
@@ -197,7 +200,9 @@ static void init(void)
 	ensure_patch(patch_enable_all);
 	ensure_patch(patch_commit);
 
-	pthread_detach(spammer_thread);
+	if (!no_toggle) {
+		pthread_detach(spammer_thread);
+	}
 	__atomic_store_n(&go, true, __ATOMIC_RELEASE);
 }
 

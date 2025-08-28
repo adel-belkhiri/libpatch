@@ -80,3 +80,34 @@ patch_status patch_dump(u64 systems, int out, enum patch_dump_fmt fmt)
 out:
 	API_EXIT(api_ret);
 }
+
+cattr_public
+patch_status patch_dump_to_file(u64 systems, const char *path, enum patch_dump_fmt fmt)
+{
+	API_ENTRY(api_ret);
+	FILE *fp;
+
+	if (!path) {
+		api_ret = push_error(PATCH_ERR_INVAL,
+				     "argument is NULL",
+				     "#:argument path");
+		goto out;
+	}
+
+	fp = fopen(path, "w");
+
+	if (!fp) {
+		api_ret = push_error(PATCH_ERR_SYS,
+				     "faile to call fopen()",
+				     "#:path %s #:error %d",
+				     path, errno);
+		goto out;
+	}
+
+	api_ret = patch_dump(systems, fileno(fp), fmt);
+
+	(void) fclose(fp);
+out:
+	API_EXIT(api_ret);
+
+}

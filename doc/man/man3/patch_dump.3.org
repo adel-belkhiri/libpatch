@@ -28,12 +28,19 @@
 
   patch_status patch_dump(uint64_t systems, int fd,
                           enum patch_dump_fmt format);
+
+
+  patch_status patch_dump_to_file(uint64_t systems, const char *path,
+  				enum patch_dump_fmt format);
 #+end_src
 
 * DESCRIPTION
 
   The *patch_dump()* function dumps internal states about _systems_ into _fd_
   using _format_.
+
+  The *patch_dump_to_file()* is the same as *patch_dump()*, but will open _path_
+  with *fopen(path, "w")*.
 
   _systems_ is a bitwise-or'd selector of *PATCH_DUMP_CONST*, *PATCH_DUMP_DISASM*,
   *PATCH_DUMP_DWARF*, *PATCH_DUMP_GLOBAL*, *PATCH_DUMP_OLX*, *PATCH_DUMP_WXE*,

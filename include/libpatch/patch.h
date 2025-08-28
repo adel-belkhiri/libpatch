@@ -341,4 +341,7 @@ extern patch_status patch_current_stack(patch_stack_t *stack);
 extern patch_status patch_dump(uint64_t systems, int fd,
 			       enum patch_dump_fmt format);
 
+extern patch_status patch_dump_to_file(uint64_t systems, const char *path,
+				       enum patch_dump_fmt format);
+
 #endif

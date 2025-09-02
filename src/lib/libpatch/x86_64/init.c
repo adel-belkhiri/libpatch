@@ -15,6 +15,7 @@
 
 #include "arch/internal.h"
 #include "arch/dynamic.h"
+#include "core/api.h"
 #include "core/last-error.h"
 #include "core/trampoline.h"
 #include "common/membarrier.h"
@@ -188,50 +189,54 @@ out:
 
 cattr_public
 patch_status patch_x86_64_state_component(void *extended_states, uint8_t i,
-					  void **state, size_t *size)
+					  void **state, size_t *psize)
 {
-	patch_status ret = PATCH_BUG;
+	API_ENTRY(api_ret);
+	size_t size;
+
+	ENSURE_NOT_NULL(state, api_ret, PATCH_ERR_INVAL, out);
 
 	if (i < 2) {
 		*state = extended_states;
-		*size  = 512;
-		ret    = PATCH_OK;
-		goto out;
+		size   = 512;
+		goto is_legacy_state;
 	}
 
 	if (unlikely(i >= 64)) {
-		ret = push_error(PATCH_ERR_INVAL,
-				 "state component out of bound",
-				 "#:bound [0, 64) #:component %" PRIu8,
-				 i);
+		api_ret = push_error(PATCH_ERR_INVAL,
+				     "state component out of bound",
+				     "#:bound [0, 64) #:component %" PRIu8,
+				     i);
 		goto out;
 	}
 
 	if (0 == (xsave_bitmap & (1 << i))) {
-		ret = push_error(PATCH_ERR_NOT_SUP,
-				 "component not supported",
-				 "#:component %" PRIu8,
-				 i);
+		api_ret = push_error(PATCH_ERR_NOT_SUP,
+				     "component not supported",
+				     "#:component %" PRIu8,
+				     i);
 		goto out;
 	}
 
 	if (unlikely(0 == xstate_components[i].offset)) {
-		ret = push_error(PATCH_ERR_NOT_SUP,
-				 "component is a supervisor state",
-				 "#:component %" PRIu8,
-				 i);
+		api_ret = push_error(PATCH_ERR_NOT_SUP,
+				     "component is a supervisor state",
+				     "#:component %" PRIu8,
+				     i);
 		goto out;
 	}
 
 	*state = extended_states + xstate_components[i].offset;
+	size = xstate_components[i].size;
 
-	if (size) {
-		*size = xstate_components[i].size;
+is_legacy_state:
+	if (psize) {
+		*psize = size;
 	}
 
-	ret = PATCH_OK;
+	api_ret = PATCH_OK;
 out:
-	return ret;
+	API_EXIT(api_ret);
 }
 
 patch_status patch_init_arch(void)

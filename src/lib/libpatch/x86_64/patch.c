@@ -188,10 +188,19 @@ static void compute_patched_region(struct patch_struct *patch)
 			patch->arch.nop_pad +
 			CALL_INSN_SIZE));
 
+	/* Copy the instructions first. */
+	k = 0;
+	for (size_t i=0; i<patch->region_insns_cnt; ++i) {
+		const struct insn *insn = patch_insn(patch, i);
+		for (size_t bi=0; bi<insn->size; ++bi) {
+			region[k++] = insn->bytes[bi];
+		}
+	}
+	assert(k == patch_size(patch));
+
 	/*
 	 * Fill in any NOP padding if any.
 	 */
-	k = 0;
 	for (k=0; k<patch->arch.nop_pad; ++k) {
 		region[k] = NOP;
 	}
@@ -199,9 +208,16 @@ static void compute_patched_region(struct patch_struct *patch)
 	switch (patch->arch.algo) {
 	case ARCH_ALGO_NONE:
 		panic("wrong logic");
-	case ARCH_ALGO_NOP_JMP:
+	case ARCH_ALGO_NOP_JMP_ALIAS:
 		region[k++] = JMP8;
 		region[k++] = patch->arch.nop_off;
+		k = patch_size(patch);
+		assert(0 == patch->arch.nop_pad);
+		break;
+	case ARCH_ALGO_NOP_JMP_PUNNING:
+		region[k++] = JMP8;
+		region[k++] = patch->arch.nop_off;
+		assert(0 == patch->arch.nop_pad);
 		break;
 	case ARCH_ALGO_NOP_JMP_FIT:
 		region[k++] = JMP32;
@@ -219,7 +235,7 @@ static void compute_patched_region(struct patch_struct *patch)
 		}
 		assert(k == patch_size(patch));
 		break;
-	case ARCH_ALGO_FIT:
+	case ARCH_ALGO_FIT: 	/* fall through */
 	case ARCH_ALGO_PUNNING:
 		region[k++] = JMP32;
 		memcpy(&region[k], &jmp_off, sizeof(jmp_off));
@@ -228,7 +244,7 @@ static void compute_patched_region(struct patch_struct *patch)
 	case ARCH_ALGO_TRAP:
 		assert(k == 0);
 		memset(&region[k], INT3, patch_size(patch));
-		k += patch_size(patch);
+		k = patch_size(patch);
 		break;
 	}
 
@@ -2108,6 +2124,7 @@ static bool try_nop_jmp(struct patch_struct *patch, bool allow_trap)
 	struct jmp_pattern pattern;
 	struct wxe_addr tgt_addr;
 	size_t left;
+	enum patch_arch_algo algo = ARCH_ALGO_NONE;
 
 	success = false;
 	region_insns_cnt = 1;
@@ -2138,6 +2155,7 @@ static bool try_nop_jmp(struct patch_struct *patch, bool allow_trap)
 	success = dwarf_acquire_hole(target, JMP_INSN_SIZE, &nop_begin, &nop_size);
 
 	if (success){
+		algo = ARCH_ALGO_NOP_JMP_ALIAS;
 		goto found_hole;
 	}
 
@@ -2153,6 +2171,7 @@ static bool try_nop_jmp(struct patch_struct *patch, bool allow_trap)
 		success = dwarf_acquire_hole(target, JMP_INSN_SIZE,
 					     &nop_begin, &nop_size);
 		if (success) {
+			algo = ARCH_ALGO_NOP_JMP_PUNNING;
 			goto found_hole;
 		}
 	}
@@ -2166,6 +2185,7 @@ fit:
 		success = dwarf_acquire_hole(target, JMP_INSN_SIZE,
 					     &nop_begin, &nop_size);
 		if (success) {
+			algo = ARCH_ALGO_NOP_JMP_ALIAS;
 			goto found_hole;
 		}
 	}
@@ -2175,6 +2195,8 @@ fit:
 	goto out;
 
 found_hole:
+
+	assert(algo != ARCH_ALGO_NONE);
 
 	for (size_t i=0; i<ARCH_JMP_PATTERN_BYTE_CNT; ++i) {
 		pattern.bytes[i].type = PATTERN_ANY;
@@ -2200,7 +2222,7 @@ found_hole:
 	store_jmp(cast(uptr, tgt_addr.wr));
 	memcpy(cast(void*, tgt_addr.wr + 1), &big_off, sizeof(big_off));
 
-	patch->arch.algo      = ARCH_ALGO_NOP_JMP;
+	patch->arch.algo      = algo;
 	patch->arch.nop_pad   = 0;
 	patch->arch.nop_off   = off;
 	patch->arch.nop_begin = nop_begin;
@@ -2473,7 +2495,8 @@ out:
 static void drop_patch_arch_immediate(struct patch_struct *patch)
 {
 	switch (patch->arch.algo) {
-	case ARCH_ALGO_NOP_JMP:
+	case ARCH_ALGO_NOP_JMP_ALIAS: /* fall through*/
+	case ARCH_ALGO_NOP_JMP_PUNNING:	/* fall through*/
 	case ARCH_ALGO_NOP_JMP_FIT:
 		dwarf_release_hole(patch->arch.nop_begin,
 				   patch->arch.nop_size);
@@ -2509,7 +2532,8 @@ struct pflow *drop_patch_arch(struct patch_struct *patch)
 	pflow = make_pflow();
 
 	switch (patch->arch.algo) {
-	case ARCH_ALGO_NOP_JMP:
+	case ARCH_ALGO_NOP_JMP_ALIAS: /* fall through*/
+	case ARCH_ALGO_NOP_JMP_PUNNING: /* fall through*/
 	case ARCH_ALGO_NOP_JMP_FIT:
 		chain_pflow(pflow,
 			    patch->arch.nop_begin,
@@ -2546,8 +2570,10 @@ static const char *algorithm_to_string(enum patch_arch_algo algo)
 		return "punning";
 	case ARCH_ALGO_ALIAS:
 		return "alias";
-	case ARCH_ALGO_NOP_JMP:
-		return "nop-jump";
+	case ARCH_ALGO_NOP_JMP_ALIAS:
+		return "nop-jump-alias";
+	case ARCH_ALGO_NOP_JMP_PUNNING:
+		return "nop-jump-punning";
 	case ARCH_ALGO_NOP_JMP_FIT:
 		return "nop-jump-fit";
 	case ARCH_ALGO_TRAP:

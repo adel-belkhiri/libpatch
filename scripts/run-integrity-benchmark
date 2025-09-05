@@ -109,6 +109,7 @@ GUILE_AUTO_COMPILE=1 exec guile -e main -s "$0" "$@"
             (lambda ()
               (pipeline `(("csmith"
                            "--no-inline-function"
+                           "--strict-float"
                            "--float"
                            "--quiet"
                            "--paranoid"

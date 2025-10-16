@@ -52,7 +52,6 @@
     (@gnu code lcov)
     (@gnu emacs emacs-no-x)
     (@gnu gdb gdb)
-    (@gnu guile guile-json-4)
     (@gnu guile guile-readline)
     (@gnu guile-xyz guile-colorized)
     (@gnu instrumentation lttng-tools)

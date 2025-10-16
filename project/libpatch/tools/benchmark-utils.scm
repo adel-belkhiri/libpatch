@@ -4,7 +4,7 @@
   #:use-module (ice-9 popen)
   #:use-module (ice-9 textual-ports)
   #:use-module (ice-9 top-repl)
-  #:use-module (json)
+  #:use-module (project libpatch tools json)
   #:use-module (project libpatch tools common)
   #:use-module (project libpatch tools invoke)
   #:use-module (rnrs bytevectors)

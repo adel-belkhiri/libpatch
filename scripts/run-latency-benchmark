@@ -1,0 +1,292 @@
+#!/bin/sh
+#-*-Scheme-*-
+exec guile --no-auto-compile -e main -s "$0" "$@"
+!#
+
+(use-modules
+ ((config) #:prefix conf:)
+ (ice-9 control)
+ (ice-9 exceptions)
+ (ice-9 format)
+ (ice-9 match)
+ (ice-9 popen)
+ (ice-9 textual-ports)
+ (rnrs bytevectors)
+ (srfi srfi-1)
+ (srfi srfi-26)
+ (srfi srfi-37)
+ (project libpatch tools benchmark-utils)
+ (project file-system find))
+
+(define (frequency->delay/ns f)
+  (if (zero? f)
+      (inf)
+      (/ 1E9 f)))
+
+(define (benchmark-bin path)
+  (false-if-exception
+   (canonicalize-path
+    (string-append conf:builddir "/benchmarks/latency/" path))))
+
+(define (benchmark-script path)
+  (false-if-exception
+   (canonicalize-path
+    (string-append conf:srcdir "/benchmarks/latency/" path))))
+
+(define +benchmarks+
+  (let ((require-paths
+         (lambda paths
+           (let/ec k
+             (for-each
+              (lambda (path)
+                (unless path
+                  (k #f)))
+              paths)
+             paths))))
+    (if conf:build-benchmarks
+        (filter
+         (cut cdr <>)
+         `(("base"     . ,(require-paths (benchmark-bin "for-base")))
+           ("dyninst"  . ,(require-paths (benchmark-bin "dyninst-driver")
+                                         (benchmark-bin "for-dyninst")))
+           ("gdb"      . ,(require-paths (benchmark-script "gdb")
+                                         (benchmark-bin "for-gdb")))
+           ("libpatch" . ,(require-paths (benchmark-bin "for-libpatch")))
+           ("liteinst" . ,(require-paths (benchmark-bin "for-liteinst")))))
+        '())))
+
+(define (run-benchmark benchmark patches spamming loop wait)
+
+  (define* (run-benchmark% name . prog-args)
+    (printf "Running benchmark ~a ..\n" name)
+    (let ((port (apply open-pipe*
+                       OPEN_READ
+                       (append
+                        prog-args
+                        (list loop wait)))))
+      (dynamic-wind
+        (const #t)
+        (lambda ()
+          (let loop ((latencies '()))
+            (let ((latency (get-line port)))
+              (cond
+               ((eof-object? latency)
+                latencies)
+               (else
+                (loop (cons (string->number latency) latencies)))))))
+        (lambda ()
+          (close-pipe port)))))
+
+  (with-environment
+   (("BENCHMARK_SPAM_COUNT" patches)
+    ("BENCHMARK_SPAM_DELAY"
+     (number->string
+      (inexact->exact
+       (frequency->delay/ns
+        (string->number spamming))))))
+
+   (apply run-benchmark% benchmark (assoc-ref +benchmarks+ benchmark))))
+
+(define (run-benchmarks benchmarks . parameters)
+  (reverse
+   (fold
+    (lambda (benchmark results)
+      (acons benchmark (apply run-benchmark benchmark parameters) results))
+    '()
+    benchmarks)))
+
+(define +supported-formats+
+  '((png . "pngcairo")
+    (svg . "svg")))
+
+(define (result->plot filename result k)
+  (format #f "'~a' using (~d):~d with boxplot" filename k (1+ k)))
+
+(define (make-plot-script title fmt output xtics plot-commands)
+  (let ((script (make-tmpfile)))
+    (set-port-encoding! script "UTF-8")
+    (format script "\
+set encoding utf8
+set terminal ~a transparent enhanced font 'arial,12' fontscale 1.0 size 600, 400
+set output '~a'
+set title '~a'
+
+unset key
+set jitter spread 1e-9
+
+set boxwidth 0.5
+
+unset xlabel
+set xtics ~a nomirror
+
+set logscale y
+
+set ylabel \"Latency\"
+set ytics (\"\" 0, \\
+           \"1µs\" 1000, \"10µs\" 10000, \"100µs\" 100000, \\
+           \"1ms\" 1000000, \"10ms\" 10000000, \"100ms\" 100000000, \\
+           \"1s\" 1000000000, \"10s\" 10000000000, \\
+           ) nomirror
+plot ~a
+"
+
+
+            (assq-ref +supported-formats+ fmt)
+            output
+            title
+            xtics
+            plot-commands)
+    (force-output script)
+    (seek script 0 SEEK_SET)
+    script))
+
+(define* (plot-benchmark title fmt output results)
+  (let* ((dat-port (make-tmpfile))
+         (dat-file (port-filename dat-port)))
+    (dynamic-wind
+      (lambda ()
+        (apply for-each
+               (lambda datas
+                 (format dat-port "~{~f ~}\n" datas))
+               (map-in-order cdr results))
+        (force-output dat-port))
+      (lambda ()
+        (gnuplot
+         (make-plot-script title fmt output
+                           (string-append "nomirror ("
+                                          (string-join
+                                           (let loop ((k 0)
+                                                      (results results)
+                                                      (ticks '()))
+                                             (if (null? results)
+                                                 ticks
+                                                 (loop (1+ k)
+                                                       (cdr results)
+                                                       (cons (format #f "~s ~a" (caar results) k)
+                                                             ticks))))
+                                           ", " 'infix)
+                                          ")")
+                           (string-join
+                            (let loop ((k 0)
+                                       (results results)
+                                       (plots '()))
+                              (if (null? results)
+                                  plots
+                                  (loop (1+ k)
+                                        (cdr results)
+                                        (cons (result->plot dat-file
+                                                            (car results) k)
+                                              plots))))
+                            ", " 'infix))))
+      (lambda () (delete-file dat-file)))))
+
+(define* (main% benchmarks
+                #:key loop wait fmt output patches repl? spamming
+                #:allow-other-keys
+                #:rest rest)
+  (cond
+   ((null? benchmarks)
+    (apply main% (map car +benchmarks+) rest))
+   (else
+    (printf "Running the following benchmarks: ~{~a ~}\n" benchmarks)
+    (let ((output (or output
+                      (format #f "latency-P=~a-F=~a-W=~a-benchmark.~a"
+                              patches spamming wait fmt))))
+      (printf "Running latency-benchmark P=~a;F=~a;W=~a ..\n" patches spamming wait)
+      (printf "Generating output format `~a' to '~a`\n" fmt output)
+      (let ((results (run-benchmarks benchmarks patches spamming loop wait)))
+        (plot-benchmark
+         "Patch-Induced Latency"
+         fmt
+         output
+         results)
+        (when repl?
+          (launch-repl `(("Latency results" +the-results+ ,results)))))))))
+
+(define (main args)
+
+  (define (usage)
+    (printf "\
+Usage: ~a [OPTIONS] BENCHMARKS ...
+
+OPTIONS
+      --format=FORMAT      output in FORMAT
+  -h, --help               display this message
+      --list-benchmarks    list possible benchmarks
+      --list-formats       list available formats
+      --loop=N             generate N latency samples
+      --wait=N             wait N nanoseconds to calculate latency
+  -o, --output=PATH        write results to PATH
+  -p, --patches=N          run benchmarks with N patches
+  -r, --repl               manipulate results in a REPL
+  -s, --spamming=HZ        frequency of spamming in hertz
+" (car (program-arguments)))
+    (exit EXIT_SUCCESS))
+
+  (define options
+    (list
+     (make-simple-option "duration" #:short-name #\d #:require-arg? #t)
+     (make-simple-option
+      "format"
+      #:require-arg? #t
+      #:transform
+      (lambda (fmt)
+        (let ((fmt (string->symbol fmt)))
+          (if (assoc-ref +supported-formats+ fmt)
+              fmt
+              (begin
+                (eprintf "Format `~a' not supported.\n" fmt)
+                (exit EXIT_FAILURE))))))
+     (option '(#\h "help") #f #f
+             (lambda _ (usage)))
+     (option '("list-benchmarks") #f #f
+             (lambda _
+               (printf "Available benchmarks are:\n\n~{  - ~a\n~}\n"
+                       (map car +benchmarks+))
+               (exit EXIT_SUCCESS)))
+     (option '("list-formats") #f #f
+             (lambda _
+               (printf "Available formats are:\n\n~{  - ~a\n~}\n"
+                       (map car +supported-formats+))
+               (exit EXIT_SUCCESS)))
+     (make-simple-option "loop" #:require-arg? #t)
+     (make-simple-option "wait" #:require-arg? #t)
+     (make-simple-option "output" #:short-name #\o #:require-arg? #t)
+     (make-simple-option "patches" #:short-name #\p #:require-arg? #t)
+     (make-simple-option "repl" #:short-name #\r)
+     (make-simple-option "spamming" #:short-name #\s #:require-arg? #t)))
+
+  (sigaction SIGINT
+    (lambda _
+      (when (abort? "benchmark")
+        (exit EXIT_SUCCESS))))
+
+  (call-with-values
+      (lambda ()
+        (args-fold
+         (cdr args)
+         options
+         (lambda (_ name . rest)
+           (eprintf "Unknown option `~a'.\n" name)
+           (usage EXIT_FAILURE))
+         (lambda (operand options args)
+           (if (assoc-ref +benchmarks+ operand)
+               (values options (cons operand args))
+               (begin
+                 (eprintf "Unsupported benchmark ~a\n" operand)
+                 (exit EXIT_FAILURE))))
+         `(
+           (format    . png)
+           (loop      . "10000")
+           (output    . #f)
+           (patches   . "4096")
+           (repl      . #f)
+           (spamming  . "5")
+           (wait      . "100000")
+           )
+         '()))
+    (lambda (options benchmarks)
+      (apply main% (reverse benchmarks)
+             (options->keywords options
+                                '((format . fmt)
+                                  (repl   . repl?)))))))

@@ -54,7 +54,7 @@
     (@gnu gdb gdb)
     (@gnu guile guile-readline)
     (@gnu guile-xyz guile-colorized)
-    (@gnu instrumentation lttng-tools)
+;    (@gnu instrumentation lttng-tools)
     (@gnu instrumentation lttng-ust)
     (@gnu instrumentation uftrace)
     (@gnu less less)

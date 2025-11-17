@@ -95,6 +95,9 @@
                    (list benchmark-dummy)
                    '("-ldl")
                    #:generate-base? #f)
+   (make-benchmark "benchmarks/latency"
+                   (list benchmark-dummy)
+                   '("-pthread" "-lrt" "-ldl"))
    (make-benchmark "benchmarks/memory-usage"
                    (list benchmark-dummy)
                    '("-ldl")

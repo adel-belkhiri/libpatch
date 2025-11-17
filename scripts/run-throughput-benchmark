@@ -324,10 +324,10 @@ set terminal ~a transparent enhanced font 'arial,12' fontscale 1.0 size 600, 400
 set output '~a'
 set title '~a'
 
-set key outside below center horizontal
-set boxwidth 0.5
-
 unset key
+
+set boxwidth 0.5
+set jitter spread 1e-9
 
 unset xlabel
 set xtics ~a nomirror

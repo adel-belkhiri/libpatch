@@ -41,17 +41,11 @@ patch_status patch_init(const struct patch_option *options, size_t count)
 		goto out;
 	}
 
-	(void) init_global();
-
 	if (!options) {
-		goto skip_configuration;
+		count = 0;
 	}
 
 	for (size_t i=0; i<count; ++i) {
-
-		if (PATCH_OK == patch_configure(&options[i])) {
-			continue;
-		}
 
 		switch (options[i].type) {
 		case PATCH_OPT_HASHMAP_POW2:
@@ -66,12 +60,16 @@ patch_status patch_init(const struct patch_option *options, size_t count)
 		}
 	}
 
+	(void) init_global();
+
+	for (size_t i=0; i<count; ++i) {
+		patch_configure(&options[i]);
+	}
+
 	/*
 	 * We do not care about errors of patch_configure().
 	 */
 	reset_error();
-
-skip_configuration:
 
 #define init_or_oops(func, oops, ...)					\
 	({								\

@@ -13,15 +13,18 @@ enum byte_pattern_type {
 };
 
 struct byte_pattern {
-	u8                     any_of[256];
-	size_t                 bytes_cnt;
 	enum byte_pattern_type type;
-	u64                    mask[4];
+	size_t                 bytes_cnt;
+	u8                    *any_of;
 };
 
 struct jmp_pattern {
 	struct byte_pattern bytes[ARCH_JMP_PATTERN_BYTE_CNT];
 };
+
+struct cjmp_pattern {
+	u64 masks[ARCH_JMP_PATTERN_BYTE_CNT][4];
+} __attribute__((aligned(64)));
 
 #define TRAMPOLINE_DO_XSAVE         (1 << 0)
 #define TRAMPOLINE_DO_XRESTORE      (1 << 1)
@@ -30,7 +33,7 @@ struct jmp_pattern {
 extern patch_status init_trampoline(void);
 extern void fini_trampoline(void);
 
-extern bool acquire_trampoline(size_t padding, void *base, struct jmp_pattern *pat, uptr *wr, uptr *ex);
+extern bool acquire_trampoline(size_t padding, void *base, const struct jmp_pattern *pat, uptr *wr, uptr *ex);
 
 extern bool acquire_any_trampoline(size_t padding, void *base, uptr *wr, uptr *ex);
 

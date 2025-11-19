@@ -509,6 +509,19 @@ static patch_status run_gc(uint64_t policies, struct pflow ***pkeep)
 
 	sort_modules_reclamations();
 
+	/*
+	 * If no DWARF module were loaded, for example when no patching occured,
+	 * then dwfl_attach_state() will failed and we will panic in the child.
+	 *
+	 * Therefore, skip checking patch flows if no modules have been
+	 * reported.
+	 */
+	if (!dwarf_modules_reported()) {
+		buf_new(keep);
+		*pkeep = keep;
+		return PATCH_OK;
+	}
+
 	if (pipe(c.fds) < 0) {
 		ret = push_error(PATCH_ERR_SYS,
 				 "failed to create pipe",

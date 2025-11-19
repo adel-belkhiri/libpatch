@@ -351,7 +351,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
         ("httpd")
         ("libpng" #:command "pngfix" #:module "libpng*.so*")
         ("make")
-        ("mozjs" #:command "js128")
+        ("mozjs" #:command "js140")
         ("mysql")
         ("nginx")
         ("opencv" #:command "opencv_version" #:module "libopencv_core*")

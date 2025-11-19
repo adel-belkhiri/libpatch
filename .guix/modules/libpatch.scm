@@ -70,7 +70,7 @@
 (define libolx
   (package
     (name "libolx")
-    (version "1.8.1")
+    (version "1.9.0")
     (source (origin
               (method git-fetch)
               (uri (git-reference
@@ -79,7 +79,7 @@
               (file-name (git-file-name name version))
               (sha256
                (base32
-                "1k8a268xka41hfh01v3vj9sd9vyvlkq97wpfckiikj4rpwqxn01j"))))
+                "0kqlz57cah41yrr52zblqc441radd2nz254ax8r9yw7j27c3g32m"))))
     (build-system gnu-build-system)
     (propagated-inputs
      (list capstone liburcu))

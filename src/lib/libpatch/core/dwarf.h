@@ -45,6 +45,8 @@ extern bool dwarf_resolve(uptr addr,
 			  uptr *func_ddr, size_t *func_size,
 			  char **func_mod, char **func_sym);
 
+extern bool dwarf_modules_reported(void);
+
 extern bool dwarf_resolve_symbol(const char *module, const char *symbol,
 				 uptr *func_addr, size_t *func_size);
 

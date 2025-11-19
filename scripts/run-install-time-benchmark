@@ -29,7 +29,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
              ((x . y)
               (format tmp "~f ~f\n" x y)))
            data)
-          (format #f "'~a' title '~a' with linespoints"
+          (format #f "'~a' title '~a' with points"
                   (port-filename tmp) name)))
       results)
      ", "
@@ -43,11 +43,15 @@ set encoding utf8
 set terminal pngcairo transparent enhanced font 'arial,12' fontscale 1.0 size 600, 400
 set output '~a'
 set key outside below center horizontal
-set xtics nomirror
-set ytics nomirror
 
 set xlabel 'Number of patches' font ',10'
-set ylabel 'Time [ns] ' font ',10'
+
+set ylabel 'Time' font ',10'
+set ytics (\"\" 0, \\
+           \"1µs\" 1000, \"10µs\" 10000, \"100µs\" 100000, \\
+           \"1ms\" 1000000, \"10ms\" 10000000, \"15ms\" 15000000, \"100ms\" 100000000, \\
+           \"1s\" 1000000000, \"10s\" 10000000000, \"100s\" 100000000000,\\
+           ) nomirror
 
 plot ~a
 "
@@ -102,18 +106,19 @@ plot ~a
 
 (define (run-benchmark benchmark)
   (printf "running benchmark ~a ... " benchmark)
-  (let lp ((k 1)
-           (results '()))
-    (cond
-     ((> k (expt 2 15))
-      (printf "\n")
-      (reverse results))
-     (else
-      (printf "~a " k)
-      (lp (* 2 k)
-          (acons k
-                 ((assoc-ref +benchmarks+ benchmark) (number->string k))
-                 results))))))
+  (let* ((benchmark-proc (assoc-ref +benchmarks+ benchmark)))
+    (let lp ((k 1)
+             (results '()))
+      (cond
+       ((> k (expt 2 15))
+        (printf "\n")
+        (reverse results))
+       (else
+        (printf "~a " k)
+        (lp (* 2 k)
+            (acons k
+                   (benchmark-proc (number->string k))
+                   results)))))))
 
 (define (main% options benchmarks)
   (cond

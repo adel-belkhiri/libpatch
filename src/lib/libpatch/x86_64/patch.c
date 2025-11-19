@@ -71,6 +71,23 @@ struct call_landing_pad {
 static_assert(sizeof(struct landing_pad) == 9,
 	      "wrong sizeof landing pad");
 
+static const struct jmp_pattern any_jmp_pattern = {
+	.bytes = {
+		{
+			.type = PATTERN_ANY,
+		},
+		{
+			.type = PATTERN_ANY,
+		},
+		{
+			.type = PATTERN_ANY,
+		},
+		{
+			.type = PATTERN_ANY,
+		},
+	},
+};
+
 static inline void sync_cores(void)
 {
 	if (unlikely(membarrier(MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE, 0, 0) < 0)) {
@@ -819,7 +836,7 @@ static bool ensure_trampoline_fit(const struct patch_struct *patch)
 
 static bool try_acquire_trampoline(void *base,
 				   struct patch_struct *patch,
-				   struct jmp_pattern *pattern,
+				   const struct jmp_pattern *pattern,
 				   size_t origin_offset)
 {
 	bool success;
@@ -1998,7 +2015,7 @@ static void compute_patch_window(struct patch_struct *patch, size_t nop_pad)
 
 static bool try_fit(struct patch_struct *patch)
 {
-	struct jmp_pattern pattern;
+	const struct jmp_pattern *pattern = &any_jmp_pattern;
 	bool ret;
 
 	ret = false;
@@ -2008,11 +2025,7 @@ static bool try_fit(struct patch_struct *patch)
 		goto out;
 	}
 
-	for (size_t i=0; i<ARCH_JMP_PATTERN_BYTE_CNT; ++i) {
-		pattern.bytes[i].type = PATTERN_ANY;
-	}
-
-	ret = try_acquire_trampoline(NULL, patch, &pattern, 0);
+	ret = try_acquire_trampoline(NULL, patch, pattern, 0);
 
 	if (ret) {
 		patch->arch.algo = ARCH_ALGO_FIT;
@@ -2048,7 +2061,7 @@ static u8 fix_bytes[] = {
 
 static bool do_try_nop_jmp_fit(struct patch_struct *patch)
 {
-	struct jmp_pattern pattern;
+	const struct jmp_pattern *pattern = &any_jmp_pattern;
 	uptr nop_begin;
 	size_t nop_size;
 	struct wxe_addr wxe_hole;
@@ -2066,11 +2079,7 @@ static bool do_try_nop_jmp_fit(struct patch_struct *patch)
 		goto out;
 	}
 
-	for (size_t i=0; i<ARCH_JMP_PATTERN_BYTE_CNT; ++i) {
-		pattern.bytes[i].type = PATTERN_ANY;
-	}
-
-	ret = try_acquire_trampoline(NULL, patch, &pattern, 0);
+	ret = try_acquire_trampoline(NULL, patch, pattern, 0);
 
 	if (!ret) {
 		dwarf_release_hole(nop_begin, nop_size);
@@ -2121,7 +2130,7 @@ static bool try_nop_jmp(struct patch_struct *patch, bool allow_trap)
 	s16 off;
 	s32 big_off;
 	size_t region_insns_cnt;
-	struct jmp_pattern pattern;
+	const struct jmp_pattern *pattern = &any_jmp_pattern;
 	struct wxe_addr tgt_addr;
 	size_t left;
 	enum patch_arch_algo algo = ARCH_ALGO_NONE;
@@ -2198,13 +2207,9 @@ found_hole:
 
 	assert(algo != ARCH_ALGO_NONE);
 
-	for (size_t i=0; i<ARCH_JMP_PATTERN_BYTE_CNT; ++i) {
-		pattern.bytes[i].type = PATTERN_ANY;
-	}
-
 	success = try_acquire_trampoline(cast(void*, target + JMP_INSN_SIZE),
 					 patch,
-					 &pattern,
+					 pattern,
 					 0);
 
 	if (!success) {
@@ -2265,7 +2270,7 @@ static bool do_try_alias(struct patch_struct *patch, size_t padding)
 
 			pattern.bytes[k].type      = PATTERN_FIX;
 			pattern.bytes[k].bytes_cnt = 1;
-			pattern.bytes[k].any_of[0] = insn->bytes[j];
+			pattern.bytes[k].any_of    = &insn->bytes[j];
 			++k;
 
 			if (k == ARCH_JMP_PATTERN_BYTE_CNT) {
@@ -2323,16 +2328,9 @@ static bool do_try_punning(struct patch_struct *patch, size_t padding)
 
 		/* Head is fix for first byte of each instruction. */
 		pattern.bytes[k].type = PATTERN_FIX;
-
-		static_assert(sizeof(pattern.bytes[k].any_of) >=
-			      sizeof(fix_bytes),
-			      "Overflow");
-
-		memcpy(pattern.bytes[k].any_of,
-		       fix_bytes,
-		       sizeof(fix_bytes));
-
 		pattern.bytes[k].bytes_cnt = array_size(fix_bytes);
+		pattern.bytes[k].any_of = fix_bytes;
+
 		++k;
 
 		/* Rest of the instruction is anything. */

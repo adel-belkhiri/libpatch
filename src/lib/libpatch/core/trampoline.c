@@ -20,7 +20,6 @@
 #include "core/trampoline.h"
 #include "core/wxe.h"
 #include "utils/alloc.h"
-#include "utils/buf.h"
 
 #define TRAMPOLINE_SIZE  (instruction_cache_line_size)
 #define TRAMPOLINE_ALIGN (instruction_cache_line_size)
@@ -378,14 +377,17 @@ void dump_trampoline(FILE *fp)
 	dump_pool(pools, fp);
 }
 
-static void compile_byte_pattern(struct byte_pattern *pat)
+static void compile_byte_pattern(u64 *masks, const struct byte_pattern *pat)
 {
-	for (size_t k=0; k<array_size(pat->mask); ++k) {
-		pat->mask[k] = 0;
+	if (PATTERN_ANY == pat->type) {
+		for (size_t k=0; k<4; ++k) {
+			masks[k] = 0xffffffffffffffff;
+		}
+		return;
 	}
 
-	if (PATTERN_ANY == pat->type) {
-		return;
+	for (size_t k=0; k<4; ++k) {
+		masks[k] = 0;
 	}
 
 	for (size_t k=0; k<pat->bytes_cnt; ++k) {
@@ -393,15 +395,16 @@ static void compile_byte_pattern(struct byte_pattern *pat)
 		u8 byte = pat->any_of[k];
 		size_t mask_index = byte / 64;
 		size_t mask_shift = byte % 64;
+		u64 mask = (1ULL << mask_shift);
 
-		pat->mask[mask_index] |= (1ULL << mask_shift);
+		masks[mask_index] |= mask;
 	}
 }
 
-static void compile_pattern(struct jmp_pattern *pat)
+static void compile_pattern(const struct jmp_pattern *pat, struct cjmp_pattern *cpat)
 {
 	for (size_t k=0; k<ARCH_JMP_PATTERN_BYTE_CNT; ++k) {
-		compile_byte_pattern(&pat->bytes[k]);
+		compile_byte_pattern(cpat->masks[k], &pat->bytes[k]);
 	}
 }
 
@@ -427,37 +430,42 @@ void fini_trampoline(void)
 	pools = NULL;
 }
 
-static bool match_byte(struct byte_pattern *pbyte, s8 byte)
+static bool match_byte(const u64 mask[4], s8 byte)
 {
-	u8 ubyte;
-	size_t mask_index;
-	size_t mask_shift;
+	union {
+		u8 u;
+		s8 s;
+	} b = {
+		.s = byte,
+	};
+	size_t mask_index = b.u / 64;
+	size_t mask_shift = b.u % 64;
 
-	switch (pbyte->type) {
-	case PATTERN_FIX:
-		memcpy(&ubyte, &byte, 1);
-		mask_index = ubyte / 64;
-		mask_shift = ubyte % 64;
-		return pbyte->mask[mask_index] & (1ULL << mask_shift);
-	case PATTERN_ANY:
-		return true;
-	default:
-		panic("Incorrect byte pattern type");
-	}
-
-	return false;
+	return mask[mask_index] & (1ULL << mask_shift);
 }
 
-static bool match(struct jmp_pattern *pat, s32 offset)
+static bool match_bloom(u64 bloom, s8 byte)
+{
+	union {
+		u8 u;
+		s8 s;
+	} b = {
+		.s = byte,
+	};
+	size_t mask_shift = b.u % 64;
+
+	return bloom & (1ULL << mask_shift);
+}
+
+static bool match(const struct cjmp_pattern *cpat,
+		  s32 offset)
 {
 	for (size_t i=0; i<ARCH_JMP_PATTERN_BYTE_CNT; ++i) {
 
-		struct byte_pattern *pbyte;
 		s8 offset_byte;
-		pbyte       = &pat->bytes[i];
 		offset_byte = offset & 0xff;
 
-		if (!match_byte(pbyte, offset_byte)) {
+		if (!match_byte(cpat->masks[i], offset_byte)) {
 			return false;
 		}
 
@@ -468,30 +476,27 @@ static bool match(struct jmp_pattern *pat, s32 offset)
 }
 
 /* TODO: Assuming cache is 64. */
-static bool match_uptocache(struct jmp_pattern *pat, s32 offset)
+static bool match_uptocache(const u64 masks[ARCH_JMP_PATTERN_BYTE_CNT][4],
+			    s32 offset)
 {
-	if (PATTERN_FIX == pat->bytes[0].type) {
-
+	{
 		u8 hi_bits = (offset & 0xc0);
+		size_t mask_index = hi_bits / 64;
+		size_t mask_shift = hi_bits % 64;
+		u16 mask = (masks[0][mask_index] >> mask_shift) & 0xff;
 
-		for (size_t i=0; i<pat->bytes[0].bytes_cnt; ++i) {
-			if (hi_bits == (pat->bytes[0].any_of[i] & 0xc0)) {
-				goto okay;
-			}
+		if (0 == mask) {
+			return false;
 		}
-
-		return false;
 	}
-okay:
+
 	offset >>= 8;
 	for (size_t i=1; i<ARCH_JMP_PATTERN_BYTE_CNT; ++i) {
 
-		struct byte_pattern *pbyte;
 		s8 offset_byte;
-		pbyte       = &pat->bytes[i];
 		offset_byte = offset & 0xff;
 
-		if (!match_byte(pbyte, offset_byte)) {
+		if (!match_byte(masks[i], offset_byte)) {
 			return false;
 		}
 
@@ -501,45 +506,47 @@ okay:
 	return true;
 }
 
-static bool match_uptopage(struct jmp_pattern *pat, s32 offset)
+static bool match_uptopage(const u64 masks[ARCH_JMP_PATTERN_BYTE_CNT][4],
+			   u64 bloom,
+			   s32 offset)
 {
-	if (PATTERN_FIX == pat->bytes[1].type) {
+	{
+		s32 x = offset >> 16;
+		for (size_t i=2; i<ARCH_JMP_PATTERN_BYTE_CNT; ++i, x >>= 8) {
 
-		u8 hi_nibble = (offset >> 12) & 0xf;
-
-		for (size_t i=0; i<pat->bytes[1].bytes_cnt; ++i) {
-			if (hi_nibble == (pat->bytes[1].any_of[i] >> 4)) {
-				goto okay;
+			if (!match_bloom(bloom, x & 0xff)) {
+				return false;
 			}
+
 		}
-
-		return false;
 	}
-okay:
-	offset >>= 16;
-	for (size_t i=2; i<ARCH_JMP_PATTERN_BYTE_CNT; ++i) {
 
-		struct byte_pattern *pbyte;
-		s8 offset_byte;
-		pbyte       = &pat->bytes[i];
-		offset_byte = offset & 0xff;
+	{
+		u8 hi_nibble = (offset >> 12) & 0xf;
+		size_t mask_index = (hi_nibble << 4) / 64;
+		size_t mask_shift = (hi_nibble << 4) % 64;
+		u16 mask = (masks[1][mask_index] >> mask_shift) & 0xffff;
 
-		if (!match_byte(pbyte, offset_byte)) {
+		if (0 == mask) {
 			return false;
 		}
+	}
 
-		offset >>= 8;
+	offset >>= 16;
+	for (size_t i=2; i<ARCH_JMP_PATTERN_BYTE_CNT; ++i, offset >>= 8) {
+		if (!match_byte(masks[i], offset & 0xff)) {
+			return false;
+		}
 	}
 
 	return true;
 }
 
 static bool prune_hi_byte(struct pool *pool, void *base,
-			  struct jmp_pattern *pat)
+			  struct cjmp_pattern *cpat)
 {
 	ptrdiff_t min_offset, max_offset;
 	u8 min_byte, max_byte;
-	struct byte_pattern *hi_byte;
 
 	min_offset = pool->exec - base;
 
@@ -562,98 +569,94 @@ static bool prune_hi_byte(struct pool *pool, void *base,
 	min_byte = cast(s32, min_offset) >> 24;
 	max_byte = cast(s32, max_offset) >> 24;
 
-	assert(min_byte <= max_byte);
+	assert(min_byte == max_byte);
 
-	hi_byte = &pat->bytes[3];
+	u64 and_masks[4] = { 0 };
 
-	if (PATTERN_FIX == hi_byte->type) {
-
-		size_t wr;
-
-		wr = 0;
-		for (size_t rd=0; rd<hi_byte->bytes_cnt; ++rd) {
-
-			u8 byte;
-
-			byte = hi_byte->any_of[rd];
-
-			if (min_byte <= byte && byte <= max_byte) {
-				hi_byte->any_of[wr++] = rd;
-				continue;
-			}
-		}
-
-		hi_byte->bytes_cnt = wr;
-	} else {
-
-		size_t cnt;
-
-		cnt = 0;
-		for (u16 byte=0; byte<256; ++byte) {
-
-			if (min_byte <= byte && byte <= max_byte) {
-				hi_byte->any_of[cnt++] = byte;
-			}
-		}
-
-		hi_byte->type      = PATTERN_FIX;
-		hi_byte->bytes_cnt = cnt;
+	for (size_t k = min_byte; k <= max_byte; ++k) {
+		size_t mask_index = k / 64;
+		size_t mask_shift = k % 64;
+		and_masks[mask_index] |= (1ULL << mask_shift);
 	}
 
-	compile_byte_pattern(hi_byte);
+	u64 match_count = 0;
+	for (size_t k = 0; k < 4; ++k) {
+		u64 new_mask = cpat->masks[3][k] & and_masks[k];
+		match_count += new_mask != 0;
+		cpat->masks[3][k] = new_mask;
+	}
 
-	return hi_byte->bytes_cnt > 0;
+	return match_count != 0;
 }
 
-static size_t *find_pages(struct pool *pool, void *base,
-			  struct jmp_pattern *pat)
-{
+struct page_iterator {
+	const u64 *masks;
+	u64 bloom;
 	ptrdiff_t offset;
-	size_t *pages;
+	size_t k;
+	size_t max_k;
+	struct pool *pool;
+};
 
-	buf_new(pages);
+static void init_page_iterator(struct pool *pool, void *base,
+			       const struct cjmp_pattern *pat,
+			       struct page_iterator *it)
+{
+	it->pool = pool;
+	it->masks = cast(const u64 *, pat->masks);
+	it->offset = pool->exec - base;
+	it->k = 0;
+	it->max_k = bitmap_cnt(pool);
+	it->bloom = 0;
 
-	offset = pool->exec - base;
-	for (size_t i=0; i<bitmap_cnt(pool); ++i) {
+	for (size_t k=0; k<ARCH_JMP_PATTERN_BYTE_CNT; ++k) {
+		for (size_t i = 0; i<4; ++i) {
+			it->bloom |= pat->masks[k][i];
+		}
+	}
+}
 
-		if (match_uptopage(pat, offset)) {
-			buf_push(pages, &i);
+static bool it_next_page(struct page_iterator *it,
+			 size_t *page)
+{
+	ptrdiff_t offset = it->offset;
+	u64 bloom = it->bloom;
+
+	for (size_t i = it->k; i < it->max_k; ++i) {
+		if (match_uptopage(cast(void *, it->masks), bloom, offset)) {
+			it->k = i + 1;
+			*page = i;
+			it->offset = offset + system_page_size;
+			return true;
 		}
 
 		offset += system_page_size;
 	}
 
-	if (0 == buf_cnt(pages)) {
-		buf_del(pages);
-	} else {
-		buf_fit(pages);
-	}
+	it->k = it->max_k;
 
-	return pages;
+	return false;
 }
 
 static bool acquire_pool_trampoline(size_t padding,
 				    struct pool *pool, u64 page_mask,
-				    void *base, struct jmp_pattern *pat,
+				    void *base,
+				    struct cjmp_pattern *cpat,
 				    uptr *wr, uptr *ex)
 {
-	size_t *pages;
-	size_t *page;
+	struct page_iterator page_it;
+	size_t page;
 	bool ret;
 
 	ret = false;
 
-	if (!prune_hi_byte(pool, base, pat)) {
+	if (!prune_hi_byte(pool, base, cpat)) {
 		goto out;
 	}
 
-	pages = find_pages(pool, base, pat);
+	init_page_iterator(pool, base, cpat, &page_it);
 
-	if (!pages) {
-		goto out;
-	}
-
-	buf_for_each(page, pages) {
+	while (it_next_page(&page_it, &page)) {
 
 		u64 bits;
 		void *target;
@@ -661,17 +664,14 @@ static bool acquire_pool_trampoline(size_t padding,
 		int rest;
 		size_t i;
 
-		i    = *page;
+		i    = page;
 		bits = pool->bitmap[i] & page_mask;
 		rest = 0;
 
-		/*
-		 * Double shift because k can be 64.  It's undefined behavior to
-		 * shift 64 bits on a u64.  On my system it gets modulo so it's
-		 * the same as shifting by 0.  This break the desired logic.
-		 * Since we know that k can't be 0, we shift by k - 1 at first
-		 * then by 1.
-		 */
+		if (0 == bits) {
+			continue;
+		}
+
 		for (int k=__builtin_ffsll(cast(long long, bits)); k != 0;
 		     k=__builtin_ffsll(cast(long long, bits))) {
 
@@ -681,13 +681,13 @@ static bool acquire_pool_trampoline(size_t padding,
 			assert(offset >= ARCH_MAX_NEG_JMP_REL);
 			assert(offset <= ARCH_MAX_POS_JMP_REL);
 
-			if (!match_uptocache(pat, offset)) {
+			if (!match_uptocache(cpat->masks, offset)) {
 				goto next;
 			}
 
 			for (size_t pad=0; pad<=padding; ++pad) {
 
-				if (match(pat, offset + pad)) {
+				if (match(cpat, offset + pad)) {
 
 					u64 mask;
 
@@ -707,11 +707,17 @@ static bool acquire_pool_trampoline(size_t padding,
 			}
 		next:
 			rest += k;
-			bits  =  (bits >> (k - 1)) >> 1;
+			/*
+			 * Double shift because k can be 64.  It's undefined behavior to
+			 * shift 64 bits on a u64.  On my system it gets modulo so it's
+			 * the same as shifting by 0.  This break the desired logic.
+			 * Since we know that k can't be 0, we shift by k - 1 at first
+			 * then by 1.
+			 */
+			bits = (bits >> (k - 1)) >> 1;
 		}
 	}
 found_tramp:
-	buf_del(pages);
 out:
 	return ret;
 }
@@ -777,7 +783,7 @@ static bool acquire_pool_any_trampoline(size_t padding,
  */
 static u64 compute_page_mask(size_t padding,
 			     uptr base,
-			     struct jmp_pattern *pat)
+			     const struct jmp_pattern *pat)
 {
 	/*
 	 * Assuming page of 4096.
@@ -848,7 +854,7 @@ static u64 compute_page_mask(size_t padding,
 }
 
 bool acquire_trampoline(size_t padding,
-			void *base, struct jmp_pattern *pat,
+			void *base, const struct jmp_pattern *pat,
 			uptr *wr, uptr *ex)
 {
 	u64 page_mask;
@@ -859,18 +865,17 @@ bool acquire_trampoline(size_t padding,
 		goto out;
 	}
 
-	compile_pattern(pat);
-
 	for (struct pool *pool=pools; pool; pool=pool->next) {
 
 		bool ret;
-		struct jmp_pattern cpat = { 0 };
+		struct cjmp_pattern cpat;
 
-		memcpy(&cpat, pat, sizeof(struct jmp_pattern));
+		compile_pattern(pat, &cpat);
 
 		ret = acquire_pool_trampoline(padding,
 					      pool, page_mask,
-					      base, &cpat,
+					      base,
+					      &cpat,
 					      wr ,ex);
 		if (ret) {
 			return true;

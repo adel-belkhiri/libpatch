@@ -537,6 +537,11 @@ static void dump_module(const struct dw_module *mod, FILE *fp)
 	dump_module_arch(mod, fp);
 }
 
+bool dwarf_modules_reported(void)
+{
+	return !cds_list_empty(&modules);
+}
+
 void dump_dwarf(FILE *fp)
 {
 	const struct dw_module *mod;

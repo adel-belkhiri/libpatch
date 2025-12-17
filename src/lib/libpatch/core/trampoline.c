@@ -569,8 +569,6 @@ static bool prune_hi_byte(struct pool *pool, void *base,
 	min_byte = cast(s32, min_offset) >> 24;
 	max_byte = cast(s32, max_offset) >> 24;
 
-	assert(min_byte == max_byte);
-
 	u64 and_masks[4] = { 0 };
 
 	for (size_t k = min_byte; k <= max_byte; ++k) {

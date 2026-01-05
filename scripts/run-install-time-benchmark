@@ -45,8 +45,16 @@ set output '~a'
 set key outside below center horizontal
 
 set xlabel 'Number of patches' font ',10'
+set logscale x
+set xtics (\"\" 0, \\
+           \"\" 1, \"2\" 2, \"\" 4, \"8\" 8, \"\" 16, \\
+           \"32\" 32, \"\" 64, \"128\" 128, \"\" 256, \"512\" 512, \\
+           \"\" 1024, \"2048\" 2048, \"\" 4096, \"8192\" 8192, \"\" 16384, \\
+           \"32768\" 32768, \\
+           ) nomirror
 
 set ylabel 'Time' font ',10'
+set logscale y
 set ytics (\"\" 0, \\
            \"1µs\" 1000, \"10µs\" 10000, \"100µs\" 100000, \\
            \"1ms\" 1000000, \"10ms\" 10000000, \"15ms\" 15000000, \"100ms\" 100000000, \\

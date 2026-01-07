@@ -5,5 +5,4 @@ HERE="$(dirname $0)"
 exec guix shell                                  \
      --pure                                      \
      --manifest="$HERE/.guix/manifest.scm"       \
-     gcc-toolchain@14                            \
      -- $@

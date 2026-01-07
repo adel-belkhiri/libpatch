@@ -284,7 +284,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
                                        frequency)
                                       (string->number
                                        duration))))
-              (kill cpid SIGTERM)
+              (kill cpid SIGKILL)
               (waitpid cpid)
               (shm-unlink shm-name)
               results)))))

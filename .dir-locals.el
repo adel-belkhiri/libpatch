@@ -1,10 +1,7 @@
 ((nil
   . ((eval .
       (let ((root (locate-dominating-file
-                   default-directory ".dir-locals.el")))
-        (when root
-          (let ((real-root (directory-file-name (expand-file-name root))))
-            (setq-local geiser-guile-binary (concat real-root "/.geiser-guile"))))))))
+                   default-directory ".dir-locals.el")))))))
  (c-mode
   . ((eval .
      (font-lock-add-keywords nil

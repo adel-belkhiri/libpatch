@@ -2,43 +2,43 @@
 ;;
 ;; Copyright (c) 2022 Olivier Dion <olivier.dion@polymtl.ca>
 
-(define-module (libpatch)
-  #:use-module (ice-9 exceptions)
-  #:use-module (gnu packages)
-  #:use-module (gnu packages base)
-  #:use-module (gnu packages code)
-  #:use-module (gnu packages commencement)
-  #:use-module (gnu packages compression)
-  #:use-module (gnu packages datastructures)
-  #:use-module (gnu packages elf)
-  #:use-module (gnu packages emacs)
-  #:use-module (gnu packages engineering)
-  #:use-module (gnu packages gdb)
-  #:use-module (gnu packages guile)
-  #:use-module (gnu packages guile-xyz)
-  #:use-module (gnu packages instrumentation)
-  #:use-module (gnu packages libunwind)
-  #:use-module (gnu packages linux)
-  #:use-module (gnu packages llvm)
-  #:use-module (gnu packages man)
-  #:use-module (gnu packages package-management)
-  #:use-module (gnu packages pkg-config)
-  #:use-module (gnu packages python)
-  #:use-module (gnu packages tex)
-  #:use-module (gnu packages texinfo)
-  #:use-module (guix build utils)
-  #:use-module (guix build-system cmake)
-  #:use-module (guix build-system gnu)
-  #:use-module (guix git-download)
-  #:use-module (guix gexp)
-  #:use-module (guix build gnu-build-system)
-  #:use-module ((guix licenses) #:prefix license:)
-  #:use-module (guix packages)
-  #:use-module (guix platform)
-  #:use-module (guix transformations)
-  #:use-module (guix utils)
-  #:use-module (srfi srfi-1)
-  #:use-module (gnu packages cross-base))
+(use-modules
+ (ice-9 exceptions)
+ (gnu packages)
+ (gnu packages base)
+ (gnu packages code)
+ (gnu packages commencement)
+ (gnu packages compression)
+ (gnu packages datastructures)
+ (gnu packages elf)
+ (gnu packages emacs)
+ (gnu packages engineering)
+ (gnu packages gdb)
+ (gnu packages guile)
+ (gnu packages guile-xyz)
+ (gnu packages instrumentation)
+ (gnu packages libunwind)
+ (gnu packages linux)
+ (gnu packages llvm)
+ (gnu packages man)
+ (gnu packages package-management)
+ (gnu packages pkg-config)
+ (gnu packages python)
+ (gnu packages tex)
+ (gnu packages texinfo)
+ (guix build utils)
+ (guix build-system cmake)
+ (guix build-system gnu)
+ (guix git-download)
+ (guix gexp)
+ (guix build gnu-build-system)
+ ((guix licenses) #:prefix license:)
+ (guix packages)
+ (guix platform)
+ (guix transformations)
+ (guix utils)
+ (srfi srfi-1)
+ (gnu packages cross-base))
 
 
 ;;; Helpers.
@@ -74,8 +74,8 @@
     (source (origin
               (method git-fetch)
               (uri (git-reference
-                    (url "https://git.sr.ht/~old/libolx")
-                    (commit (string-append "v" version))))
+                     (url "https://git.sr.ht/~old/libolx")
+                     (commit (string-append "v" version))))
               (file-name (git-file-name name version))
               (sha256
                (base32
@@ -97,6 +97,41 @@
     (description "")
     (home-page "https://git.sr.ht/~old/libolx")
     (license (list license:lgpl2.1 license:expat license:gpl3+))))
+
+(define liteinst
+  (let ((commit "88deb2d9a3d314163fd848276bbc07699a4605ab")
+        (revision "10"))
+    (package
+      (name "liteinst")
+      (version (git-version "1.0" revision commit))
+      (source (origin
+                (method git-fetch)
+                (uri (git-reference
+                       (url "https://github.com/oldiob/liteinst.git")
+                       (commit commit)))
+                (file-name (git-file-name name version))
+                (sha256
+                 (base32
+                  "03j7m6v22s5gxvlqhb5xhv5zxa4a77d02ik8514wn47wkngwqyqm"))))
+      (build-system gnu-build-system)
+      (arguments
+       `(#:tests? #f
+         #:make-flags
+         (list
+          (string-append "PREFIX=" (assoc-ref %outputs "out"))
+          "CC=gcc"
+          "CXX=g++"
+          "CFLAGS=-O2 -g -DNDEBUG")
+         #:phases
+         (modify-phases %standard-phases
+           (delete 'configure))))
+      (synopsis "")
+      (description "")
+      (home-page "")
+      (license (list license:asl2.0))
+      (supported-systems (list "x86_64-linux" "aarch64-linux-gnu")))))
+
+
 
 (define-public libpatch/checkout
   (package
@@ -135,6 +170,7 @@
 
            lttng-ust
            (list libolx "debug")
+           liteinst
 
            guile-3.0-latest
            gnu-make
@@ -184,39 +220,6 @@ coverage.")
          (package-arguments libpatch/checkout)
        ((#:configure-flags flags)
         `(,@flags "--enable-tsan-on-native-benchmarks -O2 -ggdb3"))))))
-
-(define liteinst
-  (let ((commit "88deb2d9a3d314163fd848276bbc07699a4605ab")
-        (revision "10"))
-    (package
-      (name "liteinst")
-      (version (git-version "1.0" revision commit))
-      (source (origin
-                (method git-fetch)
-                (uri (git-reference
-                      (url "https://github.com/oldiob/liteinst.git")
-                      (commit commit)))
-                (file-name (git-file-name name version))
-                (sha256
-                 (base32
-                  "03j7m6v22s5gxvlqhb5xhv5zxa4a77d02ik8514wn47wkngwqyqm"))))
-      (build-system gnu-build-system)
-      (arguments
-       `(#:tests? #f
-         #:make-flags
-         (list
-          (string-append "PREFIX=" (assoc-ref %outputs "out"))
-          "CC=gcc"
-          "CXX=g++"
-          "CFLAGS=-O2 -g -DNDEBUG")
-         #:phases
-         (modify-phases %standard-phases
-           (delete 'configure))))
-      (synopsis "")
-      (description "")
-      (home-page "")
-      (license (list license:asl2.0))
-      (supported-systems (list "x86_64-linux" "aarch64-linux-gnu")))))
 
 
 ;; Return libpatch-checkout.

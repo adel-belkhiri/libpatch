@@ -363,7 +363,6 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
         ("sqlite" #:command "sqlite3")
         ;; On Guix, `wireshark' is a script wrapper around `.wireshark-real'.
         ("wireshark" #:module "*wireshark*")
-        ("xz")
         ))))
   (for-each
    (match-lambda

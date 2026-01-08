@@ -155,7 +155,6 @@ static patch_status patch_coverage_json(struct dw_module *mod, FILE *out)
 static patch_status patch_coverage_sexp(struct dw_module *mod, FILE *out)
 {
 	struct dw_function **fn;
-	size_t functions_count;
 	size_t f;
 	cs_insn *insn;
 
@@ -169,8 +168,6 @@ static patch_status patch_coverage_sexp(struct dw_module *mod, FILE *out)
 		mod->name,
 		mod->begin,
 		mod->end);
-
-	functions_count = buf_cnt(mod->functions);
 
 	f    = 0;
 	insn = make_cs_insn();
@@ -266,12 +263,9 @@ static patch_status patch_coverage_sexp(struct dw_module *mod, FILE *out)
 			fputc('\n', out);
 		}
 
-		if (f + 1 == functions_count) {
-			fprintf(out, "))");
-		}
-
 		++f;
 	}
+	fprintf(out, "))");
 	drop_cs_insn(insn);
 
 	return PATCH_OK;

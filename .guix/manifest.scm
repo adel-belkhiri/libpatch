@@ -3,10 +3,11 @@
 ;; Copyright (c) 2023 Olivier Dion <odion@efficios.com>
 
 (use-modules
- (ice-9 match)
+ (guix download)
  (guix packages)
  (guix transformations)
  (guix utils)
+ (ice-9 match)
  (srfi srfi-1))
 
 (include "libpatch.scm")
@@ -36,14 +37,26 @@
       (@gnu/debug module name)
       #f))
 
+(define gnuplot-6.0.3
+  (let ((gnuplot (@ (gnu packages maths) gnuplot)))
+    (package/inherit gnuplot
+      (version "6.0.3")
+      (source (origin
+               (method url-fetch)
+               (uri (string-append "mirror://sourceforge/gnuplot/gnuplot/"
+                                   version "/gnuplot-"
+                                   version ".tar.gz"))
+               (sha256
+                (base32 "1asiy9vlx0sw6v2wwvizka92jvbznhyz3csjh59x90s0ijpy6lpc"))))
+      )))
+
 (define need-extra-packages?
   (and (getenv "LIBPATCH_GUIX_EXTRA_PACKAGES") #t))
 
 (concatenate-manifests
  (list
   (package->development-manifest libpatch/checkout)
-  (specifications->manifest
-   '("gnuplot@6.0.3"))
+  (packages->manifest (list gnuplot-6.0.3))
   (packages->manifest
    (fold
     (lambda (x lst)

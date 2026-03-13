@@ -12,80 +12,62 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
  (ice-9 match)
  (ice-9 textual-ports)
  (ice-9 threads)
+ (ice-9 regex)
  (srfi srfi-1)
  (srfi srfi-26)
  (srfi srfi-37)
  (project libpatch tools benchmark-utils)
  (project file-system find))
 
-;;; cgroup utilities.
-(define cgroup-prefix
-  (let ((cgroup-directory
-         (or (getenv "LIBPATCH_CGROUP_DIR")
-             "/sys/fs/cgroup")))
-    (canonicalize-path (string-append cgroup-directory "/memory"))))
+;;; PSS utilities - read memory usage from /proc/<pid>/smaps_rollup
 
-(define current-cgroup (make-parameter #f))
-
-(define (cgroup-file file)
-  (canonicalize-path
-   (string-append cgroup-prefix "/" (current-cgroup) "/" file)))
-
-(define (cgroup-root)
-  (string-append cgroup-prefix "/" (current-cgroup)))
-
-(define (setup-cgroup)
-  (mkdir (cgroup-root)))
-
-(define (%teardown-cgroup port)
-  (let ((pid (get-line port)))
-    (unless (eof-object? pid)
-      (kill (string->number pid) SIGKILL)
-      (%teardown-cgroup port))))
-
-(define (teardown-cgroup)
-  (call-with-input-file (cgroup-file "cgroup.procs")
-    %teardown-cgroup)
-  (call-with-output-file (cgroup-file "memory.force_empty")
-    (cut write 0 <>))
-  (let lp ((try 0))
-    (unless (= try 5)
-      (unless (false-if-exception (rmdir (cgroup-root)))
-        (sleep 1)
-        (lp (1+ try))))))
-
-(define (with-cgroup name thunk)
-  (parameterize ((current-cgroup name))
-    (dynamic-wind
+(define (get-process-pss pid)
+  "Read PSS (Proportional Set Size) from /proc/PID/smaps_rollup."
+  (let ((smaps-path (format #f "/proc/~a/smaps_rollup" pid)))
+    (catch 'system-error
       (lambda ()
-        (catch 'system-error
-          setup-cgroup
-          (lambda args
-            (let ((errno (system-error-errno args)))
-              (cond
-               ((= errno EACCES)
-                (raise-exception
-                 (make-exception
-                  (make-external-error)
-                  (make-exception-with-irritants (current-cgroup))
-                  (make-exception-with-message
-                   "Could not create cgroup. Permission denied.")))))))))
-      thunk
-      teardown-cgroup)))
+        (call-with-input-file smaps-path
+          (lambda (port)
+            (let loop ()
+              (let ((line (get-line port)))
+                (if (eof-object? line)
+                    0
+                    (let ((m (string-match "^Pss:\\s+([0-9]+) kB" line)))
+                      (if m
+                          (* 1024 (string->number (match:substring m 1)))
+                          (loop)))))))))
+      (lambda args
+        ;; Process may have exited
+        0))))
 
-(define (get-cgroup-total-rss)
-  (call-with-input-file (cgroup-file "memory.stat")
-    (lambda (port)
-      (let loop ((total 0))
-        (let ((line (get-line port)))
-          (if (eof-object? line)
-              total
-              (match (string-split line #\space)
-                (((or "total_rss" "total_mapped_file") rss)
-                 (loop (+ total (string->number rss))))
-                (_ (loop total)))))))))
+(define (get-process-children pid)
+  "Get list of child PIDs for a process."
+  (let ((children-path (format #f "/proc/~a/task/~a/children" pid pid)))
+    (catch 'system-error
+      (lambda ()
+        (call-with-input-file children-path
+          (lambda (port)
+            (let ((line (get-line port)))
+              (if (or (eof-object? line) (string-null? line))
+                  '()
+                  (filter-map
+                   (lambda (s)
+                     (and (not (string-null? s))
+                          (string->number s)))
+                   (string-split line #\space)))))))
+      (lambda args
+        ;; Process may have exited
+        '()))))
 
-(define (run-command-in-cgroup . args)
+(define (get-tree-pss pid)
+  "Get total PSS for a process and all its descendants."
+  (let ((own-pss (get-process-pss pid))
+        (children (get-process-children pid)))
+    (+ own-pss
+       (apply + (map get-tree-pss children)))))
+
+(define (run-command . args)
+  "Fork and exec a command, returning (input-port . output-port) for communication."
   (let ((parent->child (pipe))
         (child->parent (pipe)))
     (let ((cpid (primitive-fork)))
@@ -95,42 +77,41 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
         (dup2 (fileno (car parent->child)) 0)
         (close-port (car child->parent))
         (dup2 (fileno (cdr child->parent)) 1)
-        ;; Put ourself in the cgroup.
-        (call-with-output-file (cgroup-file "tasks")
-          (cut write cpid <>))
         (apply execlp (car args) args))
        (else
         (close-port (car parent->child))
         (close-port (cdr child->parent))
-        (cons (car child->parent) (cdr parent->child)))))))
+        (cons* cpid (car child->parent) (cdr parent->child)))))))
 
-(define (cgroup-rss-usage)
-  (bytes->mega-bytes (get-cgroup-total-rss)))
+(define (pss-usage pid)
+  (bytes->mega-bytes (get-tree-pss pid)))
 
 (define MIN_DUMMY 1)
 (define MAX_DUMMY 32768)
-                                        ;(define MAX_DUMMY (* 2 4096))
 
-(define* (forward-usage in+out #:optional (sample? #t))
-  (put-u8 (cdr in+out) 0)
-  (force-output (cdr in+out))
-  (get-u8 (car in+out))
-  (and sample?
-       (cgroup-rss-usage)))
+(define* (forward-usage pid+in+out #:optional (sample? #t))
+  (let ((pid (car pid+in+out))
+        (in  (cadr pid+in+out))
+        (out (cddr pid+in+out)))
+    (put-u8 out 0)
+    (force-output out)
+    (get-u8 in)
+    (and sample?
+         (pss-usage pid))))
 
-(define (monitor-command-rss-usage . args)
-  (let ((in+out (apply run-command-in-cgroup args)))
+(define (monitor-command-pss-usage . args)
+  (let* ((pid+in+out (apply run-command args)))
     (let loop ((n MIN_DUMMY)
-               (rss (list (cons MIN_DUMMY (forward-usage in+out)))))
+               (pss (list (cons MIN_DUMMY (forward-usage pid+in+out)))))
       (if (>= n MAX_DUMMY)
           (begin
-            (forward-usage in+out #f)
-            (reverse rss))
+            (forward-usage pid+in+out #f)
+            (reverse pss))
           (let ((n (* 2 n)))
             (loop n
                   (cons
-                   (cons n (forward-usage in+out))
-                   rss)))))))
+                   (cons n (forward-usage pid+in+out))
+                   pss)))))))
 
 (define (run-benchmark benchmark)
   (define command
@@ -141,9 +122,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
               (number->string MAX_DUMMY)
               rest))))
   (printf "Running ~a benchmark ...\n" benchmark)
-  (with-cgroup benchmark
-    (lambda ()
-      (apply monitor-command-rss-usage command))))
+  (apply monitor-command-pss-usage command))
 
 (define (run-benchmarks benchmarks)
   (reverse
@@ -225,7 +204,7 @@ set xtics (\"\" 0, \\
 
 
 set ytics nomirror
-set ylabel 'RSS usage [MB]' font ',10'
+set ylabel 'PSS usage [MiB]' font ',10'
 
 plot ~a
 "

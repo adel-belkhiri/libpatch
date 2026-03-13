@@ -100,12 +100,13 @@ plot ~a
   (if conf:build-benchmarks
       (filter
        (cut cdr <>)
-       `(("dyninst"  . ,(make-benchmark-runner/external (benchmark-bin "dyninst-driver")
-                                                        (benchmark-bin "for-dyninst")))
-         ("gdb"      . ,(make-benchmark-runner/external (benchmark-script "gdb")
-                                                        (benchmark-bin "for-gdb")))
-         ("libpatch" . ,(make-benchmark-runner/internal (benchmark-bin "for-libpatch")))
-         ("liteinst" . ,(make-benchmark-runner/internal (benchmark-bin "for-liteinst")))))
+       `(("dyninst"            . ,(make-benchmark-runner/external (benchmark-bin "dyninst-driver")
+                                                                  (benchmark-bin "for-dyninst")))
+         ("frida-gum"          . ,(make-benchmark-runner/internal (benchmark-bin "for-frida-gum")))
+         ("gdb"                . ,(make-benchmark-runner/external (benchmark-script "gdb")
+                                                                  (benchmark-bin "for-gdb")))
+         ("libpatch"           . ,(make-benchmark-runner/internal (benchmark-bin "for-libpatch")))
+         ("liteinst"           . ,(make-benchmark-runner/internal (benchmark-bin "for-liteinst")))))
       '()))
 
 (define +supported-formats+

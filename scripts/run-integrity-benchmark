@@ -258,6 +258,9 @@ GUILE_AUTO_COMPILE=1 exec guile -e main -s "$0" "$@"
           (make-benchmark "liteinst"
                           (require-path (benchmark-path "libliteinst-integrity.so"))
                           #:arguments 'preload)
+          (make-benchmark "frida-gum"
+                          (require-path (benchmark-path "libfrida-gum-integrity.so"))
+                          #:arguments 'preload)
           (make-benchmark "uftrace"
                           (require-path (find-binary "uftrace"))
                           #:arguments

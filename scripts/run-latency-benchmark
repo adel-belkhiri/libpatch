@@ -46,13 +46,14 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
     (if conf:build-benchmarks
         (filter
          (cut cdr <>)
-         `(("base"     . ,(require-paths (benchmark-bin "for-base")))
-           ("dyninst"  . ,(require-paths (benchmark-bin "dyninst-driver")
-                                         (benchmark-bin "for-dyninst")))
-           ("gdb"      . ,(require-paths (benchmark-script "gdb")
-                                         (benchmark-bin "for-gdb")))
-           ("libpatch" . ,(require-paths (benchmark-bin "for-libpatch")))
-           ("liteinst" . ,(require-paths (benchmark-bin "for-liteinst")))))
+         `(("base"               . ,(require-paths (benchmark-bin "for-base")))
+           ("dyninst"            . ,(require-paths (benchmark-bin "dyninst-driver")
+                                                   (benchmark-bin "for-dyninst")))
+           ("frida-gum"          . ,(require-paths (benchmark-bin "for-frida-gum")))
+           ("gdb"                . ,(require-paths (benchmark-script "gdb")
+                                                   (benchmark-bin "for-gdb")))
+           ("libpatch"           . ,(require-paths (benchmark-bin "for-libpatch")))
+           ("liteinst"           . ,(require-paths (benchmark-bin "for-liteinst")))))
         '())))
 
 (define (run-benchmark benchmark patches spamming loop wait)

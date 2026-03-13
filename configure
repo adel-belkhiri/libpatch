@@ -47,6 +47,7 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
              "Unknown variable")))))))
 
 (define dyninst-allowed? #t)
+(define frida-gum-allowed? #t)
 (define liteinst-allowed? #t)
 (define lttng-allowed? #t)
 
@@ -55,6 +56,12 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
    dyninst-allowed?
    (package-exists?
     (assoc-ref packages "dyninst"))))
+
+(define* (has-frida-gum? #:key packages #:allow-other-keys)
+  (and
+   frida-gum-allowed?
+   (package-exists?
+    (assoc-ref packages "frida-gum-1.0"))))
 
 (define* (has-liteinst? #:key packages #:allow-other-keys)
   (and
@@ -107,6 +114,9 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
                    (string-append "-L" (dirname lib)))
              (set! (c-package-cflags-only-I this)
                    (string-append "-I" (dirname header)))))))
+      (required? #f))
+     (c-package
+      (name "frida-gum-1.0")
       (required? #f))
      (c-package
       (name "liteinst")
@@ -204,6 +214,9 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
        (name "has-dyninst")
        (value has-dyninst?))
       (variable
+       (name "has-frida-gum")
+       (value has-frida-gum?))
+      (variable
        (name "has-gdb-inproctrace")
        (value (delay
                 (and (find-binary "gdb")
@@ -255,6 +268,10 @@ exec $GUILE -L "$THIS_PATH" --no-auto-compile -e main -s "$0" "$@"
        (switch "without-dyninst")
        (synopsis "disable any usage of Dyninst for benchmarking")
        (action (lambda _ (set! dyninst-allowed? #f))))
+      (option
+       (switch "without-frida-gum")
+       (synopsis "disable any usage of Frida for benchmarking")
+       (action (lambda _ (set! frida-gum-allowed? #f))))
       (option
        (switch "without-liteinst")
        (synopsis "disable any usage of LiteInst for benchmarking")

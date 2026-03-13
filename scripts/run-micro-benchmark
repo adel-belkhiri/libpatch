@@ -42,19 +42,21 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
     (if conf:build-benchmarks
         (filter
          (cut cdr <>)
-         `(("base"         . ,(require-paths (benchmark-bin "for-base")))
-           ("dyninst"      . ,(require-paths (benchmark-bin "dyninst-driver") (benchmark-bin "for-dyninst")))
-           ("dyninst-ret"  . ,(require-paths (benchmark-bin "dyninst-driver") (benchmark-bin "for-dyninst")))
-           ("gdb"          . ,(require-paths (benchmark-script "gdb") (benchmark-bin "for-gdb")))
-           ("libpatch"     . ,(require-paths (benchmark-bin "for-libpatch")))
-           ("libpatch-ret" . ,(require-paths (benchmark-bin "for-libpatch")))
-           ("liteinst"     . ,(require-paths (benchmark-bin "for-liteinst")))
-           ("liteinst-ret" . ,(require-paths (benchmark-bin "for-liteinst")))
-           ("uftrace"      . ,(require-paths (find-binary "uftrace") (benchmark-bin "for-base")))
-           ("uprobe"       . ,(require-paths (benchmark-bin "for-base")
-                                             "/sys/kernel/debug/tracing/uprobe_events"))
-           ("uprobe-ret"   . ,(require-paths (benchmark-bin "for-base")
-                                             "/sys/kernel/debug/tracing/uprobe_events"))))
+         `(("base"                   . ,(require-paths (benchmark-bin "for-base")))
+           ("dyninst"                . ,(require-paths (benchmark-bin "dyninst-driver") (benchmark-bin "for-dyninst")))
+           ("dyninst-ret"            . ,(require-paths (benchmark-bin "dyninst-driver") (benchmark-bin "for-dyninst")))
+           ("frida-gum"              . ,(require-paths (benchmark-bin "for-frida-gum")))
+           ("frida-gum-ret"          . ,(require-paths (benchmark-bin "for-frida-gum")))
+           ("gdb"                    . ,(require-paths (benchmark-script "gdb") (benchmark-bin "for-gdb")))
+           ("libpatch"               . ,(require-paths (benchmark-bin "for-libpatch")))
+           ("libpatch-ret"           . ,(require-paths (benchmark-bin "for-libpatch")))
+           ("liteinst"               . ,(require-paths (benchmark-bin "for-liteinst")))
+           ("liteinst-ret"           . ,(require-paths (benchmark-bin "for-liteinst")))
+           ("uftrace"                . ,(require-paths (find-binary "uftrace") (benchmark-bin "for-base")))
+           ("uprobe"                 . ,(require-paths (benchmark-bin "for-base")
+                                                       "/sys/kernel/debug/tracing/uprobe_events"))
+           ("uprobe-ret"             . ,(require-paths (benchmark-bin "for-base")
+                                                       "/sys/kernel/debug/tracing/uprobe_events"))))
         '())))
 
 ;; Copied from perf-tools uprobe
@@ -144,7 +146,10 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   (define benchmark-paths
     (assoc-ref +benchmarks+ benchmark))
   (match (cons benchmark benchmark-paths)
-    (((or "base" "libpatch" "libpatch-ret" "liteinst" "liteinst-ret") program)
+    (((or "base"
+          "frida-gum" "frida-gum-ret"
+          "libpatch" "libpatch-ret"
+          "liteinst" "liteinst-ret") program)
      (invoke program (list benchmark loops thread-count)
              get-line
              raise-invoke-exception))

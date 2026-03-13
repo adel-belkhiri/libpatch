@@ -107,4 +107,5 @@
       (@gnu/debug-if-extra base glibc)
       (@gnu/debug-if-extra version-control git)
       (@gnu instrumentation dyninst)
+      frida-gum
       liteinst))))))

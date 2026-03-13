@@ -14,6 +14,7 @@
  (gnu packages emacs)
  (gnu packages engineering)
  (gnu packages gdb)
+ (gnu packages glib)
  (gnu packages guile)
  (gnu packages guile-xyz)
  (gnu packages instrumentation)
@@ -29,6 +30,7 @@
  (guix build utils)
  (guix build-system cmake)
  (guix build-system gnu)
+ (guix build-system meson)
  (guix git-download)
  (guix gexp)
  (guix build gnu-build-system)
@@ -97,6 +99,67 @@
     (description "")
     (home-page "https://git.sr.ht/~old/libolx")
     (license (list license:lgpl2.1 license:expat license:gpl3+))))
+
+(define frida-gum
+  (package
+    (name "frida-gum")
+    (version "17.8.0")
+    (source (origin
+              (method git-fetch)
+              (uri (git-reference
+                     (url "https://github.com/frida/frida-gum.git")
+                     (commit version)))
+              (file-name (git-file-name name version))
+              (sha256
+               (base32
+                "185nd4kq8q9x4s4fyip7w91vkirr9fzxbg0k4hff2yhspcw8hmjj"))))
+    (build-system meson-build-system)
+    (arguments
+     (list
+      #:configure-flags
+      #~(list "-Dgumjs=disabled"
+              "-Dgumpp=disabled"
+              "-Dallocator=system"
+              "-Dtests=disabled"
+              "-Ddevkits=[]"
+              (string-append "-Dfrida_version=" #$version)
+              "--wrap-mode=nofallback")
+      #:phases
+      #~(modify-phases %standard-phases
+          (add-after 'unpack 'remove-cs-arch-register-calls
+            (lambda _
+              ;; Define cs_arch_register_* as no-ops since stock capstone doesn't have them.
+              ;; This catches both the gum_cs_arch_register_native macro usages and
+              ;; direct calls in .c files.
+              (substitute* "gum/gumdefs.h"
+                (("#define __GUMDEFS_H__" m)
+                 (string-append m "\n\n"
+                                "/* Stub out cs_arch_register_* for stock capstone */\n"
+                                "#define cs_arch_register_x86() do { } while (0)\n"
+                                "#define cs_arch_register_arm() do { } while (0)\n"
+                                "#define cs_arch_register_arm64() do { } while (0)\n"
+                                "#define cs_arch_register_aarch64() do { } while (0)\n"
+                                "#define cs_arch_register_mips() do { } while (0)\n"))))))))
+    (propagated-inputs
+     (list
+      capstone
+      glib
+      elfutils
+      libdwarf
+      libunwind
+      ))
+    (native-inputs
+     (list
+      (list glib "bin")
+      pkg-config
+      python
+      ))
+    (synopsis "Cross-platform instrumentation and introspection library")
+    (description
+     "Frida-gum is a cross-platform instrumentation and introspection library
+written in C.")
+    (home-page "https://frida.re/")
+    (license license:wxwindows3.1+)))
 
 (define liteinst
   (let ((commit "88deb2d9a3d314163fd848276bbc07699a4605ab")

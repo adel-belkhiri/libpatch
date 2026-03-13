@@ -13,6 +13,7 @@
 (define* (make-benchmark directory extra-inputs extra-libs
                          #:key
                          (generate-base? #t)
+                         (generate-frida-gum? #t)
                          (generate-gdb? #t)
                          (generate-libpatch? #t)
                          (generate-dyninst? #t)
@@ -69,6 +70,18 @@
         (ldflags (list "-linproctrace" "-rdynamic"))
         (libs extra-libs)
         (output (string-append directory "/for-gdb")))))
+    (generate-frida-gum?
+     ;; For Frida-gum.
+     (let ((source (string-append directory "/frida-gum.c")))
+       (c-binary
+        (enabled? (and conf:build-benchmarks conf:has-frida-gum))
+        (inputs (cons source extra-inputs))
+        (external-dependencies
+         (list conf:frida-gum-1.0))
+        (cppflags (list benchmark-common-include))
+        (ldflags (list "-rdynamic"))
+        (libs extra-libs)
+        (output (string-append directory "/for-frida-gum")))))
     (generate-liteinst?
      ;; For Liteinst
      (let ((source (string-append directory "/liteinst.cpp")))
@@ -121,6 +134,15 @@
      (ldflags (list "-rdynamic"))
      (library? #t)
      (output "benchmarks/integrity/libliteinst-integrity.so"))
+    (c-binary
+     (enabled? (and conf:build-benchmarks conf:has-frida-gum))
+     (inputs (list "benchmarks/integrity/frida-gum.c"))
+     (external-dependencies
+      (list conf:frida-gum-1.0))
+     (cflags (list "-O2"))
+     (ldflags (list "-rdynamic"))
+     (library? #t)
+     (output "benchmarks/integrity/libfrida-gum-integrity.so"))
     (c++-binary
      (enabled? (and conf:build-benchmarks conf:has-dyninst))
      (inputs (list "benchmarks/integrity/dyninst-driver.cpp"))

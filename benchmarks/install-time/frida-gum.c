@@ -70,12 +70,12 @@ int main(int argc, char *argv[])
 		assert(dummies[k]);
 	}
 
+	then = gettime();
+
 	gum_init_embedded();
 
 	interceptor = gum_interceptor_obtain();
 	listener = gum_make_call_listener(on_enter, on_leave, NULL, NULL);
-
-	then = gettime();
 
 	gum_interceptor_begin_transaction(interceptor);
 

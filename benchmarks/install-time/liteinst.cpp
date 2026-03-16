@@ -42,6 +42,8 @@ int main(int argc, char *argv[])
 
     assert(count >= 0);
 
+    then = gettime();
+
     auto p = liteinst::ProbeProvider::initializeGlobalProbeProvider(liteinst::ProviderType::LITEPROBES,
                                                                     nullptr, nullptr);
 
@@ -65,8 +67,6 @@ int main(int argc, char *argv[])
         c.setAddress(liteinst::VMAddress(address));
         c.setProbePlacement(liteinst::ProbePlacement::ENTRY);
     }
-
-    then = gettime();
 
     for (auto &c : coords) {
         p->registerProbes(c, "IProvider");

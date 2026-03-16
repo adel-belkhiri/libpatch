@@ -67,11 +67,11 @@ int main(int argc, char *argv[])
 		assert(dummies[k]);
 	}
 
+	then = gettime();
+
 	ensure_patch(patch_init, options, array_size(options));
 	ensure_patch(patch_attr_init, &attr, sizeof(attr));
 	ensure_patch(patch_attr_set_initial_state, &attr, PATCH_ENABLED);
-
-	then = gettime();
 	for (size_t k=0; k<patch_count; ++k) {
 
 		struct patch_location location = {

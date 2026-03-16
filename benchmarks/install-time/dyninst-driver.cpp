@@ -59,7 +59,7 @@ static BPatch_funcCallExpr make_snippet(BPatch_process *process,
 static std::vector<BPatch_point*> get_points(BPatch_image *image, unsigned count)
 {
     std::vector<BPatch_function*> functions;
-    std::vector<BPatch_point*> points;
+    std::vector<BPatch_point*> points {};
 
     for (size_t i=0; i<count; ++i) {
 
@@ -83,14 +83,14 @@ static void do_main(unsigned count, char *path, const char **argv)
     BPatch bpatch;
     uint64_t then, now;
 
+    then = gettime();
+
     auto process = bpatch.processCreate(path, argv);
     auto image   = process->getImage();
     auto points  = get_points(image, count);
     auto snippet = make_snippet(process, "empty_probe");
 
     std::vector<BPatchSnippetHandle*> snippets;
-
-    then = gettime();
     process->beginInsertionSet();
     for (auto &point : points) {
 	snippets.push_back(process->insertSnippet(snippet,
@@ -118,7 +118,7 @@ int main(int argc, char **argv)
 
     count = atoll(argv[1]);
 
-    assert(count > 0);
+    assert(count >= 0);
 
     /* Dyninst cries for /sbin/ldconfig */
     guix_env = getenv("GUIX_ENVIRONMENT");

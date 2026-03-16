@@ -40,7 +40,7 @@ int main(int argc, char *argv[])
 
     count = atoll(argv[1]);
 
-    assert(count > 0);
+    assert(count >= 0);
 
     auto p = liteinst::ProbeProvider::initializeGlobalProbeProvider(liteinst::ProviderType::LITEPROBES,
                                                                     nullptr, nullptr);

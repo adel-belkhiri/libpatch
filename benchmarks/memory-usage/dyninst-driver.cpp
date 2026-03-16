@@ -80,14 +80,9 @@ static void do_main(size_t min, size_t max, char *path, const char **argv)
     process->continueExecution();
 
     read(STDIN_FILENO, &buf, sizeof(buf));
-    for (i=0; i<min; ++i) {
-	auto point = points[i];
-	snippets.push_back(process->insertSnippet(snippet,
-						  *point,
-						  BPatch_callBefore));
-    }
     write(STDOUT_FILENO, &buf, sizeof(buf));
 
+    i = min;
     while (i < max) {
         size_t from, to;
 

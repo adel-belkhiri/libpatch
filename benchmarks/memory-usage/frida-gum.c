@@ -91,7 +91,6 @@ int main(int argc, char *argv[])
 	listener = gum_make_call_listener(on_enter, on_leave, NULL, NULL);
 
 	safe_read(STDIN_FILENO, &buf, sizeof(buf));
-	do_patching(0, min);
 	safe_write(STDOUT_FILENO, &buf, sizeof(buf));
 
 	i = min;

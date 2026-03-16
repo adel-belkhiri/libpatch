@@ -45,8 +45,9 @@ set output '~a'
 set key outside below center horizontal
 
 set xlabel 'Number of patches' font ',10'
-set logscale x
-set xtics (\"\" 0, \\
+set nonlinear x via log(x+1)/log(2) inverse 2**x - 1
+set xrange [-0.5:32768]
+set xtics (\"0\" 0, \\
            \"\" 1, \"2\" 2, \"\" 4, \"8\" 8, \"\" 16, \\
            \"32\" 32, \"\" 64, \"128\" 128, \"\" 256, \"512\" 512, \\
            \"\" 1024, \"2048\" 2048, \"\" 4096, \"8192\" 8192, \"\" 16384, \\
@@ -57,7 +58,7 @@ set ylabel 'Time' font ',10'
 set logscale y
 set ytics (\"\" 0, \\
            \"1µs\" 1000, \"10µs\" 10000, \"100µs\" 100000, \\
-           \"1ms\" 1000000, \"10ms\" 10000000, \"15ms\" 15000000, \"100ms\" 100000000, \\
+           \"1ms\" 1000000, \"10ms\" 10000000, \"100ms\" 100000000, \\
            \"1s\" 1000000000, \"10s\" 10000000000, \"100s\" 100000000000,\\
            ) nomirror
 
@@ -117,7 +118,7 @@ plot ~a
   (printf "running benchmark ~a ... " benchmark)
   (let* ((benchmark-proc (assoc-ref +benchmarks+ benchmark)))
     (let lp ((k 1)
-             (results '()))
+             (results `((0 . ,(benchmark-proc "0")))))
       (cond
        ((> k (expt 2 15))
         (printf "\n")

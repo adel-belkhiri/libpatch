@@ -80,7 +80,14 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
               (force-output (current-output-port))
               to)
 
-            (let lp ((k (patch! 0 min-dummy)))
-              (unless (= k max-dummy)
+            (define (sync!)
+              (get-u8 (current-input-port))
+              (put-u8 (current-output-port) 0)
+              (force-output (current-output-port)))
+
+            (sync!)
+
+            (let lp ((k 1))
+              (unless (>= k max-dummy)
                 (lp (patch! k (* 2 k)))))
             (teardown))))))))

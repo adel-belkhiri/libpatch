@@ -81,7 +81,6 @@ int main(int argc, char *argv[])
     assert(max <= MAX_DUMMY);
 
     safe_read(STDIN_FILENO, &buf, sizeof(buf));
-    do_patching(0, min, p);
     safe_write(STDOUT_FILENO, &buf, sizeof(buf));
 
     i = min;

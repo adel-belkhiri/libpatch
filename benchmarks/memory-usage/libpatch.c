@@ -111,7 +111,6 @@ int main(int argc, char *argv[])
 	ensure_patch(patch_init, NULL, 0);
 
 	safe_read(STDIN_FILENO, &buf, sizeof(buf));
-	do_patching(0, min);
 	safe_write(STDOUT_FILENO, &buf, sizeof(buf));
 
 	i = min;

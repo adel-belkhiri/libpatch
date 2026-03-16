@@ -100,18 +100,17 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
          (pss-usage pid))))
 
 (define (monitor-command-pss-usage . args)
-  (let* ((pid+in+out (apply run-command args)))
+  (let* ((pid+in+out (apply run-command args))
+         (baseline (forward-usage pid+in+out)))
     (let loop ((n MIN_DUMMY)
-               (pss (list (cons MIN_DUMMY (forward-usage pid+in+out)))))
-      (if (>= n MAX_DUMMY)
-          (begin
-            (forward-usage pid+in+out #f)
-            (reverse pss))
-          (let ((n (* 2 n)))
-            (loop n
-                  (cons
-                   (cons n (forward-usage pid+in+out))
-                   pss)))))))
+               (pss `((0 . ,baseline))))
+      (cond
+       ((>= n MAX_DUMMY)
+        (forward-usage pid+in+out #f)
+        (reverse pss))
+       (else
+        (loop (* 2 n)
+              (acons n (forward-usage pid+in+out) pss)))))))
 
 (define (run-benchmark benchmark)
   (define command
@@ -194,8 +193,9 @@ set key outside below center horizontal
 
 
 set xlabel 'Number of patches' font ',10'
-set logscale x
-set xtics (\"\" 0, \\
+set nonlinear x via log(x+1)/log(2) inverse 2**x - 1
+set xrange [-0.5:32768]
+set xtics (\"0\" 0, \\
            \"\" 1, \"2\" 2, \"\" 4, \"8\" 8, \"\" 16, \\
            \"32\" 32, \"\" 64, \"128\" 128, \"\" 256, \"512\" 512, \\
            \"\" 1024, \"2048\" 2048, \"\" 4096, \"8192\" 8192, \"\" 16384, \\

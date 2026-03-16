@@ -80,8 +80,10 @@ int main(int argc, char *argv[])
 	gum_interceptor_begin_transaction(interceptor);
 
 	for (size_t k = 0; k < patch_count; ++k) {
-		gum_interceptor_attach(interceptor, dummies[k], listener,
-				       NULL, GUM_ATTACH_FLAGS_NONE);
+		GumAttachReturn ret;
+		ret = gum_interceptor_attach(interceptor, dummies[k], listener,
+					     NULL, GUM_ATTACH_FLAGS_NONE);
+		assert(ret == GUM_ATTACH_OK);
 	}
 
 	gum_interceptor_end_transaction(interceptor);

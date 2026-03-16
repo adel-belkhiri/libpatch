@@ -59,8 +59,10 @@ static void do_patching(size_t from, size_t to)
 
 		assert(addr);
 
-		gum_interceptor_attach(interceptor, addr, listener,
-				       NULL, GUM_ATTACH_FLAGS_NONE);
+		GumAttachReturn ret;
+		ret = gum_interceptor_attach(interceptor, addr, listener,
+					     NULL, GUM_ATTACH_FLAGS_NONE);
+		assert(ret == GUM_ATTACH_OK);
 	}
 
 	gum_interceptor_end_transaction(interceptor);

@@ -39,7 +39,7 @@ static void on_leave(GumInvocationContext *context, gpointer user_data)
 }
 
 #define CLOCK		CLOCK_MONOTONIC
-#define NSEC_PER_SEC	1000000000
+#define NSEC_PER_SEC	1000000000ULL
 
 static uint64_t gettime(void)
 {
@@ -65,22 +65,20 @@ static timer_t make_timer(void)
 	return timer;
 }
 
-static void setup_timer(timer_t timer, long period)
+static void setup_timer_absolute(timer_t timer, uint64_t abs_time)
 {
-	time_t period_s = period / NSEC_PER_SEC;
-	long period_ns = period % NSEC_PER_SEC;
 	struct itimerspec time_spec = {
 		.it_interval = {
 			.tv_sec = 0,
 			.tv_nsec = 0,
 		},
 		.it_value = {
-			.tv_sec = period_s,
-			.tv_nsec = period_ns,
+			.tv_sec = abs_time / NSEC_PER_SEC,
+			.tv_nsec = abs_time % NSEC_PER_SEC,
 		},
 	};
 
-	if (0 != timer_settime(timer, 0, &time_spec, NULL)) {
+	if (0 != timer_settime(timer, TIMER_ABSTIME, &time_spec, NULL)) {
 		die("timer_settime(): %m");
 	}
 }
@@ -96,14 +94,14 @@ void sleep_for(time_t sec, long nsec)
 	int err;
 
 	assert(0 <= sec);
-	assert(0 <= nsec && nsec < NSEC_PER_SEC);
+	assert(0 <= nsec && nsec < (long)NSEC_PER_SEC);
 
 	(void) clock_gettime(CLOCK, &spec);
 
 	spec.tv_sec  += sec;
 	spec.tv_nsec += nsec;
 
-	if (spec.tv_nsec >= NSEC_PER_SEC) {
+	if (spec.tv_nsec >= (long)NSEC_PER_SEC) {
 		spec.tv_sec  += spec.tv_nsec / NSEC_PER_SEC;
 		spec.tv_nsec %= NSEC_PER_SEC;
 	}
@@ -224,15 +222,17 @@ static int do_main(long long_loop, long period)
 
 	timer = make_timer();
 
+	sigfillset(&set);
+	sigprocmask(SIG_BLOCK, &set, NULL);
+
 	sigemptyset(&set);
 	sigaddset(&set, SIGUSR1);
 
-	sigprocmask(SIG_BLOCK, &set, NULL);
-
 	for (size_t k = 0; k < loop; ++k) {
-		uint64_t then, now, delay;
-		then = gettime();
-		setup_timer(timer, period);
+		uint64_t target, now;
+
+		target = gettime() + (uint64_t)period;
+		setup_timer_absolute(timer, target);
 	again:
 		if (SIGUSR1 != sigwaitinfo(&set, NULL)) {
 			if (errno == EINTR)
@@ -240,9 +240,8 @@ static int do_main(long long_loop, long period)
 			die("sigwaitinfo(): %m");
 		}
 		now = gettime();
-		delay = now - then;
-		assert(delay >= (uint64_t)period);
-		printf("%" PRIu64 "\n", delay - (uint64_t)period);
+		assert(now >= target);
+		printf("%" PRIu64 "\n", now - target);
 	}
 
 	drop_timer(timer);

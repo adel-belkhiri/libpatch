@@ -5,6 +5,8 @@
 #include <inttypes.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 #define die(FMT, ARGS...)				\
@@ -14,7 +16,7 @@
 	})
 
 #define CLOCK		CLOCK_MONOTONIC
-#define NSEC_PER_SEC	1000000000
+#define NSEC_PER_SEC	1000000000ULL
 
 void empty_probe(void)
 {
@@ -45,22 +47,20 @@ static timer_t make_timer(void)
 	return timer;
 }
 
-static void setup_timer(timer_t timer, long period)
+static void setup_timer_absolute(timer_t timer, uint64_t abs_time)
 {
-	time_t period_s = period / NSEC_PER_SEC;
-	long period_ns = period % NSEC_PER_SEC;
 	struct itimerspec time_spec = {
 		.it_interval = {
 			.tv_sec = 0,
 			.tv_nsec = 0,
 		},
 		.it_value = {
-			.tv_sec = period_s,
-			.tv_nsec = period_ns,
+			.tv_sec = abs_time / NSEC_PER_SEC,
+			.tv_nsec = abs_time % NSEC_PER_SEC,
 		},
 	};
 
-	if (0 != timer_settime(timer, 0, &time_spec, NULL)) {
+	if (0 != timer_settime(timer, TIMER_ABSTIME, &time_spec, NULL)) {
 		die("timer_settime(): %m");
 	}
 }
@@ -95,9 +95,10 @@ static int do_main(long long_loop, long period)
 	sigaddset(&set, SIGUSR1);
 
 	for (size_t k = 0; k < loop; ++k) {
-		uint64_t then, now, delay;
-		then = gettime();
-		setup_timer(timer, period);
+		uint64_t target, now;
+
+		target = gettime() + (uint64_t)period;
+		setup_timer_absolute(timer, target);
 	again:
 		if (SIGUSR1 != sigwaitinfo(&set, NULL)) {
 			if (errno == EINTR)
@@ -105,12 +106,8 @@ static int do_main(long long_loop, long period)
 			die("sigwaitinfo(): %m");
 		}
 		now = gettime();
-		delay = now - then;
-		if (delay < (uint64_t)period){
-			printf("%lu %ld\n", delay, period);
-		}
-		assert(delay >= (uint64_t)period);
-		printf("%" PRIu64 "\n", delay - (uint64_t)period);
+		assert(now >= target);
+		printf("%" PRIu64 "\n", now - target);
 	}
 
 	drop_timer(timer);

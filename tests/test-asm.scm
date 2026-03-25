@@ -70,7 +70,7 @@
       (pointer-address (foreign-library-pointer libtest symbol)))
      exec-model)))
 
-(test-begin "asm" 14)
+(test-begin "asm")
 
 (patch:init
  (const #t)
@@ -80,7 +80,8 @@
 
 (unless (eq? arch 'x86_64)
   (test-skip "x86_64"))
-(test-begin "x86_64" 14)
+
+(test-begin "x86_64")
 
 (define x86-symbols
   '("patch_me_relative_call"

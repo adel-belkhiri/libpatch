@@ -47,7 +47,7 @@
 
 
 (define (run-coreutils-tests)
-  (test-begin "coreutils" coreutils-test-count)
+  (test-begin "coreutils")
   (test-integrity "date")
   (test-integrity "df")
   (test-integrity "dir")
@@ -157,7 +157,7 @@
      (else
       'skip)))
 
-  (test-begin "csmith" csmith-test-count)
+  (test-begin "csmith")
 
   (unless (and conf:csmith conf:build-libpatch-integrity)
     (test-skip "csmith"))
@@ -190,7 +190,7 @@
   (for-each
    (lambda (exec-model-type)
      (define suite-name (format #f "integrity ~a" exec-model-type))
-     (test-begin suite-name total-test-count)
+     (test-begin suite-name)
      (unless conf:build-libpatch-integrity
        (test-skip total-test-count))
      (parameterize ((current-exec-model-type exec-model-type))

@@ -42,7 +42,7 @@
 (let ((test-count 17))
   (unless conf:build-libpatch-ftrace
     (test-skip test-count))
-  (test-begin "ftrace" test-count))
+  (test-begin "ftrace"))
 
 (define-syntax-rule (test-ftrace name rest ...)
   (test-eq name
@@ -62,7 +62,7 @@
                #:command `(,(basename conf:GUILE_BIN) "--no-auto-compile" "-c"
                            ,(format #f "(~{~a ~})" program))))
 
-(test-begin "coreutils" 15)
+(test-begin "coreutils")
 
 (define-syntax-rule (test-coreutils command args ...)
   (test-ftrace command (find-binary command)

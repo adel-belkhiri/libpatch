@@ -1225,6 +1225,56 @@ static bool is_insn_branch(const cs_insn *insn, bool *ret)
 	return false;
 }
 
+/*
+ * An AROUND patch on an indirect near call does not replay the original
+ * instruction after the post probe.  The probe may modify application
+ * registers -- e.g. a sanitizer re-poisoning a pointer it unpoisoned in its
+ * pre probe -- so re-deriving the branch target from application registers
+ * or memory can fault, or diverge from the target already resolved for the
+ * probe.  Instead, the OLX calls through the resolved target parked at the
+ * top of the red-zone by dynamic_handler_indirect_call.
+ *
+ * This is restricted to near indirect calls:
+ *
+ *   - At a call site the red-zone is dead -- the callee frame overlaps it --
+ *     so parking the target there is legal.  At an indirect jump the
+ *     red-zone may be live, e.g. a leaf function's computed goto.
+ *
+ *   - RIP-based operands are excluded because the resolving `push r/m' is
+ *     copied verbatim into the OLX and thus resolves against the OLX
+ *     address, not the original instruction's.
+ *
+ * INVARIANT: this predicate is consulted at two sites that must agree for the
+ * same head instruction -- add_call_to_dynamic_generic_handler() (which routes
+ * the post probe to dynamic_handler_indirect_call vs dynamic_handler) and
+ * make_patch_olx() (which emits `call *-0x8(%rsp)' vs replaying the original).
+ * If the two ever diverge, the red-zone slot is either parked but never
+ * consumed, or consumed without being parked (a stale read).  Keep them in
+ * lockstep.
+ */
+static bool branch_via_resolved_target(const cs_insn *insn)
+{
+	const cs_x86 *x86 = &insn->detail->x86;
+	const cs_x86_op *op = &x86->operands[0];
+
+	if (X86_INS_CALL != insn->id) {
+		return false;
+	}
+
+	if (1 != x86->op_count) {
+		return false;
+	}
+
+	switch (op->type) {
+	case X86_OP_REG:
+		return true;
+	case X86_OP_MEM:
+		return X86_REG_RIP != op->mem.base;
+	default:
+		return false;
+	}
+}
+
 static void add_resolve_pc_with_register(olx_stream stream,
 					 const struct probe_descriptor *pdesc,
 					 enum x86_reg reg)
@@ -1618,7 +1668,9 @@ static void add_call_to_dynamic_generic_handler(olx_stream stream,
 			0xff, 0x15, -1, -1, -1, -1,
 		};
 
-		uptr continuation = cast(uptr, &dynamic_handler);
+		uptr continuation = branch_via_resolved_target(insn) ?
+			cast(uptr, &dynamic_handler_indirect_call) :
+			cast(uptr, &dynamic_handler);
 
 		olx_descriptor.real_pc = -1;
 		olx_descriptor.states |= PROBE_STATE_POST;
@@ -1651,17 +1703,21 @@ static void add_call_to_dynamic_generic_handler(olx_stream stream,
  * instead of carving fresh trampoline space.  libolx only requests a landing pad
  * for *relative* branches (CS_GRP_BRANCH_RELATIVE), and those requests are
  * identical between the initial build and the rebuild, so relative branches --
- * jmp, jcc and relative call -- are safe inside an overlap region.
+ * jmp, jcc and relative call -- are now safe inside an overlap region.
  *
- * Any other control-flow instruction -- an indirect call or jump, or a ret --
- * either diverts the flow without a replayable landing pad or never returns, so
- * a subsequent child probe or the continuation jump in the rebuilt OLX could
- * become unreachable.  Those still block an overlap.
+ * Calls (relative or indirect) also preserve straight-line flow: a call returns,
+ * so the rest of the region and the continuation jump remain reachable.
+ *
+ * What still blocks an overlap is a control-flow instruction that neither falls
+ * through nor requests a replayable landing pad: an indirect jump or a ret.
+ * Those never return, so any subsequent child probe or the continuation jump in
+ * the rebuilt OLX would become unreachable.
  */
 static bool patch_region_insn_blocks_overlap(const struct patch_struct *patch, size_t k)
 {
 	cs_insn *insn;
 	cs_detail *detail;
+	bool is_call = false;
 	bool is_relative = false;
 	bool is_control_flow = false;
 	bool blocks;
@@ -1678,11 +1734,14 @@ static bool patch_region_insn_blocks_overlap(const struct patch_struct *patch, s
 
 	for (size_t gi=0; gi<detail->groups_count; ++gi) {
 		switch (detail->groups[gi]) {
+		case CS_GRP_CALL:
+			is_call = true;
+			is_control_flow = true;
+			break;
 		case CS_GRP_BRANCH_RELATIVE:
 			is_relative = true;
 			is_control_flow = true;
 			break;
-		case CS_GRP_CALL: /* fall through */
 		case CS_GRP_JUMP: /* fall through */
 		case CS_GRP_RET:
 			is_control_flow = true;
@@ -1693,13 +1752,32 @@ static bool patch_region_insn_blocks_overlap(const struct patch_struct *patch, s
 	}
 
 	/*
-	 * Allow relative branches (their landing pads are replayed from the
-	 * initial build).  Block every other control-flow transfer.
+	 * Allow calls (they return) and relative branches (their landing pads
+	 * are replayed from the initial build).  Block only non-returning,
+	 * non-replayable transfers: indirect jumps and rets.
 	 */
-	blocks = is_control_flow && !is_relative;
+	blocks = is_control_flow && !is_call && !is_relative;
 
 	disasm_drop_one_insn(insn);
 	return blocks;
+}
+
+/*
+ * Reject an overlap if any region instruction blocks one.  Shared by
+ * patch_check_overlap_supported() (install-time admission) and
+ * patch_rebuild_olx_for_overlap() (defensive recheck before the rebuild).
+ */
+static patch_status patch_region_overlap_blockers(struct patch_struct *patch)
+{
+	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
+		if (patch_region_insn_blocks_overlap(patch, k)) {
+			return push_error(PATCH_ERR_NOT_SUP,
+					  "overlapping patches reject indirect jumps and rets in the region",
+					  "#:address %p", cast(void*, patch_insn_addr(patch, k)));
+		}
+	}
+
+	return PATCH_OK;
 }
 
 patch_status patch_check_overlap_supported(struct patch_struct *patch,
@@ -1720,15 +1798,16 @@ patch_status patch_check_overlap_supported(struct patch_struct *patch,
 				  "%d", exec_model->type);
 	}
 
-	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
-		if (patch_region_insn_blocks_overlap(patch, k)) {
-			return push_error(PATCH_ERR_NOT_SUP,
-					  "overlapping patches reject non-relative control-flow instructions in the region",
-					  "#:address %p", cast(void*, patch_insn_addr(patch, k)));
-		}
-	}
-
-	return PATCH_OK;
+	/*
+	 * NOTE: this admits a PROBE_AROUND child even when the instruction at
+	 * region_idx is an indirect call (an indirect call no longer blocks the
+	 * region; see patch_region_insn_blocks_overlap).  Unlike the region head,
+	 * overlap children do not perform dynamic indirect-branch target
+	 * resolution -- see the child-emission path in make_patch_olx() -- so an
+	 * AROUND child on an indirect call is not fully supported.  Left as a
+	 * known limitation; not guarded here.
+	 */
+	return patch_region_overlap_blockers(patch);
 }
 
 static bool overlap_child_active(const struct patch_struct *patch, size_t k)
@@ -1849,13 +1928,34 @@ static void make_patch_olx(struct patch_struct *patch,
 
 			offsets[0] = offset;
 
-			ensure_olx(olx_add_instruction_and_relocate,
-				   stream,
-				   patch_insn_bytes(patch, 0),
-				   patch_insn_size(patch, 0),
-				   patch_insn_addr(patch, 0),
-				   new_landing_pad,
-				   state);
+			if (branch_via_resolved_target(insn)) {
+
+				/*
+				 * Do not replay the original call: the post
+				 * probe may have invalidated its register or
+				 * memory operand.  Call through the resolved
+				 * target that dynamic_handler_indirect_call
+				 * parked at the top of the red-zone.  The push
+				 * of the return address recycles the slot only
+				 * after the target has been read.
+				 */
+				u8 call_via_red_zone[] = {
+					/* call *-0x8(%rsp) */
+					0xff, 0x54, 0x24, 0xf8,
+				};
+
+				ensure_olx(olx_add_instruction, stream,
+					   &call_via_red_zone,
+					   sizeof(call_via_red_zone));
+			} else {
+				ensure_olx(olx_add_instruction_and_relocate,
+					   stream,
+					   patch_insn_bytes(patch, 0),
+					   patch_insn_size(patch, 0),
+					   patch_insn_addr(patch, 0),
+					   new_landing_pad,
+					   state);
+			}
 		} else {
 
 			u64 offset;
@@ -1929,6 +2029,20 @@ static void make_patch_olx(struct patch_struct *patch,
 			   new_landing_pad,
 			   state);
 
+		/*
+		 * KNOWN LIMITATION: unlike the region head (which uses
+		 * branch_via_resolved_target / dynamic_handler_indirect_call to
+		 * route an indirect call through its resolved target), overlap
+		 * children always replay the relocated instruction above and
+		 * wire a *static* post handler whose real_pc is the instruction's
+		 * own address (overlap_child_descriptor / overlap_child_post_pc),
+		 * never a dynamically resolved branch target.  So an AROUND child
+		 * on an indirect call/branch (admitted once indirect calls stopped
+		 * blocking the region) replays the operand -- the fault scenario the
+		 * head's resolved-target routing avoids -- and hands the post probe
+		 * the static address rather than the resolved target.
+		 * Such children are not fully supported.
+		 */
 		if (has_child &&
 		    PATCH_EXEC_MODEL_PROBE_AROUND == patch->overlap_children[k].exec_model.type) {
 			add_call_to_generic_handler(stream, &child_pdesc,
@@ -2348,11 +2462,10 @@ patch_status patch_rebuild_olx_for_overlap(struct patch_struct *patch)
 		return PATCH_ERR_FAIL;
 	}
 
-	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
-		if (patch_region_insn_blocks_overlap(patch, k)) {
-			return push_error(PATCH_ERR_NOT_SUP,
-					  "overlapping patches reject non-relative control-flow instructions in the region",
-					  "#:address %p", cast(void*, patch_insn_addr(patch, k)));
+	{
+		patch_status ret = patch_region_overlap_blockers(patch);
+		if (PATCH_OK != ret) {
+			return ret;
 		}
 	}
 

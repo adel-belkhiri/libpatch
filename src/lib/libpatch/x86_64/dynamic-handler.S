@@ -231,4 +231,38 @@ do_xrstor:
 	xrstor 0x80(%rsp)
 	jmp after_xrstor
 	.cfi_endproc
+
+        # Variant entry used for AROUND probes on indirect near calls, where
+        # the OLX branches through the resolved target instead of replaying
+        # the original instruction, whose register or memory operand the post
+        # probe may have invalidated.  Park the resolved target at the top of
+        # the application red-zone (real %rsp - 8) and continue with the
+        # common handler; the OLX consumes the slot right after the handler
+        # returns, with a `call *-0x8(%rsp)' instruction.
+        #
+        # Writing the red-zone is only legal because this entry is reserved
+        # for calls: at a call site the red-zone is dead, since the callee
+        # frame overlaps it.  The slot also survives signals, as the kernel
+        # skips the red-zone when pushing signal frames.
+	.global dynamic_handler_indirect_call
+	.type dynamic_handler_indirect_call, %function
+dynamic_handler_indirect_call:
+	.cfi_startproc
+	endbr64
+
+        # Same stack layout as dynamic_handler:
+        #
+        # 0x00: Caller PC (OLX)
+        # 0x08: Displacement to probe descriptor
+        # 0x10: Real PC of indirect branch
+        # 0x18: [preserved red-zone] (128 bytes)
+        # 0x98: Real stack pointer
+	push %rbx
+	.cfi_adjust_cfa_offset 0x8
+	mov 0x18(%rsp), %rbx
+	mov %rbx, 0x98(%rsp)
+	pop %rbx
+	.cfi_adjust_cfa_offset -0x8
+	jmp dynamic_handler
+	.cfi_endproc
 	.section .note.GNU-stack,"",@progbits

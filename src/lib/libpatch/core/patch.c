@@ -14,6 +14,7 @@
 #include "arch/const.h"
 #include "core/disasm.h"
 #include "core/gc.h"
+#include "core/last-error.h"
 #include "core/patch.h"
 #include "utils/alloc.h"
 #include "utils/buf.h"
@@ -27,6 +28,287 @@ extern struct pflow *drop_patch_arch(struct patch_struct *patch);
 extern void dump_patch_struct_arch(const struct patch_struct *patch, FILE *fp);
 
 static u64 patch_id = 0;
+
+/*
+ * Global RCU list of published OLX mapping snapshots.  Zero-initialized: a NULL
+ * `next' is the empty-list state.  The head is static and never freed, so a
+ * retired snapshot's reclaim callback can safely unlink itself even after its
+ * owning patch_struct has been freed.
+ */
+struct cds_hlist_head olx_snapshots;
+
+struct patch_reclaim_entry {
+	void *data;
+	void (*reclaim)(void *);
+};
+
+struct patch_pflow_reclaim {
+	size_t entries_cnt;
+	struct patch_reclaim_entry entries[2];
+};
+
+struct patch_deferred_reclaim {
+	size_t ref_cnt;
+	bool dropped;
+	size_t entries_cnt;
+	struct patch_reclaim_entry entries[ARCH_MAX_REGION_INSN];
+};
+
+static struct patch_deferred_reclaim *make_patch_deferred_reclaim(void)
+{
+	struct patch_deferred_reclaim *reclaim;
+
+	reclaim = xmalloc(sizeof(*reclaim));
+	reclaim->ref_cnt = 1;
+	reclaim->dropped = false;
+	reclaim->entries_cnt = 0;
+
+	return reclaim;
+}
+
+static void patch_deferred_reclaim_get(struct patch_deferred_reclaim *reclaim)
+{
+	assert(reclaim);
+	assert(reclaim->ref_cnt > 0);
+	++reclaim->ref_cnt;
+}
+
+static void patch_deferred_reclaim_add(struct patch_deferred_reclaim *reclaim,
+				       void *data, void (*free_user_data)(void *))
+{
+	assert(reclaim);
+	assert(free_user_data);
+	assert(reclaim->entries_cnt <
+	       sizeof(reclaim->entries) / sizeof(reclaim->entries[0]));
+
+	reclaim->entries[reclaim->entries_cnt++] =
+		(struct patch_reclaim_entry) {
+			.data = data,
+			.reclaim = free_user_data,
+		};
+}
+
+static void patch_deferred_reclaim_capture(struct patch_struct *patch)
+{
+	struct patch_deferred_reclaim *reclaim = patch->deferred_reclaim;
+
+	if (!reclaim || reclaim->dropped) {
+		return;
+	}
+
+	switch (patch->exec_model.type) {
+	case PATCH_EXEC_MODEL_PROBE:             /* fall through */
+	case PATCH_EXEC_MODEL_PROBE_AROUND:      /* fall through */
+	case PATCH_EXEC_MODEL_PROBE_RETURN:	 /* fall through */
+		if (patch->exec_model.probe.free_user_data) {
+			patch_deferred_reclaim_add(reclaim,
+						   patch->exec_model.probe.user_data,
+						   patch->exec_model.probe.free_user_data);
+		}
+		break;
+	default:
+		break;
+	}
+
+	for (size_t k=1; k<patch->region_insns_cnt; ++k) {
+		struct patch_overlap_child *child = &patch->overlap_children[k];
+		if (!child->used) {
+			continue;
+		}
+		if (child->exec_model.probe.free_user_data) {
+			patch_deferred_reclaim_add(reclaim,
+						   child->exec_model.probe.user_data,
+						   child->exec_model.probe.free_user_data);
+		}
+	}
+
+	reclaim->dropped = true;
+}
+
+static void patch_deferred_reclaim_put(void *data)
+{
+	struct patch_deferred_reclaim *reclaim = data;
+
+	assert(reclaim);
+	assert(reclaim->ref_cnt > 0);
+
+	--reclaim->ref_cnt;
+	if (reclaim->ref_cnt != 0) {
+		return;
+	}
+
+	assert(reclaim->dropped);
+	for (size_t i=0; i<reclaim->entries_cnt; ++i) {
+		reclaim->entries[i].reclaim(reclaim->entries[i].data);
+	}
+
+	xfree(reclaim);
+}
+
+static void patch_pflow_reclaim_add(struct patch_pflow_reclaim **pbundle,
+				    void *data, void (*reclaim)(void *))
+{
+	struct patch_pflow_reclaim *bundle = *pbundle;
+
+	assert(reclaim);
+
+	if (!bundle) {
+		bundle = xmalloc(sizeof(*bundle));
+		bundle->entries_cnt = 0;
+		*pbundle = bundle;
+	}
+
+	assert(bundle->entries_cnt <
+	       sizeof(bundle->entries) / sizeof(bundle->entries[0]));
+
+	bundle->entries[bundle->entries_cnt++] =
+		(struct patch_reclaim_entry) {
+			.data = data,
+			.reclaim = reclaim,
+		};
+}
+
+static void patch_pflow_reclaim_run(void *data)
+{
+	struct patch_pflow_reclaim *bundle = data;
+
+	for (size_t i=0; i<bundle->entries_cnt; ++i) {
+		bundle->entries[i].reclaim(bundle->entries[i].data);
+	}
+
+	xfree(bundle);
+}
+
+void publish_olx_snapshot(struct patch_struct *patch)
+{
+	struct patch_olx_snapshot *snap;
+
+	snap = xmalloc(sizeof(*snap));
+
+	cds_hlist_init(&snap->node);
+
+	snap->olx_addr         = patch->olx_addr;
+	snap->olx_size         = patch->olx_size;
+	snap->region_insns_cnt = patch->region_insns_cnt;
+
+	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
+		snap->olx_offsets[k]  = patch->arch.olx_offsets[k];
+		snap->region_addrs[k] = patch_insn_addr(patch, k);
+	}
+
+	/*
+	 * Publish to the reverse-map list before exposing the snapshot through
+	 * patch->olx_snapshot, so that once a reader can reach it via the
+	 * per-patch pointer it is also reachable through olx_snapshots.
+	 */
+	cds_hlist_add_head_rcu(&snap->node, &olx_snapshots);
+
+	__atomic_store_n(&patch->olx_snapshot, snap, __ATOMIC_RELEASE);
+}
+
+void reclaim_olx_snapshot(void *data)
+{
+	struct patch_olx_snapshot *snap = data;
+
+	/*
+	 * Fired from the GC reclaim path once no thread is executing inside the
+	 * retired OLX buffer.  A concurrent reverse-map walker may still hold a
+	 * pointer to this snapshot, so wait for an RCU grace period after
+	 * unlinking before freeing.
+	 */
+	cds_hlist_del_rcu(&snap->node);
+	synchronize_rcu_bp();
+	xfree(snap);
+}
+
+void annotate_patch_olx_pflow(struct pflow *pflow,
+			      struct patch_struct *patch,
+			      struct patch_olx_snapshot *snap)
+{
+	struct patch_pflow_reclaim *bundle = NULL;
+
+	if (snap) {
+		patch_pflow_reclaim_add(&bundle, snap, reclaim_olx_snapshot);
+	}
+
+	if (patch->deferred_reclaim) {
+		patch_deferred_reclaim_get(patch->deferred_reclaim);
+		patch_pflow_reclaim_add(&bundle,
+					patch->deferred_reclaim,
+					patch_deferred_reclaim_put);
+	}
+
+	if (bundle) {
+		annotate_pflow(pflow, bundle, patch_pflow_reclaim_run);
+	}
+}
+
+static bool patch_region_index_for_addr(const struct patch_struct *patch, uptr addr,
+					size_t *region_idx)
+{
+	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
+		if (patch_insn_addr(patch, k) == addr) {
+			if (region_idx) {
+				*region_idx = k;
+			}
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static patch_status add_overlap_child(struct patch_struct *parent,
+				      size_t region_idx,
+				      const struct patch_exec_model *exec_model,
+				      const struct patch_attr *attr,
+				      struct patch_struct **ppatch)
+{
+	patch_status ret;
+	struct patch_overlap_child *child;
+
+	if (region_idx == 0 || region_idx >= parent->region_insns_cnt) {
+		return PATCH_ERR_FAIL;
+	}
+
+	switch (exec_model->type) {
+	case PATCH_EXEC_MODEL_PROBE:
+	case PATCH_EXEC_MODEL_PROBE_AROUND:
+		break;
+	default:
+		return push_error(PATCH_ERR_EXEC_MODEL_VIOLATION,
+				  "execution model not supported for overlapping patch",
+				  "%d", exec_model->type);
+	}
+
+	child = &parent->overlap_children[region_idx];
+	if (child->used) {
+		return push_error(PATCH_ERR_FAIL,
+				  "overlapping patch already exists at relocated instruction",
+				  "#:address %p",
+				  cast(void*, patch_insn_addr(parent, region_idx)));
+	}
+
+	ret = patch_check_overlap_supported(parent, region_idx, exec_model);
+	if (PATCH_OK != ret) {
+		return ret;
+	}
+
+	child->used = true;
+	memcpy(&child->exec_model, exec_model, sizeof(child->exec_model));
+	child->abi = attr->abi;
+
+	ret = patch_rebuild_olx_for_overlap(parent);
+	if (PATCH_OK != ret) {
+		memset(child, 0, sizeof(*child));
+		return ret;
+	}
+
+	if (ppatch) {
+		*ppatch = parent;
+	}
+	return PATCH_OK;
+}
 
 patch_status make_patch(size_t dfunc_insn_offset,
 			struct dfunc *dfunc,
@@ -42,9 +324,18 @@ patch_status make_patch(size_t dfunc_insn_offset,
 	/*
 	 * Collision!  A patch is already at that address.
 	 */
-	if (find_patch(dfunc->insns[dfunc_insn_offset].address)) {
-		ret = PATCH_ERR_FAIL;
-		goto out;
+	{
+		uptr addr = dfunc->insns[dfunc_insn_offset].address;
+		struct patch_struct *parent = find_patch(addr);
+		if (parent) {
+			size_t region_idx = 0;
+			if (patch_region_index_for_addr(parent, addr, &region_idx)) {
+				ret = add_overlap_child(parent, region_idx, exec_model, attr, ppatch);
+			} else {
+				ret = PATCH_ERR_FAIL;
+			}
+			goto out;
+		}
 	}
 
 	patch = xmalloc(sizeof(struct patch_struct));
@@ -59,6 +350,10 @@ patch_status make_patch(size_t dfunc_insn_offset,
 
 	patch->olx_addr = 0;
 	patch->olx_size = 0;
+	patch->olx_snapshot = NULL;
+	patch->deferred_reclaim = make_patch_deferred_reclaim();
+	memset(patch->overlap_children, 0, sizeof(patch->overlap_children));
+	memset(&patch->arch, 0, sizeof(patch->arch));
 
 	/* Fill patch->addr */
 	wxe_addresses_pair(&patch->addr,
@@ -79,6 +374,9 @@ patch_status make_patch(size_t dfunc_insn_offset,
 	if (PATCH_OK != ret) {
 	collision:
 		dfunc_down_ref(patch->dfunc);
+		if (patch->deferred_reclaim) {
+			xfree(patch->deferred_reclaim);
+		}
 		xfree(patch);
 		--patch_id;
 		goto out;
@@ -94,6 +392,15 @@ patch_status make_patch(size_t dfunc_insn_offset,
 			goto collision;
 		}
 	}
+
+	/*
+	 * Publish the initial OLX mapping snapshot.  make_patch_arch() above has
+	 * already built the OLX buffer (via connect_patch_flow), so olx_addr and
+	 * arch.olx_offsets are valid here.  Publishing after the collision checks
+	 * keeps the `collision' error path (which only xfree()s the patch) free
+	 * of a dangling snapshot.
+	 */
+	publish_olx_snapshot(patch);
 
 	/* Add to lookup table. */
 	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
@@ -135,27 +442,32 @@ static void drop_patch_pflow(struct patch_struct *patch)
 {
 	struct pflow *pflow;
 
+	patch_deferred_reclaim_capture(patch);
+
+	if (PATCH_DISABLED == patch->last_state && patch->olx_snapshot) {
+		reclaim_olx_snapshot(patch->olx_snapshot);
+		patch->olx_snapshot = NULL;
+	}
+
 	pflow = drop_patch_arch(patch);
 
 	if (!pflow) {
+		if (patch->deferred_reclaim) {
+			patch_deferred_reclaim_put(patch->deferred_reclaim);
+			patch->deferred_reclaim = NULL;
+		}
 		return;
 	}
 
-	switch (patch->exec_model.type) {
-	case PATCH_EXEC_MODEL_PROBE:             /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_AROUND:      /* fall through */
-	case PATCH_EXEC_MODEL_PROBE_RETURN:	 /* fall through */
-		if (patch->exec_model.probe.free_user_data) {
-			annotate_pflow(pflow,
-				       patch->exec_model.probe.user_data,
-				       patch->exec_model.probe.free_user_data);
-		}
-		break;
-	default:
-		break;
-	}
+	annotate_patch_olx_pflow(pflow, patch, patch->olx_snapshot);
+	patch->olx_snapshot = NULL;
 
 	gc_mark(pflow);
+
+	if (patch->deferred_reclaim) {
+		patch_deferred_reclaim_put(patch->deferred_reclaim);
+		patch->deferred_reclaim = NULL;
+	}
 }
 
 cattr_notnull
@@ -181,6 +493,7 @@ void drop_patch(struct patch_struct *patch)
 	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
 		cds_hlist_del_rcu(&patch->references[k].async_node);
 	}
+
 	synchronize_rcu_bp();
 
 	drop_patch_pflow(patch);
@@ -405,6 +718,19 @@ static void dump_patch_struct(const struct patch_struct *patch, FILE *fp)
 		state_to_string(patch->next_state));
 
 	dump_patch_struct_arch(patch, fp);
+
+	for (size_t k=1; k<patch->region_insns_cnt; ++k) {
+		const struct patch_overlap_child *child = &patch->overlap_children[k];
+		if (!child->used) {
+			continue;
+		}
+
+		fprintf(fp,
+			"\t#:overlap-child     %zu %p %s\n",
+			k,
+			cast(void*, patch_insn_addr(patch, k)),
+			exec_model_to_string(child->exec_model.type));
+	}
 
 	fputc('\n', fp);
 }

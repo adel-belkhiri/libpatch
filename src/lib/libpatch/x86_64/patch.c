@@ -88,6 +88,8 @@ static const struct jmp_pattern any_jmp_pattern = {
 	},
 };
 
+static void drop_patch_arch_immediate(struct patch_struct *patch);
+
 static inline void sync_cores(void)
 {
 	if (unlikely(membarrier(MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE, 0, 0) < 0)) {
@@ -633,49 +635,115 @@ void uninstall_patches_arch(struct cds_list_head *patches)
 	sync_cores();
 }
 
-static u64 patch_trampoline_size(const struct patch_struct *patch)
+static bool append_landing_pad_size_for_insn(const struct patch_struct *patch,
+					     size_t k,
+					     size_t *landing_pad_sizes,
+					     size_t *landing_pads_cnt)
 {
-	const u64 jmp_olx_size = 6 + 8;
-	const u64 landing_pad_size = sizeof(struct landing_pad);
-	u64 landing_pad;
-	u8 bytes[ARCH_MAX_REGION_SIZE];
-	size_t bytes_size;
+	cs_insn *insn;
+	cs_detail *detail;
+	bool is_call = false;
+	bool is_relative = false;
 
-	bytes_size = 0;
-	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
-		assert(bytes_size < ARCH_MAX_INSN_SIZE);
-		memcpy(bytes + bytes_size,
-		       patch_insn_bytes(patch, k),
-		       patch_insn_size(patch, k));
-		bytes_size += patch_insn_size(patch, k);
+	insn = disasm_one_insn(patch_insn_bytes(patch, k),
+			       patch_insn_size(patch, k),
+			       patch_insn_addr(patch, k));
+	if (!insn) {
+		return false;
 	}
 
-	(void) olx_count_relative_relocation(bytes,
-					     bytes_size,
-					     &landing_pad);
+	detail = insn->detail;
+	assert(detail);
 
-	return jmp_olx_size + landing_pad_size * (landing_pad + 1);
+	for (size_t gi=0; gi<detail->groups_count; ++gi) {
+		switch (detail->groups[gi]) {
+		case CS_GRP_CALL:
+			is_call = true;
+			break;
+		case CS_GRP_BRANCH_RELATIVE:
+			is_relative = true;
+			break;
+		default:
+			break;
+		}
+	}
+
+	if (is_relative) {
+		assert(*landing_pads_cnt < ARCH_MAX_REGION_INSN + 1);
+		landing_pad_sizes[(*landing_pads_cnt)++] =
+			is_call ? sizeof(struct call_landing_pad) :
+				  sizeof(struct landing_pad);
+	}
+
+	disasm_drop_one_insn(insn);
+	return true;
 }
 
-static u8 patch_probe_descriptor_states(const struct patch_struct *patch)
+static bool patch_landing_pad_sizes(const struct patch_struct *patch,
+				    size_t *landing_pad_sizes,
+				    size_t *landing_pads_cnt)
+{
+	*landing_pads_cnt = 0;
+
+	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
+		if (!append_landing_pad_size_for_insn(patch, k,
+						      landing_pad_sizes,
+						      landing_pads_cnt)) {
+			return false;
+		}
+	}
+
+	switch (patch_insn_bytes(patch, patch->region_insns_cnt - 1)[0]) {
+	case CALL32:
+	case JMP32:
+		break;
+	default:
+		assert(*landing_pads_cnt < ARCH_MAX_REGION_INSN + 1);
+		landing_pad_sizes[(*landing_pads_cnt)++] =
+			sizeof(struct landing_pad);
+	}
+
+	return true;
+}
+
+static u64 patch_trampoline_size(const size_t *landing_pad_sizes,
+				 size_t landing_pads_cnt)
+{
+	const u64 jmp_olx_size = 6 + 8;
+	u64 size = jmp_olx_size;
+
+	for (size_t i=0; i<landing_pads_cnt; ++i) {
+		size += landing_pad_sizes[i];
+	}
+
+	return size;
+}
+
+static u8 patch_probe_descriptor_states_for(const struct dfunc *dfunc,
+					    const struct patch_exec_model *exec_model)
 {
 	u8 states = 0;
 
-	if ((patch->exec_model.probe.read_registers & PATCH_REGS_X86_64_EXTENDED)) {
+	if ((exec_model->probe.read_registers & PATCH_REGS_X86_64_EXTENDED)) {
 		states |= TRAMPOLINE_DO_XSAVE;
 	}
 
-	if (patch->exec_model.probe.write_registers & PATCH_REGS_X86_64_EXTENDED) {
+	if (exec_model->probe.write_registers & PATCH_REGS_X86_64_EXTENDED) {
 		states |= TRAMPOLINE_DO_XSAVE | TRAMPOLINE_DO_XRESTORE;
 	}
 
-	if (patch->dfunc->arch.touch_extended_states) {
-		if (patch->exec_model.probe.clobber_registers & PATCH_REGS_X86_64_EXTENDED) {
+	if (dfunc->arch.touch_extended_states) {
+		if (exec_model->probe.clobber_registers & PATCH_REGS_X86_64_EXTENDED) {
 			states |= TRAMPOLINE_DO_XSAVE | TRAMPOLINE_DO_XRESTORE;
 		}
 	}
 
 	return states;
+}
+
+static u8 patch_probe_descriptor_states(const struct patch_struct *patch)
+{
+	return patch_probe_descriptor_states_for(patch->dfunc, &patch->exec_model);
 }
 
 /*
@@ -689,8 +757,8 @@ static u8 patch_probe_descriptor_states(const struct patch_struct *patch)
  *   1. The 8-byte address of the OLX buffer can be encoded with its natural
  *      alignment of 8 bytes.
  *
- *   2. The 1 to 4 landing pads, each sizeof(struct landing_pad) bytes long, can be individually encoded
- *      anywhere within the trampoline.
+ *   2. The landing pads can be individually encoded anywhere within the
+ *      trampoline.  Relative calls use a larger call landing pad than jumps.
  *
  * This function does not directly find a solution for the above conditions but
  * ensures that at least one solution exists. By verifying these conditions,
@@ -741,10 +809,17 @@ static bool ensure_trampoline_fit(const struct patch_struct *patch)
 	uptr   trampoline_head;
 	size_t trampoline_size;
 	size_t address_padding;
+	size_t landing_pad_sizes[ARCH_MAX_REGION_INSN + 1];
+	size_t landing_pads_cnt;
 
 	/* Ensure that patch windows was computed. */
 	assert((1 <= patch->region_insns_cnt) &&
 	       (patch->region_insns_cnt <= ARCH_MAX_REGION_INSN));
+
+	if (!patch_landing_pad_sizes(patch, landing_pad_sizes,
+				     &landing_pads_cnt)) {
+		return false;
+	}
 
 	trampoline_entry = patch->trampoline.ex;
 
@@ -774,7 +849,8 @@ static bool ensure_trampoline_fit(const struct patch_struct *patch)
 	 * the allocated size, which is always the size of an instruction cache
 	 * line, but rather the total size of instructions that must be encoded.
 	 */
-	trampoline_size = patch_trampoline_size(patch);
+	trampoline_size = patch_trampoline_size(landing_pad_sizes,
+						landing_pads_cnt);
 
 	/*
 	 * Can not fit everything within the instruction cache line.
@@ -791,7 +867,6 @@ static bool ensure_trampoline_fit(const struct patch_struct *patch)
 	}
 
 	trampoline_size_after_entry -= JMP_ABS_SIZE;
-	trampoline_size             -= JMP_ABS_SIZE;
 
 	address_padding = pow2_padding(trampoline_entry + JMP_ABS_SIZE, alignof(uptr));
 
@@ -803,35 +878,20 @@ static bool ensure_trampoline_fit(const struct patch_struct *patch)
 		return false;
 	}
 
-	trampoline_size -= sizeof(uptr);
-
-	/*
-	 * Rest to encode must be landing pads.
-	 */
-	assert(trampoline_size % sizeof(struct landing_pad) == 0);
-
-	while (trampoline_size) {
-		if (trampoline_size_after_entry >= sizeof(struct landing_pad)) {
-			trampoline_size_after_entry -= sizeof(struct landing_pad);
-			trampoline_size -= sizeof(struct landing_pad);
+	for (size_t i=0; i<landing_pads_cnt; ++i) {
+		size_t landing_pad_size = landing_pad_sizes[i];
+		if (trampoline_size_after_entry >= landing_pad_size) {
+			trampoline_size_after_entry -= landing_pad_size;
 			continue;
 		}
-		break;
-	}
-
-	while (trampoline_size) {
-		if (trampoline_size_before_entry >= sizeof(struct landing_pad)) {
-			trampoline_size_before_entry -= sizeof(struct landing_pad);
-			trampoline_size -= sizeof(struct landing_pad);
+		if (trampoline_size_before_entry >= landing_pad_size) {
+			trampoline_size_before_entry -= landing_pad_size;
 			continue;
 		}
-		break;
+		return false;
 	}
 
-	/*
-	 * Success if nothing left to encode.
-	 */
-	return 0 == trampoline_size;
+	return true;
 }
 
 static bool try_acquire_trampoline(void *base,
@@ -929,7 +989,7 @@ static void add_call_to_generic_handler(olx_stream stream,
 		   0);
 }
 
-static void add_jmp_to_continuation(olx_stream stream,
+static uptr add_jmp_to_continuation(olx_stream stream,
 				    uptr (*new_landing_pad)(uptr, uptr, int, void *),
 				    void *state,
 				    uptr continuation)
@@ -950,6 +1010,8 @@ static void add_jmp_to_continuation(olx_stream stream,
 		   &to_trampoline, sizeof(uptr), alignof(uptr),
 		   NULL,
 		   0);
+
+	return to_trampoline;
 }
 
 /*
@@ -1079,7 +1141,7 @@ static void rebalance_shadow_stack(olx_stream stream,
 		   sizeof(restore_redzone_and_caller));
 }
 
-static void add_call_to_handler(const struct patch_struct *patch,
+static void add_call_to_handler(const struct patch_exec_model *exec_model,
 				struct probe_descriptor *pdesc,
 				olx_stream stream,
 				uptr *ret_address)
@@ -1101,7 +1163,7 @@ static void add_call_to_handler(const struct patch_struct *patch,
 
 	uptr handler_address;
 
-	switch (patch->exec_model.type) {
+	switch (exec_model->type) {
 	case PATCH_EXEC_MODEL_PROBE:              /* fall through */
 	case PATCH_EXEC_MODEL_PROBE_AROUND:       /* fall throught */
 		handler_address = cast(uptr, &generic_handler);
@@ -1580,6 +1642,123 @@ static void add_call_to_dynamic_generic_handler(olx_stream stream,
 	}
 }
 
+/*
+ * Decide whether a region instruction prevents this patch from hosting an
+ * overlapping child probe.
+ *
+ * The OLX rebuild path (patch_rebuild_olx_for_overlap) replays the landing pads
+ * recorded during the initial build (see record_landing_pad / replay_landing_pad)
+ * instead of carving fresh trampoline space.  libolx only requests a landing pad
+ * for *relative* branches (CS_GRP_BRANCH_RELATIVE), and those requests are
+ * identical between the initial build and the rebuild, so relative branches --
+ * jmp, jcc and relative call -- are safe inside an overlap region.
+ *
+ * Any other control-flow instruction -- an indirect call or jump, or a ret --
+ * either diverts the flow without a replayable landing pad or never returns, so
+ * a subsequent child probe or the continuation jump in the rebuilt OLX could
+ * become unreachable.  Those still block an overlap.
+ */
+static bool patch_region_insn_blocks_overlap(const struct patch_struct *patch, size_t k)
+{
+	cs_insn *insn;
+	cs_detail *detail;
+	bool is_relative = false;
+	bool is_control_flow = false;
+	bool blocks;
+
+	insn = disasm_one_insn(patch_insn_bytes(patch, k),
+			       patch_insn_size(patch, k),
+			       patch_insn_addr(patch, k));
+	if (!insn) {
+		return true;
+	}
+
+	detail = insn->detail;
+	assert(detail);
+
+	for (size_t gi=0; gi<detail->groups_count; ++gi) {
+		switch (detail->groups[gi]) {
+		case CS_GRP_BRANCH_RELATIVE:
+			is_relative = true;
+			is_control_flow = true;
+			break;
+		case CS_GRP_CALL: /* fall through */
+		case CS_GRP_JUMP: /* fall through */
+		case CS_GRP_RET:
+			is_control_flow = true;
+			break;
+		default:
+			break;
+		}
+	}
+
+	/*
+	 * Allow relative branches (their landing pads are replayed from the
+	 * initial build).  Block every other control-flow transfer.
+	 */
+	blocks = is_control_flow && !is_relative;
+
+	disasm_drop_one_insn(insn);
+	return blocks;
+}
+
+patch_status patch_check_overlap_supported(struct patch_struct *patch,
+					   size_t region_idx,
+					   const struct patch_exec_model *exec_model)
+{
+	if (!patch || region_idx == 0 || region_idx >= patch->region_insns_cnt) {
+		return PATCH_ERR_FAIL;
+	}
+
+	switch (exec_model->type) {
+	case PATCH_EXEC_MODEL_PROBE:
+	case PATCH_EXEC_MODEL_PROBE_AROUND:
+		break;
+	default:
+		return push_error(PATCH_ERR_EXEC_MODEL_VIOLATION,
+				  "execution model not supported for overlapping patch",
+				  "%d", exec_model->type);
+	}
+
+	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
+		if (patch_region_insn_blocks_overlap(patch, k)) {
+			return push_error(PATCH_ERR_NOT_SUP,
+					  "overlapping patches reject non-relative control-flow instructions in the region",
+					  "#:address %p", cast(void*, patch_insn_addr(patch, k)));
+		}
+	}
+
+	return PATCH_OK;
+}
+
+static bool overlap_child_active(const struct patch_struct *patch, size_t k)
+{
+	return k > 0 && k < patch->region_insns_cnt && patch->overlap_children[k].used;
+}
+
+static struct probe_descriptor overlap_child_descriptor(const struct patch_struct *patch,
+						       size_t k)
+{
+	const struct patch_overlap_child *child = &patch->overlap_children[k];
+
+	return (struct probe_descriptor) {
+		.states     = patch_probe_descriptor_states_for(patch->dfunc, &child->exec_model),
+		.ret_offset = patch_ret_offset(patch),
+		.procedure  = child->exec_model.probe.procedure,
+		.user_data  = child->exec_model.probe.user_data,
+		.real_pc    = patch_insn_addr(patch, k),
+	};
+}
+
+static uptr overlap_child_post_pc(const struct patch_struct *patch, size_t k)
+{
+	if (k + 1 < patch->region_insns_cnt) {
+		return patch_insn_addr(patch, k + 1);
+	}
+
+	return patch_end(patch);
+}
+
 
 
 static void make_patch_olx(struct patch_struct *patch,
@@ -1623,7 +1802,7 @@ static void make_patch_olx(struct patch_struct *patch,
 	 * This pass the hand to the handler.  A call is required to protect the
 	 * patch flow from the garbage collector.
 	 */
-	add_call_to_handler(patch, &pdesc, stream, &ret_address);
+	add_call_to_handler(&patch->exec_model, &pdesc, stream, &ret_address);
 
 	/*
 	 * Shadow stack, from CFE, needs to be rebalance because the handler has
@@ -1728,6 +1907,14 @@ static void make_patch_olx(struct patch_struct *patch,
 	for (size_t k=1; k<insns_cnt; ++k) {
 
 		u64 offset;
+		struct probe_descriptor child_pdesc;
+		bool has_child = overlap_child_active(patch, k);
+
+		if (has_child) {
+			child_pdesc = overlap_child_descriptor(patch, k);
+			add_call_to_handler(&patch->overlap_children[k].exec_model,
+					    &child_pdesc, stream, NULL);
+		}
 
 		ensure_olx(olx_stream_current_instruction_offset, stream,
 			   &offset);
@@ -1741,6 +1928,12 @@ static void make_patch_olx(struct patch_struct *patch,
 			   patch_insn_addr(patch, k),
 			   new_landing_pad,
 			   state);
+
+		if (has_child &&
+		    PATCH_EXEC_MODEL_PROBE_AROUND == patch->overlap_children[k].exec_model.type) {
+			add_call_to_generic_handler(stream, &child_pdesc,
+						    overlap_child_post_pc(patch, k));
+		}
 	}
 
 	/*
@@ -1756,9 +1949,10 @@ static void make_patch_olx(struct patch_struct *patch,
 	case JMP32:
 		break;
 	default:
-		add_jmp_to_continuation(stream,
-					new_landing_pad, state,
-					patch_end(patch));
+		patch->arch.continuation_pad =
+			add_jmp_to_continuation(stream,
+						new_landing_pad, state,
+						patch_end(patch));
 	}
 
 	u64 total_instruction_byte;
@@ -1887,7 +2081,80 @@ static uptr push_landing_pad(uptr source,
 	return push_jump_landing_pad(continuation, state);
 }
 
-static void connect_patch_flow(struct patch_struct *patch)
+/*
+ * Wraps push_landing_pad during the initial build to record every allocated
+ * landing pad in the patch.  An overlap rebuild later replays these via
+ * replay_landing_pad() instead of carving new trampoline space.
+ */
+struct landing_pad_failure {
+	bool failed;
+	uptr source;
+	uptr continuation;
+	int is_call;
+};
+
+struct landing_pad_recorder {
+	struct trampoline_closure *closure;
+	struct patch_struct       *patch;
+	struct landing_pad_failure failure;
+};
+
+static void landing_pad_failure_set(struct landing_pad_failure *failure,
+				    uptr source, uptr continuation,
+				    int is_call)
+{
+	if (failure->failed) {
+		return;
+	}
+
+	failure->failed = true;
+	failure->source = source;
+	failure->continuation = continuation;
+	failure->is_call = is_call;
+}
+
+static patch_status push_landing_pad_failure(const char *message,
+					     const struct landing_pad_failure *failure)
+{
+	return push_error(PATCH_ERR_FAIL,
+			  message,
+			  "#:source %p #:continuation %p #:is-call %d",
+			  cast(void*, failure->source),
+			  cast(void*, failure->continuation),
+			  failure->is_call);
+}
+
+static uptr record_landing_pad(uptr source,
+			       uptr continuation,
+			       int is_call,
+			       void *state)
+{
+	struct landing_pad_recorder *r = state;
+	struct patch_struct_arch *arch = &r->patch->arch;
+	uptr pad;
+
+	if (r->failure.failed) {
+		return continuation;
+	}
+
+	if (arch->landing_pads_cnt >= array_size(arch->landing_pads)) {
+		landing_pad_failure_set(&r->failure, source, continuation, is_call);
+		return continuation;
+	}
+
+	pad = push_landing_pad(source, continuation, is_call, r->closure);
+
+	struct landing_pad_record *rec =
+		&arch->landing_pads[arch->landing_pads_cnt++];
+	rec->source       = source;
+	rec->continuation = continuation;
+	rec->is_call      = is_call;
+	rec->pad          = pad;
+
+	return pad;
+}
+
+static patch_status connect_patch_flow(struct patch_struct *patch)
 {
 	struct trampoline_closure closure;
 	void *resolve_olx_address;
@@ -1976,14 +2243,169 @@ static void connect_patch_flow(struct patch_struct *patch)
 	 */
 	assert(cast(uptr, resolve_olx_address) % alignof(uptr) == 0);
 
+	patch->arch.olx_resolver_wr = cast(uptr, resolve_olx_address);
 
-	make_patch_olx(patch, push_landing_pad, &closure);
+	{
+		struct landing_pad_recorder recorder = {
+			.closure = &closure,
+			.patch   = patch,
+		};
+
+		patch->arch.landing_pads_cnt = 0;
+		make_patch_olx(patch, record_landing_pad, &recorder);
+		if (recorder.failure.failed) {
+			if (patch->olx_size > 0) {
+				drop_olx_buffer(cast(void*, patch->olx_addr),
+						patch->olx_size);
+				patch->olx_addr = 0;
+				patch->olx_size = 0;
+			}
+			return push_landing_pad_failure(
+				"too many landing pads recorded for overlap replay",
+				&recorder.failure);
+		}
+	}
 
 	/*
 	 * Resolve OLX address.
 	 */
 	memcpy(resolve_olx_address, &patch->olx_addr,
 	       sizeof(patch->olx_addr));
+
+	return PATCH_OK;
+}
+
+struct landing_pad_replayer {
+	struct patch_struct *patch;
+	struct landing_pad_failure failure;
+};
+
+static uptr replay_landing_pad(uptr source,
+			       uptr continuation,
+			       int is_call,
+			       void *state)
+{
+	struct landing_pad_replayer *r = state;
+	struct patch_struct *patch = r->patch;
+	const struct patch_struct_arch *arch = &patch->arch;
+
+	if (r->failure.failed) {
+		return continuation;
+	}
+
+	/*
+	 * An overlap rebuild relocates exactly the same region instructions as
+	 * the initial build, so libolx requests an identical set of landing pads
+	 * (same source, continuation and is_call).  We have no fresh trampoline
+	 * space to carve new pads from, so we replay the pads recorded during the
+	 * initial build (record_landing_pad).  A lookup miss means the rebuild
+	 * diverged from the initial build; report that to the patch manager
+	 * before publishing the rebuilt OLX buffer.
+	 */
+	for (size_t i=0; i<arch->landing_pads_cnt; ++i) {
+		const struct landing_pad_record *rec = &arch->landing_pads[i];
+		if (rec->source == source &&
+		    rec->continuation == continuation &&
+		    rec->is_call == is_call) {
+			return rec->pad;
+		}
+	}
+
+	landing_pad_failure_set(&r->failure, source, continuation, is_call);
+	return continuation;
+}
+
+static void retire_replaced_olx(struct patch_struct *patch,
+				uptr olx_addr, size_t olx_size,
+				struct patch_olx_snapshot *snap)
+{
+	struct pflow *pflow;
+
+	if (olx_addr == 0 || olx_size == 0) {
+		return;
+	}
+
+	pflow = make_pflow();
+	chain_pflow(pflow, olx_addr, olx_size);
+
+	annotate_patch_olx_pflow(pflow, patch, snap);
+
+	gc_mark(pflow);
+}
+
+patch_status patch_rebuild_olx_for_overlap(struct patch_struct *patch)
+{
+	uptr old_olx_addr;
+	size_t old_olx_size;
+	struct patch_olx_snapshot *old_snap;
+	u16 old_olx_offsets[ARCH_MAX_REGION_INSN];
+	uptr old_continuation_pad;
+	struct landing_pad_replayer replayer = {
+		.patch = patch,
+	};
+
+	if (!patch || patch->arch.olx_resolver_wr == 0) {
+		return PATCH_ERR_FAIL;
+	}
+
+	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
+		if (patch_region_insn_blocks_overlap(patch, k)) {
+			return push_error(PATCH_ERR_NOT_SUP,
+					  "overlapping patches reject non-relative control-flow instructions in the region",
+					  "#:address %p", cast(void*, patch_insn_addr(patch, k)));
+		}
+	}
+
+	old_olx_addr = patch->olx_addr;
+	old_olx_size = patch->olx_size;
+	old_snap     = patch->olx_snapshot;
+	old_continuation_pad = patch->arch.continuation_pad;
+	memcpy(old_olx_offsets, patch->arch.olx_offsets, sizeof(old_olx_offsets));
+
+	make_patch_olx(patch, replay_landing_pad, &replayer);
+	if (replayer.failure.failed) {
+		uptr failed_olx_addr = patch->olx_addr;
+		size_t failed_olx_size = patch->olx_size;
+
+		if (failed_olx_size > 0) {
+			drop_olx_buffer(cast(void*, failed_olx_addr),
+					failed_olx_size);
+		}
+
+		patch->olx_addr = old_olx_addr;
+		patch->olx_size = old_olx_size;
+		patch->arch.continuation_pad = old_continuation_pad;
+		memcpy(patch->arch.olx_offsets, old_olx_offsets,
+		       sizeof(old_olx_offsets));
+
+		return push_landing_pad_failure(
+			"overlap OLX rebuild requires an unrecorded landing pad",
+			&replayer.failure);
+	}
+
+	/*
+	 * Publish the new OLX mapping snapshot for concurrent fault-handler
+	 * readers (the SIGTRAP forward map and the reverse map) before swinging
+	 * the live trampoline over to the new buffer.  Both old and new buffers
+	 * stay mapped until the old one is retired below, so readers observing
+	 * either snapshot resolve to a live buffer.
+	 */
+	publish_olx_snapshot(patch);
+
+	/*
+	 * Publish the new OLX buffer to the live trampoline with a single atomic
+	 * release store.  This slot is read concurrently by the `jmp *DISP(%rip)'
+	 * of the live trampoline, so a torn (multi-store) update could dispatch a
+	 * thread to a bogus address.  The slot is naturally aligned (see the
+	 * alignof(uptr) assertion in connect_patch_flow()), so the store is a
+	 * single mov.
+	 */
+	__atomic_store_n(cast(uptr *, patch->arch.olx_resolver_wr),
+			 patch->olx_addr, __ATOMIC_RELEASE);
+	sync_cores();
+
+	retire_replaced_olx(patch, old_olx_addr, old_olx_size, old_snap);
+	return PATCH_OK;
 }
 
 static void compute_patch_window(struct patch_struct *patch, size_t nop_pad)
@@ -2480,7 +2902,11 @@ patch_status make_patch_arch(struct patch_struct *patch,
 	if (success) {
 		ensure_correctness(patch);
 
-		connect_patch_flow(patch);
+		ret = connect_patch_flow(patch);
+		if (PATCH_OK != ret) {
+			drop_patch_arch_immediate(patch);
+			goto out;
+		}
 
 		ret = PATCH_OK;
 	} else {

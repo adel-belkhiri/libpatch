@@ -314,6 +314,13 @@ extern patch_status patch_state(patch_t patch,
 extern patch_status patch_address(patch_t patch,
 				  uintptr_t *address);
 
+extern patch_status patch_olx(patch_t patch,
+			      uintptr_t *address,
+			      size_t *size);
+
+extern patch_status patch_olx_original_pc(uintptr_t olx_pc,
+					  uintptr_t *address);
+
 extern patch_status patch_canon(patch_t patch,
 				struct patch_canonical_location *canon);
 

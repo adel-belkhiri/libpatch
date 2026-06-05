@@ -28,6 +28,35 @@ struct patch_struct_ref {
 	struct patch_struct  *patch;
 };
 
+struct patch_overlap_child {
+	bool used;
+	struct patch_exec_model exec_model;
+	enum patch_abi abi;
+};
+
+/*
+ * Immutable snapshot of a patch's OLX mapping state.
+ *
+ * Concurrent fault-handler readers (the SIGTRAP forward map and the
+ * patch_olx_original_pc() reverse map) need a consistent view of the OLX
+ * buffer address and per-instruction offsets.  Since the patch manager mutates
+ * patch->olx_addr / arch.olx_offsets in place when rebuilding an OLX region for
+ * an overlap, readers instead consume one of these snapshots, published
+ * atomically and retired through RCU.  A snapshot is never mutated after
+ * publication; a rebuild publishes a new one and retires the old.
+ */
+struct patch_olx_snapshot {
+	struct cds_hlist_node node;
+	uptr   olx_addr;
+	size_t olx_size;
+	size_t region_insns_cnt;
+	u16    olx_offsets[ARCH_MAX_REGION_INSN];
+	uptr   region_addrs[ARCH_MAX_REGION_INSN];
+};
+
+struct patch_deferred_reclaim;
+struct pflow;
+
 struct patch_struct {
 
 	/*
@@ -75,6 +104,20 @@ struct patch_struct {
 	size_t olx_size;
 
 	/*
+	 * Currently-published OLX mapping snapshot for concurrent readers.
+	 * Updated with release semantics whenever olx_addr/olx_offsets change.
+	 */
+	struct patch_olx_snapshot *olx_snapshot;
+
+	/*
+	 * User data referenced by probe descriptors can outlive the patch struct
+	 * because retired OLX buffers are reclaimed lazily.  This object is
+	 * reference-counted by every retired OLX pflow and frees user data only
+	 * after the patch is dropped and all referencing pflows have drained.
+	 */
+	struct patch_deferred_reclaim *deferred_reclaim;
+
+	/*
 	 * Our addresses.
 	 */
 	struct wxe_addr addr;
@@ -105,6 +148,12 @@ struct patch_struct {
 	 * Number of instruction.
 	 */
 	u8 region_insns_cnt;
+
+	/*
+	 * Child probes for instructions relocated into this patch's OLX region.
+	 * Index 0 is the patch head and is intentionally unused for overlaps.
+	 */
+	struct patch_overlap_child overlap_children[ARCH_MAX_REGION_INSN];
 
 	/*
 	 * Architecture dependant states.
@@ -176,6 +225,11 @@ extern patch_status make_patch(size_t dfunc_insn_offset,
 			       const struct patch_attr *attr,
 			       struct patch_struct **ppatch);
 
+extern patch_status patch_rebuild_olx_for_overlap(struct patch_struct *patch);
+extern patch_status patch_check_overlap_supported(struct patch_struct *patch,
+						  size_t region_idx,
+						  const struct patch_exec_model *exec_model);
+
 extern void drop_patch(struct patch_struct *patch);
 extern void drop_all_patches(void);
 
@@ -224,6 +278,41 @@ static inline s64 patch_ret_offset(const struct patch_struct *patch)
 
 	return patch_cfa_offset(patch) + bias;
 }
+
+/*
+ * Global RCU list of published OLX mapping snapshots.  The reverse map
+ * (patch_olx_original_pc) walks this under an RCU read lock.
+ *
+ * Mutation is single-writer.  Both writers -- publish_olx_snapshot()
+ * (cds_hlist_add_head_rcu, from make_patch/rebuild) and reclaim_olx_snapshot()
+ * (cds_hlist_del_rcu, from the patch_gc reclaim path) -- run under API entry
+ * points, and API_ENTRY (core/api.h) takes no lock: libpatch relies on the
+ * caller serializing all API calls.  This list inherits that contract.  A
+ * caller that runs patch_gc() concurrently with make_patch()/an overlap rebuild
+ * would race two RCU writers and corrupt the list.  Readers are RCU-protected
+ * and need no such serialization.
+ */
+extern struct cds_hlist_head olx_snapshots;
+
+/*
+ * Publish a fresh snapshot of `patch's current OLX mapping state and install
+ * it atomically as patch->olx_snapshot.  Called by the patch manager.
+ */
+extern void publish_olx_snapshot(struct patch_struct *patch);
+
+/*
+ * pflow annotate reclaim callback: unlink a retired snapshot from
+ * `olx_snapshots, wait for a grace period, then free it.
+ */
+extern void reclaim_olx_snapshot(void *data);
+
+/*
+ * Attach the current patch lifetime and an optional OLX snapshot to PFLOW's
+ * single reclaim callback slot.
+ */
+extern void annotate_patch_olx_pflow(struct pflow *pflow,
+				     struct patch_struct *patch,
+				     struct patch_olx_snapshot *snap);
 
 /*
  * Readers must hold a RCU lock.

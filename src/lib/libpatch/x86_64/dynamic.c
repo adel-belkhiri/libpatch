@@ -77,30 +77,44 @@ void libpatch_on_trap(int sig, siginfo_t *info, void *ucontext)
 			if (patch_origin(patch) == rip) {
 				mctx->gregs[REG_RIP] = patch->trampoline.ex;
 			} else {
+				struct patch_olx_snapshot *snap;
 				ssize_t olx_offset;
-				uptr addr;
 
-				addr = (cast(uptr, patch_origin(patch)) +
-					patch_insn_size(patch, 0));
-
-				olx_offset = -1;
-				for (size_t i=1; i<patch->region_insns_cnt; ++i) {
-					if (addr == rip) {
-						olx_offset = patch->arch.olx_offsets[i];
-						break;
-					}
-					addr += patch_insn_size(patch, i);
+				/*
+				 * Consume the published OLX mapping snapshot
+				 * instead of patch->olx_addr / arch.olx_offsets
+				 * directly: an overlap rebuild mutates those in
+				 * place and could be observed torn here.  The
+				 * acquire load pairs with the release store in
+				 * publish_olx_snapshot().
+				 */
+				snap = __atomic_load_n(&patch->olx_snapshot,
+						       __ATOMIC_ACQUIRE);
+				if (!snap || snap->olx_addr == 0) {
+					mctx->gregs[REG_RIP] = rip;
+					goto out;
 				}
 
-				assert(olx_offset >= 0);
-				assert(patch->olx_addr);
+				olx_offset = -1;
+				for (size_t i=1; i<snap->region_insns_cnt; ++i) {
+					if (snap->region_addrs[i] == rip) {
+						olx_offset = snap->olx_offsets[i];
+						break;
+					}
+				}
 
-				mctx->gregs[REG_RIP] = patch->olx_addr + olx_offset;
+				if (olx_offset < 0) {
+					mctx->gregs[REG_RIP] = rip;
+					goto out;
+				}
+
+				mctx->gregs[REG_RIP] = snap->olx_addr + olx_offset;
 			}
 		} else {
 			mctx->gregs[REG_RIP] = rip;
 		}
 
+out:
 	} rcu_read_unlock_bp();
 }
 

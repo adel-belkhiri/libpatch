@@ -20,14 +20,34 @@ enum patch_arch_algo {
 	ARCH_ALGO_TRAP,
 };
 
+/*
+ * A landing pad allocated while relocating a region instruction into the OLX
+ * buffer.  Recorded during the initial build (connect_patch_flow) so that an
+ * overlap rebuild (patch_rebuild_olx_for_overlap), which has no fresh
+ * trampoline space to carve pads from, can replay the exact same pad address
+ * for an identical (source, continuation, is_call) relocation request.
+ */
+struct landing_pad_record {
+	uptr source;
+	uptr continuation;
+	int  is_call;
+	uptr pad;
+};
+
 struct patch_struct_arch {
 	enum patch_arch_algo algo;
 	u8                   nop_pad;
 	s8                   nop_off;
 	uptr                 nop_begin;
 	size_t               nop_size;
+	uptr                 continuation_pad;
+	uptr                 olx_resolver_wr;
 	u16                  olx_offsets[ARCH_MAX_REGION_INSN];
 	u8                   region[ARCH_MAX_REGION_SIZE];
+
+	/* +1 for the program-continuation pad in addition to per-insn pads. */
+	struct landing_pad_record landing_pads[ARCH_MAX_REGION_INSN + 1];
+	size_t                    landing_pads_cnt;
 };
 
 #endif /* LIBPATCH_X86_64_PATCH_H */

@@ -8,6 +8,8 @@
 
 #include <libpatch/patch.h>
 
+#include <urcu/urcu-bp.h>
+
 #include "core/api.h"
 
 cattr_public
@@ -31,6 +33,112 @@ patch_status patch_address(patch_t patch_h, uptr *address)
 	api_ret  = PATCH_OK;
 
 not_a_patch:
+nop:
+	API_EXIT(api_ret);
+}
+
+cattr_public
+patch_status patch_olx(patch_t patch_h, uptr *address, size_t *size)
+{
+	API_ENTRY(api_ret);
+
+	struct patch_struct *patch;
+
+	if (NULL == address && NULL == size) {
+		api_ret = PATCH_NOP;
+		goto nop;
+	}
+
+	ENSURE_PATCH_HANDLE(patch_h,
+			    patch,
+			    api_ret,
+			    not_a_patch);
+
+	rcu_read_lock_bp();
+	{
+		struct patch_olx_snapshot *snap;
+		uptr olx_addr = 0;
+		size_t olx_size = 0;
+
+		snap = __atomic_load_n(&patch->olx_snapshot, __ATOMIC_ACQUIRE);
+		if (snap) {
+			olx_addr = snap->olx_addr;
+			olx_size = snap->olx_size;
+		}
+
+		if (address)
+			*address = olx_addr;
+		if (size)
+			*size = olx_size;
+	}
+	rcu_read_unlock_bp();
+
+	api_ret = PATCH_OK;
+
+not_a_patch:
+nop:
+	API_EXIT(api_ret);
+}
+
+cattr_public
+patch_status patch_olx_original_pc(uptr olx_pc, uptr *address)
+{
+	API_ENTRY(api_ret);
+
+	bool found = false;
+
+	if (NULL == address) {
+		api_ret = PATCH_NOP;
+		goto nop;
+	}
+
+	/*
+	 * This runs on application fault-handler threads, concurrently with the
+	 * (serialized) patch manager publishing and retiring OLX mapping
+	 * snapshots.  Walk the global `olx_snapshots' list under the RCU
+	 * read-side lock: publish_olx_snapshot() adds nodes with
+	 * cds_hlist_add_head_rcu(), and reclaim_olx_snapshot() (fired from the
+	 * GC once no thread executes inside the retired buffer) waits for a
+	 * grace period before freeing, so every snapshot we reference here stays
+	 * live and maps to a still-mapped OLX buffer.
+	 */
+	rcu_read_lock_bp();
+
+	{
+		struct patch_olx_snapshot *snap;
+
+		cds_hlist_for_each_entry_rcu_2(snap, &olx_snapshots, node) {
+
+			if (snap->olx_addr == 0 || snap->olx_size == 0) {
+				continue;
+			}
+			if (olx_pc < snap->olx_addr ||
+			    olx_pc >= snap->olx_addr + snap->olx_size) {
+				continue;
+			}
+
+			for (size_t k=0; k<snap->region_insns_cnt; ++k) {
+				if (olx_pc == snap->olx_addr + snap->olx_offsets[k]) {
+					*address = snap->region_addrs[k];
+					api_ret = PATCH_OK;
+					found = true;
+					break;
+				}
+			}
+
+			if (found) {
+				break;
+			}
+		}
+	}
+
+	rcu_read_unlock_bp();
+
+	if (!found) {
+		api_ret = push_error(PATCH_ERR_LOCATION,
+				     "OLX PC does not map to a relocated instruction",
+				     "#:address %p", cast(void*, olx_pc));
+	}
 nop:
 	API_EXIT(api_ret);
 }

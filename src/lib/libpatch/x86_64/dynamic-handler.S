@@ -112,7 +112,17 @@ dynamic_handler:
 	# necessary because even with register analysis, we do not know the
 	# types of the arguments to the function, which might be passed down to
 	# another function.
+	#
+	# However, when the probe declares no SSE registers (TRAMPOLINE_SKIP_XMM,
+	# states bit 3), its callback is known to be SSE-free, so the
+	# application's xmm0-7 are already preserved and this whole block can be
+	# skipped.  Load states early (rbx still holds the descriptor; r15 is
+	# callee-saved so it survives the probe call and is reused by the
+	# restore-side gate below).
 	sub $0x80, %rsp
+	movb 0x20(%rbx), %r15b
+	test $0x8, %r15b
+	jnz 1f
 	movdqu %xmm0, 0x00(%rsp)
 	movdqu %xmm1, 0x10(%rsp)
 	movdqu %xmm2, 0x20(%rsp)
@@ -121,6 +131,7 @@ dynamic_handler:
 	movdqu %xmm5, 0x50(%rsp)
 	movdqu %xmm6, 0x60(%rsp)
 	movdqu %xmm7, 0x70(%rsp)
+1:
 
 	# Get errno pointer and save its value.	 Assuming that this function
 	# does not touch extended states other than XMM registers.
@@ -128,8 +139,8 @@ dynamic_handler:
 	mov %rax, %r13
 	mov (%r13), %r14d
 
-	# Load states.
-	movb 0x20(%rbx), %r15b
+	# states already loaded into %r15b before the xmm-save gate above; %r15
+	# is callee-saved and __errno_location preserves it, so no reload needed.
 
 	# Maybe xsave.
 	test $0x1, %r15b
@@ -150,7 +161,10 @@ after_xsave:
 	cmp (%r13), %r14d
 	jne restore_errno
 after_errno_restored:
-	# Restore xmm registers.
+	# Restore xmm registers (only if they were saved above; r15b still
+	# holds the states byte, preserved across the probe call).
+	test $0x8, %r15b
+	jnz 2f
 	movdqu 0x00(%rsp), %xmm0
 	movdqu 0x10(%rsp), %xmm1
 	movdqu 0x20(%rsp), %xmm2
@@ -159,6 +173,7 @@ after_errno_restored:
 	movdqu 0x50(%rsp), %xmm5
 	movdqu 0x60(%rsp), %xmm6
 	movdqu 0x70(%rsp), %xmm7
+2:
 
 	# Maybe xrstor
 	test $0x2, %r15b

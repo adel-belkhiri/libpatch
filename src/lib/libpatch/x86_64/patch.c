@@ -738,6 +738,27 @@ static u8 patch_probe_descriptor_states_for(const struct dfunc *dfunc,
 		}
 	}
 
+	/*
+	 * The xmm0-7 save/restore in the generic handler exists only to protect
+	 * the application's float-argument registers from a callback that uses
+	 * xmm.  When no mask declares the SSE registers, the callback is
+	 * guaranteed SSE-free and the save/restore can be skipped.
+	 *
+	 * Exception: the skip must not be set when DO_XSAVE is also set.
+	 * do_xsave clobbers xmm0 with pxor to zero the XSAVE header, then
+	 * restores it from the xmm0 slot at (%rsp).  That slot is only
+	 * populated by the lightweight save block above; if SKIP_XMM caused
+	 * the block to be bypassed, the slot is uninitialised and xsave would
+	 * capture garbage into the buffer, which xrstor would then write back
+	 * into the application's xmm0.
+	 */
+	if (!(states & TRAMPOLINE_DO_XSAVE) &&
+	    !((exec_model->probe.read_registers |
+	       exec_model->probe.write_registers |
+	       exec_model->probe.clobber_registers) & PATCH_REGS_X86_64_SSE)) {
+		states |= TRAMPOLINE_SKIP_XMM;
+	}
+
 	return states;
 }
 

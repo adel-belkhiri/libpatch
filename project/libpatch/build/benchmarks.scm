@@ -118,6 +118,14 @@
    (make-benchmark "benchmarks/micro"
                    '()
                    '("-pthread" "-ldl"))
+   (make-benchmark "benchmarks/xmm-skip"
+                   '()
+                   '("-pthread" "-lrt" "-ldl")
+                   #:generate-base? #f
+                   #:generate-frida-gum? #f
+                   #:generate-gdb? #f
+                   #:generate-dyninst? #f
+                   #:generate-liteinst? #f)
    (make-benchmark "benchmarks/throughput"
                    (list benchmark-dummy)
                    '("-pthread" "-lrt" "-ldl"))

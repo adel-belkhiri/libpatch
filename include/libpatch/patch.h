@@ -60,6 +60,31 @@ struct patch_error {
 
 #define PATCH_REGS_ALL         0xFFFFFFFFFFFFFFFF
 
+/*
+ * Convenience register sets for struct patch_probe::{read,write,clobber}_registers.
+ *
+ * The probe must declare every register its compiled callback touches, just as
+ * it must already declare AVX/extended state for xsave to protect it.  In
+ * particular, whether the SSE bit (PATCH_REGS_X86_64_SSE, the xmm0-7 registers)
+ * is present in the union of the three masks decides whether the generic handler
+ * saves/restores xmm0-7 around the callback.  (The xmm0-7 save is also forced
+ * back on whenever the broader extended state triggers xsave, since the xsave
+ * path relies on the xmm0-7 save slot.)
+ *
+ *   PATCH_REGS_GP_ONLY - general-purpose registers only.  The callback is
+ *                        guaranteed SSE-free (e.g. compiled -mgeneral-regs-only),
+ *                        so the handler skips the xmm0-7 save/restore.
+ *   PATCH_REGS_GP_XMM  - general-purpose registers plus xmm0-7.  The handler
+ *                        saves/restores xmm0-7 (the historical default).
+ *   PATCH_REGS_ALL     - every register, including the broader extended state;
+ *                        the handler performs a full xsave/xrstor.
+ *
+ * Declaring PATCH_REGS_GP_ONLY for a callback whose machine code actually uses
+ * xmm silently corrupts the application's xmm0-7.
+ */
+#define PATCH_REGS_GP_ONLY     ((1ULL << PATCH_ARCH_GREGS_COUNT) - 1)
+#define PATCH_REGS_GP_XMM      (PATCH_REGS_GP_ONLY | PATCH_REGS_X86_64_SSE)
+
 #define PATCH_SYSTEM_STACK      ((patch_stack_t)NULL)
 
 #define PATCH_DUMP_CONST          (1 << 0)

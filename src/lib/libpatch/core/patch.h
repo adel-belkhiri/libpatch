@@ -51,6 +51,14 @@ struct patch_olx_snapshot {
 	size_t olx_size;
 	size_t region_insns_cnt;
 	u16    olx_offsets[ARCH_MAX_REGION_INSN];
+	/*
+	 * Per-instruction OLX *entry* offset for the SIGTRAP forward map.  Differs
+	 * from olx_offsets[k] only when instruction k carries an overlap child, in
+	 * which case it points at the child's pre-handler rather than the bare
+	 * relocated instruction (so a thread redirected here runs the untaint/probe
+	 * before the instruction executes).
+	 */
+	u16    entry_offsets[ARCH_MAX_REGION_INSN];
 	uptr   region_addrs[ARCH_MAX_REGION_INSN];
 };
 

@@ -432,7 +432,10 @@ static int move_out_of_regions(void *nil, pid_t tid)
 		olx_offset = -1;
 		for (size_t i=1; i<patch->region_insns_cnt; ++i) {
 			if (patch_insn(patch, i)->address == rip) {
-				olx_offset = patch->arch.olx_offsets[i];
+				/* Enter at the instruction's OLX entry (pre-handler
+				 * when it carries an overlap child); see
+				 * libpatch_on_trap. */
+				olx_offset = patch->arch.entry_offsets[i];
 				break;
 			}
 		}
@@ -1867,6 +1870,7 @@ static void make_patch_olx(struct patch_struct *patch,
 {
 	olx_stream stream;
 	u16 *offsets;
+	u16 *entry_offsets;
 	enum patch_exec_model_type exec_type;
 	size_t insns_cnt;
 
@@ -1883,8 +1887,9 @@ static void make_patch_olx(struct patch_struct *patch,
 
 	exec_type = patch->exec_model.type;
 
-	insns_cnt = patch->region_insns_cnt;
-	offsets   = &patch->arch.olx_offsets[0];
+	insns_cnt     = patch->region_insns_cnt;
+	offsets       = &patch->arch.olx_offsets[0];
+	entry_offsets = &patch->arch.entry_offsets[0];
 
 	ensure_olx(olx_make, &stream);
 
@@ -2025,11 +2030,26 @@ static void make_patch_olx(struct patch_struct *patch,
 			   state);
 	}
 
+	/* The head has no overlap child; it enters at its own instruction. */
+	entry_offsets[0] = offsets[0];
+
 	for (size_t k=1; k<insns_cnt; ++k) {
 
 		u64 offset;
+		u64 entry_offset;
 		struct probe_descriptor child_pdesc;
 		bool has_child = overlap_child_active(patch, k);
+
+		/*
+		 * Record where the SIGTRAP forward map (libpatch_on_trap) must
+		 * enter the OLX for this instruction.  When the instruction
+		 * carries an overlap child, that is the child's pre-handler,
+		 * emitted just below, so the probe runs before the instruction;
+		 * otherwise it is the instruction itself.  Captured before the
+		 * pre-handler so a no-child instruction yields entry == offset.
+		 */
+		ensure_olx(olx_stream_current_instruction_offset, stream,
+			   &entry_offset);
 
 		if (has_child) {
 			child_pdesc = overlap_child_descriptor(patch, k);
@@ -2040,7 +2060,8 @@ static void make_patch_olx(struct patch_struct *patch,
 		ensure_olx(olx_stream_current_instruction_offset, stream,
 			   &offset);
 
-		offsets[k] = offset;
+		offsets[k]       = offset;
+		entry_offsets[k] = entry_offset;
 
 		ensure_olx(olx_add_instruction_and_relocate,
 			   stream,
@@ -2474,6 +2495,7 @@ patch_status patch_rebuild_olx_for_overlap(struct patch_struct *patch)
 	size_t old_olx_size;
 	struct patch_olx_snapshot *old_snap;
 	u16 old_olx_offsets[ARCH_MAX_REGION_INSN];
+	u16 old_entry_offsets[ARCH_MAX_REGION_INSN];
 	uptr old_continuation_pad;
 	struct landing_pad_replayer replayer = {
 		.patch = patch,
@@ -2495,6 +2517,7 @@ patch_status patch_rebuild_olx_for_overlap(struct patch_struct *patch)
 	old_snap     = patch->olx_snapshot;
 	old_continuation_pad = patch->arch.continuation_pad;
 	memcpy(old_olx_offsets, patch->arch.olx_offsets, sizeof(old_olx_offsets));
+	memcpy(old_entry_offsets, patch->arch.entry_offsets, sizeof(old_entry_offsets));
 
 	make_patch_olx(patch, replay_landing_pad, &replayer);
 	if (replayer.failure.failed) {
@@ -2511,6 +2534,8 @@ patch_status patch_rebuild_olx_for_overlap(struct patch_struct *patch)
 		patch->arch.continuation_pad = old_continuation_pad;
 		memcpy(patch->arch.olx_offsets, old_olx_offsets,
 		       sizeof(old_olx_offsets));
+		memcpy(patch->arch.entry_offsets, old_entry_offsets,
+		       sizeof(old_entry_offsets));
 
 		return push_landing_pad_failure(
 			"overlap OLX rebuild requires an unrecorded landing pad",

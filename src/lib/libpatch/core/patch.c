@@ -192,8 +192,9 @@ void publish_olx_snapshot(struct patch_struct *patch)
 	snap->region_insns_cnt = patch->region_insns_cnt;
 
 	for (size_t k=0; k<patch->region_insns_cnt; ++k) {
-		snap->olx_offsets[k]  = patch->arch.olx_offsets[k];
-		snap->region_addrs[k] = patch_insn_addr(patch, k);
+		snap->olx_offsets[k]   = patch->arch.olx_offsets[k];
+		snap->entry_offsets[k] = patch->arch.entry_offsets[k];
+		snap->region_addrs[k]  = patch_insn_addr(patch, k);
 	}
 
 	/*

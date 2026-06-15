@@ -42,7 +42,18 @@ struct patch_struct_arch {
 	size_t               nop_size;
 	uptr                 continuation_pad;
 	uptr                 olx_resolver_wr;
+	/*
+	 * olx_offsets[k] is the offset of region instruction k's relocated bytes
+	 * inside the OLX buffer (used to map an OLX fault PC back to its original,
+	 * see patch_olx_original_pc).
+	 *
+	 * entry_offsets[k] is the offset at which a thread should *enter* the OLX
+	 * to execute region instruction k.  When k carries an overlap child it
+	 * points at the child's pre-handler (so the SIGTRAP forward map runs the
+	 * probe before the instruction); otherwise it equals olx_offsets[k].
+	 */
 	u16                  olx_offsets[ARCH_MAX_REGION_INSN];
+	u16                  entry_offsets[ARCH_MAX_REGION_INSN];
 	u8                   region[ARCH_MAX_REGION_SIZE];
 
 	/* +1 for the program-continuation pad in addition to per-insn pads. */

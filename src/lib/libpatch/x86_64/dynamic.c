@@ -98,7 +98,18 @@ void libpatch_on_trap(int sig, siginfo_t *info, void *ucontext)
 				olx_offset = -1;
 				for (size_t i=1; i<snap->region_insns_cnt; ++i) {
 					if (snap->region_addrs[i] == rip) {
-						olx_offset = snap->olx_offsets[i];
+						/*
+						 * Enter at entry_offsets[i], not
+						 * olx_offsets[i]: when this instruction
+						 * carries an overlap child the former
+						 * points at the child's pre-handler, so a
+						 * thread that reached the relocated basic
+						 * block by branching (and trapped on its
+						 * punned original) still runs the probe
+						 * before the instruction.  With no child
+						 * the two offsets are identical.
+						 */
+						olx_offset = snap->entry_offsets[i];
 						break;
 					}
 				}

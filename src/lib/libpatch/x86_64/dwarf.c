@@ -12,6 +12,7 @@
 #include "core/dwarf.h"
 #include "core/gc.h"
 #include "core/wxe.h"
+#include "utils/alloc.h"
 #include "utils/buf.h"
 
 static gc_mod dwarf_gc;
@@ -39,7 +40,12 @@ void make_module_arch(struct dw_module *mod)
 
 void drop_module_arch(struct dw_module *mod)
 {
-	(void) mod;
+	if (mod->arch.occupied) {
+		for (size_t i = 0; i < buf_cnt(mod->arch.holes); ++i) {
+			xfree(mod->arch.occupied[i]);
+		}
+		xfree(mod->arch.occupied);
+	}
 
 	if (mod->arch.holes) {
 		buf_del(mod->arch.holes);
@@ -84,34 +90,32 @@ static bool dwarf_acquire_module_hole(struct dw_module *mod,
 				      uptr target, size_t require_size,
 				      uptr *begin, size_t *size)
 {
-	struct region *hole;
+	struct region *hole = find_module_hole(mod, target);
+	u8 **occupied;
+	size_t offset;
 
-	hole = find_module_hole(mod, target);
-
-	if (hole) {
-
-		size_t real_size;
-
-		real_size = hole->size - (target - hole->begin);
-
-		assert(target >= hole->begin);
-
-		if (real_size >= require_size) {
-			*begin     = hole->begin;
-			*size      = hole->size;
-			hole->size = 0;
-
-			/* Stat block. */
-			{
-				mod->arch.used_stat      += 1;
-				mod->arch.used_size_stat += *size;
-			}
-
-			return true;
-		}
+	if (!hole || !require_size || require_size > region_end(hole) - target) {
+		return false;
 	}
 
-	return false;
+	if (!mod->arch.occupied) {
+		mod->arch.occupied = xcalloc(buf_cnt(mod->arch.holes), sizeof(u8 *));
+	}
+	occupied = &mod->arch.occupied[hole - mod->arch.holes];
+	if (!*occupied) {
+		*occupied = xcalloc(hole->size, sizeof(u8));
+	}
+	offset = target - hole->begin;
+	if (memchr(*occupied + offset, 1, require_size)) {
+		return false;
+	}
+
+	memset(*occupied + offset, 1, require_size);
+	*begin = target;
+	*size = require_size;
+	mod->arch.used_stat++;
+	mod->arch.used_size_stat += require_size;
+	return true;
 }
 
 bool dwarf_acquire_hole(uptr target, size_t require_size,
@@ -132,31 +136,23 @@ bool dwarf_acquire_hole(uptr target, size_t require_size,
 static void dwarf_release_module_hole(struct dw_module *mod,
 				      uptr begin, size_t size)
 {
-	struct region *hole;
+	struct region *hole = find_module_hole(mod, begin);
 	struct wxe_addr wxe_hole;
+	u8 *occupied;
 
-	wxe_addresses_pair(&wxe_hole, begin);
-
-	memset(cast(void *, wxe_hole.wr), 0x90, size);
-
-	hole = find_module_hole(mod, begin);
-
-	if (hole) {
-		hole->size = size;
-
-		/* Stat block. */
-		{
-			mod->arch.used_stat      -= 1;
-			mod->arch.used_size_stat -= size;
-		}
-
-		return;
+	if (!hole || !size || size > region_end(hole) - begin || !mod->arch.occupied) {
+		panic("invalid NOP reservation in module %s", mod->name);
+	}
+	occupied = mod->arch.occupied[hole - mod->arch.holes];
+	if (!occupied || memchr(occupied + (begin - hole->begin), 0, size)) {
+		panic("releasing unreserved NOP bytes in module %s", mod->name);
 	}
 
-	panic("can't find matching hole [%p-%p] in module %s",
-	      cast(void*, begin),
-	      cast(void*, begin + size),
-	      mod->name);
+	wxe_addresses_pair(&wxe_hole, begin);
+	memset(cast(void *, wxe_hole.wr), 0x90, size);
+	memset(occupied + (begin - hole->begin), 0, size);
+	mod->arch.used_stat--;
+	mod->arch.used_size_stat -= size;
 }
 
 void dwarf_release_hole(uptr begin, size_t size)

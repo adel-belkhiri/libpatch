@@ -32,6 +32,7 @@
        '("x86-64/around-indirect-register-call.c" ("-fno-sanitize=all"))
        '("x86-64/around-indirect-memory-call.c" ("-fno-sanitize=all"))
        '("x86-64/around-ret.c" ("-fno-sanitize=all"))
+       '("x86-64/shared-nop-slots.c" ())
        '("x86-64/validate-stack-pointer.c" ())
        '("x86-64/push-rip.c" ())))))
 

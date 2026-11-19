@@ -2781,8 +2781,7 @@ found_hole:
 
 	wxe_addresses_pair(&tgt_addr, target);
 
-	memset(cast(void*, tgt_addr.wr - (target - nop_begin)),
-	       INT3, target - nop_begin);
+	/* Only the reserved jump bytes belong to this patch. */
 
 	store_jmp(cast(uptr, tgt_addr.wr));
 	memcpy(cast(void*, tgt_addr.wr + 1), &big_off, sizeof(big_off));

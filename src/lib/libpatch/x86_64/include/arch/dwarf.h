@@ -11,6 +11,7 @@
 
 struct dw_module_arch {
 	struct region *holes;
+	u8           **occupied; /* Allocated on first use of each hole. */
 	u64	       used_stat;
 	u64            total_size_stat;
 	u64            used_size_stat;

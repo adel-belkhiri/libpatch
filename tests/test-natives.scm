@@ -26,7 +26,7 @@
   (test-assert name
     (run-native-test name)))
 
-(test-begin "natives" 9)
+(test-begin "natives" 10)
 
 (test-native "float")
 
@@ -39,6 +39,8 @@
 (test-native "around-indirect-memory-call")
 
 (test-native "around-ret")
+
+(test-native "shared-nop-slots")
 
 (test-native "tail-call")
 

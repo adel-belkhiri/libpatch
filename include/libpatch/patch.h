@@ -275,6 +275,16 @@ extern patch_status patch_init(const struct patch_option *options, size_t count)
 
 extern patch_status patch_fini(void);
 
+/*
+ * Register generated code as one function. The readable executable private
+ * mapping and its bytes must remain valid until patch_fini(). Serialize this
+ * call with all other libpatch APIs. Names are copied. Identical registrations
+ * are idempotent, overlapping registrations are rejected. No unwind metadata
+ * is supplied for this function. Currently requires PATCH_OPT_ENABLE_WXE=0.
+ */
+extern patch_status patch_register_function(const char *name,
+					    uintptr_t address, size_t size);
+
 extern patch_status patch_configure(const struct patch_option *option);
 
 extern patch_status patch_attr_init(patch_attr *attr, size_t size);

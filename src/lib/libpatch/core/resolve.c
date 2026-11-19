@@ -47,3 +47,11 @@ patch_status patch_resolve(const char *module, const char *function,
 out:
 	API_EXIT(api_ret);
 }
+
+cattr_public
+patch_status patch_register_function(const char *name, uintptr_t address, size_t size)
+{
+	API_ENTRY(api_ret);
+	api_ret = dwarf_register_function(name, address, size);
+	API_EXIT(api_ret);
+}

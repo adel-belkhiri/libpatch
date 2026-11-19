@@ -17,6 +17,8 @@ struct wxe_addr {
 extern patch_status init_wxe(void);
 extern void fini_wxe(void);
 
+extern patch_status wxe_register_range(uptr start, uptr end);
+
 extern patch_status wxe_scan(uptr start, uptr end, const char *name);
 extern void wxe_report(void *ex, void *wr, size_t size);
 

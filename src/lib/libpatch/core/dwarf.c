@@ -244,6 +244,55 @@ bool dwarf_module_at(uptr at, struct dw_module **pmod)
 	return false;
 }
 
+patch_status dwarf_register_function(const char *name, uptr address, size_t size)
+{
+	struct dw_module *mod;
+	patch_status status;
+
+	if (!name || !*name || !address || !size || size > UINTPTR_MAX - address) {
+		return push_error(PATCH_ERR_INVAL, "invalid generated function", NULL);
+	}
+	cds_list_for_each_entry(mod, &modules, node) {
+		if (address >= mod->end || address + size <= mod->begin) {
+			continue;
+		}
+		if (!mod->dwfl_mod && mod->begin == address &&
+		    mod->end == address + size && streq(mod->name, name)) {
+			return PATCH_OK;
+		}
+		if (!mod->dwfl_mod) {
+			return push_error(PATCH_ERR_LOCATION, "generated functions overlap", NULL);
+		}
+		/* E9 mappings may lie within a broad ELF module address span. */
+		for (size_t i = 0; i < buf_cnt(mod->functions); ++i) {
+			const struct dw_function *function = mod->functions[i];
+			if (address < function->addr + function->size &&
+			    function->addr < address + size) {
+				return push_error(PATCH_ERR_LOCATION, "generated function overlaps an ELF function", NULL);
+			}
+		}
+	}
+	/*
+	 * GC attaches libdwfl to the process even when generated functions are
+	 * the first registrations. Populate its ELF module table as well.
+	 */
+	dwfl_report_begin_add(dwfl_handle);
+	int report_status = dwfl_linux_proc_report(dwfl_handle, getpid());
+	int end_status = dwfl_report_end(dwfl_handle, NULL, NULL);
+	if (report_status != 0 || end_status != 0) {
+		return push_error(PATCH_ERR_SYS, "cannot report process modules", NULL);
+	}
+	status = wxe_register_range(address, address + size);
+	if (PATCH_OK != status) {
+		return status;
+	}
+	mod = make_module(NULL, name, address, address + size);
+	/* One explicit function, with no inferred padding holes. */
+	make_function(mod, address, size, name);
+	mod->functions_stat = 1;
+	return PATCH_OK;
+}
+
 static int cmp_function(const void *A, const void *B)
 {
 	const struct dw_function *a, *b;
@@ -572,6 +621,10 @@ void dwarf_cfa_offsets(const uptr *addresses,
 	if (!dwarf_module_at(addresses[0], &mod)) {
 		panic("trying to get CFA offsets of invalid address: %p",
 		      addresses[0]);
+	}
+
+	if (!mod->dwfl_mod) {
+		return;
 	}
 
 	cfi_eh    = dwfl_module_eh_cfi(mod->dwfl_mod, &eh_bias);

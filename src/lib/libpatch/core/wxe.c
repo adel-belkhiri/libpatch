@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
@@ -237,6 +238,53 @@ patch_status wxe_scan(uptr mod_begin, uptr mod_end, const char *mod_name)
 	fclose(fmaps);
 out:
 	return ret;
+}
+
+patch_status wxe_register_range(uptr start, uptr end)
+{
+	FILE *fp;
+	char *line = NULL;
+	size_t capacity = 0;
+	patch_status status = PATCH_ERR_LOCATION;
+
+	/* Match MallocSan's current single-mapping patch configuration. */
+	if (enable_wxe) {
+		return push_error(PATCH_ERR_INVAL, "generated code requires WXE disabled", NULL);
+	}
+	for_each_map(map) {
+		uptr begin = cast(uptr, map->executable);
+		if (begin <= start && end <= begin + map->size) {
+			return PATCH_OK;
+		}
+	}
+	fp = fopen("/proc/self/maps", "r");
+	if (!fp) {
+		return push_error(PATCH_ERR_SYS, "cannot read executable mappings", NULL);
+	}
+	while (getline(&line, &capacity, fp) > 0) {
+		uptr begin, finish;
+		char perms[5];
+		if (sscanf(line, "%" SCNxPTR "-%" SCNxPTR " %4s",
+			   &begin, &finish, perms) != 3) {
+			continue;
+		}
+		if (begin <= start && end <= finish &&
+		    perms[0] == 'r' && perms[2] == 'x' && perms[3] == 'p') {
+			/*
+			 * Generated code is caller-owned. Keep its live bytes on
+			 * teardown, without restoring a possibly different file image.
+			 */
+			make_map(cast(void *, begin), finish - begin, 0, NULL);
+			status = PATCH_OK;
+			break;
+		}
+	}
+	free(line);
+	fclose(fp);
+	if (status != PATCH_OK) {
+		return push_error(status, "generated function needs one readable executable private mapping", NULL);
+	}
+	return PATCH_OK;
 }
 
 patch_status init_wxe(void)

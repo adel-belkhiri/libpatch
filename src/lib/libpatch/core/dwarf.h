@@ -38,6 +38,7 @@ struct dw_function {
 	struct cds_hlist_node reverse_hnode;
 };
 
+extern patch_status dwarf_register_function(const char *name, uptr address, size_t size);
 extern patch_status init_dwarf(void);
 extern void fini_dwarf(void);
 

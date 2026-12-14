@@ -142,3 +142,52 @@ patch_status patch_olx_original_pc(uptr olx_pc, uptr *address)
 nop:
 	API_EXIT(api_ret);
 }
+
+cattr_public
+patch_status patch_olx_origin(uptr olx_pc, uptr *address)
+{
+	patch_status ret = PATCH_NOP;
+
+	/*
+	 * No API_ENTRY: it would drop the previous error (free) and a miss
+	 * would record one (malloc).  Allocators call this.
+	 */
+	if (!library_initialized || NULL == address) {
+		return PATCH_NOP;
+	}
+
+	/* See patch_olx_original_pc() for the snapshot lifetime. */
+	rcu_read_lock_bp();
+
+	{
+		struct patch_olx_snapshot *snap;
+
+		cds_hlist_for_each_entry_rcu_2(snap, &olx_snapshots, node) {
+
+			if (snap->olx_addr == 0 || snap->olx_size == 0 ||
+			    snap->region_insns_cnt == 0) {
+				continue;
+			}
+			if (olx_pc < snap->olx_addr ||
+			    olx_pc >= snap->olx_addr + snap->olx_size) {
+				continue;
+			}
+
+			size_t k = 0;
+
+			/* Relocated instructions are emitted in order. */
+			while (k + 1 < snap->region_insns_cnt &&
+			       snap->olx_addr + snap->olx_offsets[k + 1] <= olx_pc) {
+				++k;
+			}
+
+			*address = snap->region_addrs[k];
+			ret = PATCH_OK;
+			break;
+		}
+	}
+
+	rcu_read_unlock_bp();
+
+	return ret;
+}

@@ -321,6 +321,19 @@ extern patch_status patch_olx(patch_t patch,
 extern patch_status patch_olx_original_pc(uintptr_t olx_pc,
 					  uintptr_t *address);
 
+/*
+ * Like patch_olx_original_pc(), for any PC inside an OLX buffer rather than
+ * only the first byte of a relocated instruction: *ADDRESS is the original
+ * address of the last region instruction whose relocated code starts at or
+ * before OLX_PC (the region head for code that precedes it).  For the return
+ * address of a call executed in the OLX, that is an instruction of the same
+ * region, so of the same function.  Returns PATCH_NOP when no OLX buffer contains OLX_PC.  It records no
+ * error, neither allocates nor frees, and is async-signal-safe, so it may run
+ * inside an allocator.
+ */
+extern patch_status patch_olx_origin(uintptr_t olx_pc,
+				     uintptr_t *address);
+
 extern patch_status patch_canon(patch_t patch,
 				struct patch_canonical_location *canon);
 

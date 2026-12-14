@@ -45,7 +45,9 @@ struct patch_struct_arch {
 	/*
 	 * olx_offsets[k] is the offset of region instruction k's relocated bytes
 	 * inside the OLX buffer (used to map an OLX fault PC back to its original,
-	 * see patch_olx_original_pc).
+	 * see patch_olx_original_pc).  For an emulated call (see
+	 * relocated_calls_return_to_origin() in patch.c) it is the relocated
+	 * call or jump, after the push of the return address.
 	 *
 	 * entry_offsets[k] is the offset at which a thread should *enter* the OLX
 	 * to execute region instruction k.  When k carries an overlap child it

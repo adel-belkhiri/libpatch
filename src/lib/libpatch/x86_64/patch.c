@@ -9,7 +9,9 @@
 #include <signal.h>
 #include <sys/ptrace.h>
 #include <sys/reg.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
+#include <unistd.h>
 
 #include <olx/olx.h>
 
@@ -106,6 +108,47 @@ static void store_jmp(uptr at)
 {
 	/* 0xe9 is the opcode for a 5 bytes jump. */
 	store_byte(at, 0xe9);
+}
+
+#ifndef ARCH_SHSTK_STATUS
+#  define ARCH_SHSTK_STATUS 0x5005
+#endif
+
+#ifndef ARCH_SHSTK_SHSTK
+#  define ARCH_SHSTK_SHSTK (1UL << 0)
+#endif
+
+/*
+ * Relocated calls -- call instructions moved out of line into the OLX buffer
+ * because they share a patch region -- are emulated as `push <original return
+ * address>; jmp <target>', so that the callee sees the return address it has in
+ * the original program.  Stack unwinders (C++ exceptions, backtrace(3),
+ * pthread_cancel forced unwinding), debuggers and profilers look that address
+ * up in the program's unwind tables.  A return address inside a trampoline or
+ * an OLX buffer has no unwind information: unwinding stops there, and a C++
+ * throw through such a frame ends in std::terminate.
+ *
+ * Control flow is unchanged: a relocated call used to return to the trampoline
+ * or the OLX buffer, which jumped back to that same original address.
+ *
+ * The emulation unbalances a CET shadow stack (the callee's `ret' would not
+ * match it), so when the process runs with shadow stacks enabled, relocated
+ * calls keep executing a real `call' from the trampoline or the OLX buffer.
+ */
+static bool relocated_calls_return_to_origin(void)
+{
+	static int cached = -1;
+	int value = __atomic_load_n(&cached, __ATOMIC_RELAXED);
+
+	if (value < 0) {
+		unsigned long features = 0;
+
+		value = !(0 == syscall(SYS_arch_prctl, ARCH_SHSTK_STATUS, &features) &&
+			  (features & ARCH_SHSTK_SHSTK));
+		__atomic_store_n(&cached, value, __ATOMIC_RELAXED);
+	}
+
+	return value;
 }
 
 /*
@@ -673,9 +716,11 @@ static bool append_landing_pad_size_for_insn(const struct patch_struct *patch,
 
 	if (is_relative) {
 		assert(*landing_pads_cnt < ARCH_MAX_REGION_INSN + 1);
+		/* See push_landing_pad(). */
 		landing_pad_sizes[(*landing_pads_cnt)++] =
-			is_call ? sizeof(struct call_landing_pad) :
-				  sizeof(struct landing_pad);
+			(is_call && !relocated_calls_return_to_origin()) ?
+				sizeof(struct call_landing_pad) :
+				sizeof(struct landing_pad);
 	}
 
 	disasm_drop_one_insn(insn);
@@ -1278,6 +1323,169 @@ static bool branch_via_resolved_target(const cs_insn *insn)
 	}
 }
 
+/* Emit `push *DISP(%rip)' of RETURN_ADDRESS, stored in the OLX data. */
+static void add_push_return_address(olx_stream stream, uptr return_address)
+{
+	u8 push_rip[] = {
+		/* push *DISP(%rip) */
+		0xff, 0x35, -1, -1, -1, -1,
+	};
+
+	ensure_olx(olx_add_instruction_referencing_data, stream,
+		   &push_rip, sizeof(push_rip),
+		   2, OLX_ENCODE32,
+		   &return_address, sizeof(uptr), alignof(uptr),
+		   NULL,
+		   0);
+}
+
+static bool is_stack_pointer(x86_reg reg)
+{
+	return X86_REG_RSP == reg || X86_REG_ESP == reg || X86_REG_SP == reg;
+}
+
+enum relocated_call {
+	RELOCATED_NOT_A_CALL,
+	RELOCATED_CALL_RELATIVE,	/* call rel32 */
+	RELOCATED_CALL_INDIRECT,	/* near call r/m64, emulable as jmp r/m64 */
+	RELOCATED_CALL_KEPT,		/* call executed as is (see below) */
+};
+
+/*
+ * Classify a region instruction for relocated call emulation (see
+ * relocated_calls_return_to_origin()).  The call/relative tests mirror the
+ * ones libolx uses to route a relative branch through a landing pad.
+ *
+ * An indirect call through a stack-pointer-relative operand is kept: the push
+ * of the return address would shift the operand.  Far calls are kept too.
+ */
+static enum relocated_call classify_relocated_call(const cs_insn *insn)
+{
+	const cs_detail *detail = insn->detail;
+	const cs_x86 *x86 = &detail->x86;
+	const cs_x86_op *op = &x86->operands[0];
+	bool is_call = false;
+	bool is_relative = false;
+
+	for (size_t gi=0; gi<detail->groups_count; ++gi) {
+		switch (detail->groups[gi]) {
+		case CS_GRP_CALL:
+			is_call = true;
+			break;
+		case CS_GRP_BRANCH_RELATIVE:
+			is_relative = true;
+			break;
+		default:
+			break;
+		}
+	}
+
+	if (!is_call) {
+		return RELOCATED_NOT_A_CALL;
+	}
+
+	if (is_relative) {
+		return RELOCATED_CALL_RELATIVE;
+	}
+
+	/* Near indirect call: ff /2. */
+	if (0xff != x86->opcode[0] ||
+	    2 != ((x86->modrm >> 3) & 0x7) ||
+	    0 == x86->encoding.modrm_offset ||
+	    1 != x86->op_count) {
+		return RELOCATED_CALL_KEPT;
+	}
+
+	switch (op->type) {
+	case X86_OP_REG:
+		if (is_stack_pointer(op->reg)) {
+			return RELOCATED_CALL_KEPT;
+		}
+		break;
+	case X86_OP_MEM:
+		if (is_stack_pointer(op->mem.base) ||
+		    is_stack_pointer(op->mem.index)) {
+			return RELOCATED_CALL_KEPT;
+		}
+		break;
+	default:
+		return RELOCATED_CALL_KEPT;
+	}
+
+	return RELOCATED_CALL_INDIRECT;
+}
+
+/*
+ * Relocate one region instruction (BYTES, SIZE, at ADDR) into the OLX.
+ *
+ * When relocated calls are emulated (see relocated_calls_return_to_origin()),
+ * a call first pushes its original return address.  A relative call is then
+ * relocated as usual: libolx jumps to its landing pad, which jumps to the
+ * callee (push_landing_pad()).  An indirect call is replayed as the indirect
+ * jump with the same operand (ModRM reg field /2 -> /4), so its target is
+ * still resolved from the application registers and memory; libolx relocates
+ * a RIP-relative operand of a jump without clobbering registers.
+ */
+static void relocate_region_insn(olx_stream stream,
+				 const u8 *bytes, size_t size, uptr addr,
+				 uptr (*new_landing_pad)(uptr, uptr, int, void *),
+				 void *state,
+				 u16 *olx_offset)
+{
+	u8 jmp_bytes[ARCH_MAX_INSN_SIZE];
+	enum relocated_call kind = RELOCATED_NOT_A_CALL;
+
+	if (relocated_calls_return_to_origin()) {
+		cs_insn *insn = disasm_one_insn(bytes, size, addr);
+
+		/* FIXME: Proper error handling. */
+		if (!insn) {
+			panic("Could not disassemble relocated instruction");
+		}
+
+		kind = classify_relocated_call(insn);
+
+		if (RELOCATED_CALL_INDIRECT == kind) {
+			assert(size <= sizeof(jmp_bytes));
+			memcpy(jmp_bytes, bytes, size);
+			jmp_bytes[insn->detail->x86.encoding.modrm_offset] ^= (0x2 ^ 0x4) << 3;
+		}
+
+		disasm_drop_one_insn(insn);
+	}
+
+	switch (kind) {
+	case RELOCATED_CALL_RELATIVE:
+		add_push_return_address(stream, addr + size);
+		break;
+	case RELOCATED_CALL_INDIRECT:
+		add_push_return_address(stream, addr + size);
+		bytes = jmp_bytes;
+		break;
+	default:
+		break;
+	}
+
+	/*
+	 * The push is emitted at the instruction's entry offset; the reverse
+	 * map (patch_olx_original_pc) must name the relocated instruction
+	 * itself, which is the one that faults on its memory operand.
+	 */
+	if (RELOCATED_NOT_A_CALL != kind && RELOCATED_CALL_KEPT != kind) {
+		u64 offset;
+
+		ensure_olx(olx_stream_current_instruction_offset, stream,
+			   &offset);
+		*olx_offset = offset;
+	}
+
+	ensure_olx(olx_add_instruction_and_relocate,
+		   stream,
+		   bytes, size, addr,
+		   new_landing_pad,
+		   state);
+}
+
 static void add_resolve_pc_with_register(olx_stream stream,
 					 const struct probe_descriptor *pdesc,
 					 enum x86_reg reg)
@@ -1802,14 +2010,45 @@ patch_status patch_check_overlap_supported(struct patch_struct *patch,
 	}
 
 	/*
-	 * NOTE: this admits a PROBE_AROUND child even when the instruction at
-	 * region_idx is an indirect call (an indirect call no longer blocks the
-	 * region; see patch_region_insn_blocks_overlap).  Unlike the region head,
-	 * overlap children do not perform dynamic indirect-branch target
-	 * resolution -- see the child-emission path in make_patch_olx() -- so an
-	 * AROUND child on an indirect call is not fully supported.  Left as a
-	 * known limitation; not guarded here.
+	 * A PROBE_AROUND child emits its post handler after the relocated
+	 * instruction (make_patch_olx()).  An emulated call (see
+	 * relocated_calls_return_to_origin()) ends with a jump, and its callee
+	 * returns straight to the original continuation, so that post handler
+	 * would never run: whatever the pre handler changed (a register the
+	 * probe untagged, say) would stay changed.  Refuse such a child; the
+	 * caller can handle the instruction another way (single-stepping).
+	 *
+	 * NOTE: a PROBE_AROUND child on a call executed as is (CET shadow
+	 * stack, %rsp-relative operand, far call) is still admitted: its post
+	 * handler runs when the callee returns to the OLX.  Unlike the region
+	 * head, overlap children do not resolve the indirect-branch target
+	 * dynamically, so such a child replays the call's operand after its pre
+	 * handler; that remains a known limitation.
 	 */
+	if (PATCH_EXEC_MODEL_PROBE_AROUND == exec_model->type &&
+	    relocated_calls_return_to_origin()) {
+		cs_insn *insn = disasm_one_insn(patch_insn_bytes(patch, region_idx),
+						patch_insn_size(patch, region_idx),
+						patch_insn_addr(patch, region_idx));
+		enum relocated_call kind;
+
+		/* FIXME: Proper error handling. */
+		if (!insn) {
+			panic("Could not disassemble relocated instruction");
+		}
+
+		kind = classify_relocated_call(insn);
+		disasm_drop_one_insn(insn);
+
+		if (RELOCATED_CALL_RELATIVE == kind ||
+		    RELOCATED_CALL_INDIRECT == kind) {
+			return push_error(PATCH_ERR_NOT_SUP,
+					  "overlapping around probe on an emulated call",
+					  "#:address %p",
+					  cast(void*, patch_insn_addr(patch, region_idx)));
+		}
+	}
+
 	return patch_region_overlap_blockers(patch);
 }
 
@@ -1931,7 +2170,7 @@ static void make_patch_olx(struct patch_struct *patch,
 			ensure_olx(olx_stream_current_instruction_offset, stream,
 				   &offset);
 
-			offsets[0] = offset;
+			offsets[0] = entry_offsets[0] = offset;
 
 			if (branch_via_resolved_target(insn)) {
 
@@ -1949,17 +2188,49 @@ static void make_patch_olx(struct patch_struct *patch,
 					0xff, 0x54, 0x24, 0xf8,
 				};
 
-				ensure_olx(olx_add_instruction, stream,
-					   &call_via_red_zone,
-					   sizeof(call_via_red_zone));
+				/*
+				 * Emulated call (see
+				 * relocated_calls_return_to_origin()): the
+				 * return address goes where the target is
+				 * parked, so first copy the target one slot
+				 * down.  The red-zone is dead at a call site.
+				 */
+				u8 move_target_down[] = {
+					/* lea -0x8(%rsp), %rsp */
+					0x48, 0x8d, 0x64, 0x24, 0xf8,
+					/* push (%rsp)           */
+					0xff, 0x34, 0x24,
+					/* lea 0x10(%rsp), %rsp  */
+					0x48, 0x8d, 0x64, 0x24, 0x10,
+				};
+
+				u8 jmp_via_red_zone[] = {
+					/* jmp *-0x8(%rsp) */
+					0xff, 0x64, 0x24, 0xf8,
+				};
+
+				if (relocated_calls_return_to_origin()) {
+					ensure_olx(olx_add_instruction, stream,
+						   &move_target_down,
+						   sizeof(move_target_down));
+					add_push_return_address(stream,
+								patch_insn_addr(patch, 0) +
+								patch_insn_size(patch, 0));
+					ensure_olx(olx_add_instruction, stream,
+						   &jmp_via_red_zone,
+						   sizeof(jmp_via_red_zone));
+				} else {
+					ensure_olx(olx_add_instruction, stream,
+						   &call_via_red_zone,
+						   sizeof(call_via_red_zone));
+				}
 			} else {
-				ensure_olx(olx_add_instruction_and_relocate,
-					   stream,
+				relocate_region_insn(stream,
 					   patch_insn_bytes(patch, 0),
 					   patch_insn_size(patch, 0),
 					   patch_insn_addr(patch, 0),
 					   new_landing_pad,
-					   state);
+					   state, &offsets[0]);
 			}
 		} else {
 
@@ -1969,15 +2240,14 @@ static void make_patch_olx(struct patch_struct *patch,
 			ensure_olx(olx_stream_current_instruction_offset, stream,
 				   &offset);
 
-			offsets[0] = offset;
+			offsets[0] = entry_offsets[0] = offset;
 
-			ensure_olx(olx_add_instruction_and_relocate,
-				   stream,
+			relocate_region_insn(stream,
 				   patch_insn_bytes(patch, 0),
 				   patch_insn_size(patch, 0),
 				   patch_insn_addr(patch, 0),
 				   new_landing_pad,
-				   state);
+				   state, &offsets[0]);
 
 
 			if (insns_cnt == 1) {
@@ -1998,19 +2268,20 @@ static void make_patch_olx(struct patch_struct *patch,
 		ensure_olx(olx_stream_current_instruction_offset, stream,
 			   &offset);
 
-		offsets[0] = offset;
+		offsets[0] = entry_offsets[0] = offset;
 
-		ensure_olx(olx_add_instruction_and_relocate,
-			   stream,
+		relocate_region_insn(stream,
 			   patch_insn_bytes(patch, 0),
 			   patch_insn_size(patch, 0),
 			   patch_insn_addr(patch, 0),
 			   new_landing_pad,
-			   state);
+			   state, &offsets[0]);
 	}
 
-	/* The head has no overlap child; it enters at its own instruction. */
-	entry_offsets[0] = offsets[0];
+	/*
+	 * The head has no overlap child; it enters at its own instruction
+	 * (entry_offsets[0], set with offsets[0] above).
+	 */
 
 	for (size_t k=1; k<insns_cnt; ++k) {
 
@@ -2042,13 +2313,12 @@ static void make_patch_olx(struct patch_struct *patch,
 		offsets[k]       = offset;
 		entry_offsets[k] = entry_offset;
 
-		ensure_olx(olx_add_instruction_and_relocate,
-			   stream,
+		relocate_region_insn(stream,
 			   patch_insn_bytes(patch, k),
 			   patch_insn_size(patch, k),
 			   patch_insn_addr(patch, k),
 			   new_landing_pad,
-			   state);
+			   state, &offsets[k]);
 
 		/*
 		 * KNOWN LIMITATION: unlike the region head (which uses
@@ -2062,7 +2332,10 @@ static void make_patch_olx(struct patch_struct *patch,
 		 * blocking the region) replays the operand -- the fault scenario the
 		 * head's resolved-target routing avoids -- and hands the post probe
 		 * the static address rather than the resolved target.
-		 * Such children are not fully supported.
+		 * Such children are not fully supported.  On an emulated call
+		 * the post handler below would be unreachable (the call ends
+		 * with a jump), so patch_check_overlap_supported() refuses an
+		 * AROUND child there.
 		 */
 		if (has_child &&
 		    PATCH_EXEC_MODEL_PROBE_AROUND == patch->overlap_children[k].exec_model.type) {
@@ -2204,12 +2477,19 @@ static uptr push_call_landing_pad(uptr source,
 	return cast(uptr, origin);
 }
 
+/*
+ * A relocated relative call reaches its landing pad through a jump.  When
+ * relocated calls are emulated (see relocated_calls_return_to_origin()), the
+ * OLX has already pushed the original return address, so the pad only jumps to
+ * the callee.  Otherwise the pad performs the call itself and jumps back to the
+ * original continuation when the callee returns.
+ */
 static uptr push_landing_pad(uptr source,
 			     uptr continuation,
 			     int is_call,
 			     void *state)
 {
-	if (is_call) {
+	if (is_call && !relocated_calls_return_to_origin()) {
 		return push_call_landing_pad(source, continuation, state);
 	}
 

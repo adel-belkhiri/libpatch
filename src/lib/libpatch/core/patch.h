@@ -303,6 +303,15 @@ static inline s64 patch_ret_offset(const struct patch_struct *patch)
 extern struct cds_hlist_head olx_snapshots;
 
 /*
+ * [olx_hull_lo, olx_hull_hi) covers every OLX buffer ever published to
+ * `olx_snapshots.  publish_olx_snapshot() widens it before linking a snapshot
+ * and it never shrinks, so a PC outside it is in no OLX buffer: lookups reject
+ * it without walking the list.  Empty (lo > hi) until the first publication.
+ */
+extern uptr olx_hull_lo;
+extern uptr olx_hull_hi;
+
+/*
  * Publish a fresh snapshot of `patch's current OLX mapping state and install
  * it atomically as patch->olx_snapshot.  Called by the patch manager.
  */

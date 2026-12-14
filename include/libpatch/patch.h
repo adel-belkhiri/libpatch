@@ -327,12 +327,41 @@ extern patch_status patch_olx_original_pc(uintptr_t olx_pc,
  * address of the last region instruction whose relocated code starts at or
  * before OLX_PC (the region head for code that precedes it).  For the return
  * address of a call executed in the OLX, that is an instruction of the same
- * region, so of the same function.  Returns PATCH_NOP when no OLX buffer contains OLX_PC.  It records no
- * error, neither allocates nor frees, and is async-signal-safe, so it may run
- * inside an allocator.
+ * region, so of the same function.
+ *
+ * Returns PATCH_OK on a match, and PATCH_NOP, leaving *ADDRESS untouched, when
+ * no OLX buffer contains OLX_PC, when ADDRESS is NULL or before patch_init().
+ * It never records an error and keeps the thread's last error, so it may run
+ * between a failing libpatch call and patch_last_error().
+ *
+ * A PC in a trampoline is not in an OLX buffer.  In particular, under a CET
+ * shadow stack a relocated direct call runs from a call landing pad in a
+ * trampoline, and its return address is not mapped (PATCH_NOP).
+ *
+ * Cost and reentrancy: the lookup reads under the liburcu-bp read-side lock.
+ * On a thread already registered as a reader -- by patch_register_thread() or
+ * by any earlier libpatch call that took that lock -- it takes no lock,
+ * neither allocates nor frees, makes no system call and is async-signal-safe,
+ * so an allocator or a signal handler may call it.  On a thread's first use,
+ * liburcu-bp registers the thread lazily: it blocks signals, takes two
+ * mutexes, may map a new registry chunk and calls pthread_setspecific(), which
+ * allocates when the reader key is not one of the first ones.  When
+ * liburcu-bp was loaded by dlopen(), the thread's first access to its TLS may
+ * allocate too.  Call patch_register_thread() first on any thread where that
+ * is not acceptable.
  */
 extern patch_status patch_olx_origin(uintptr_t olx_pc,
 				     uintptr_t *address);
+
+/*
+ * Register the calling thread as a libpatch RCU reader, so that later
+ * patch_olx_origin() calls on it take no lock and do not allocate.  Optional:
+ * a thread is otherwise registered lazily by its first such call.  Idempotent
+ * and usable before patch_init(); it keeps the thread's last error.  Call it
+ * at thread start, outside signal handlers and allocators: it has the cost of
+ * a first use, described above.  The registration ends with the thread.
+ */
+extern patch_status patch_register_thread(void);
 
 extern patch_status patch_canon(patch_t patch,
 				struct patch_canonical_location *canon);

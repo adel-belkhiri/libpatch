@@ -152,11 +152,26 @@ patch_status patch_olx_origin(uptr olx_pc, uptr *address)
 	 * No API_ENTRY: it would drop the previous error (free) and a miss
 	 * would record one (malloc).  Allocators call this.
 	 */
-	if (!library_initialized || NULL == address) {
+	if (!__atomic_load_n(&library_initialized, __ATOMIC_RELAXED) ||
+	    NULL == address) {
 		return PATCH_NOP;
 	}
 
-	/* See patch_olx_original_pc() for the snapshot lifetime. */
+	/*
+	 * Reject PCs outside every OLX buffer without entering the read-side
+	 * critical section.  The bounds only widen, before the snapshot that
+	 * widens them is linked, so this never hides a reachable snapshot.
+	 */
+	if (olx_pc < __atomic_load_n(&olx_hull_lo, __ATOMIC_ACQUIRE) ||
+	    olx_pc >= __atomic_load_n(&olx_hull_hi, __ATOMIC_ACQUIRE)) {
+		return PATCH_NOP;
+	}
+
+	/*
+	 * See patch_olx_original_pc() for the snapshot lifetime, and
+	 * include/libpatch/patch.h for the cost of a thread's first read-side
+	 * lock.
+	 */
 	rcu_read_lock_bp();
 
 	{
@@ -190,4 +205,17 @@ patch_status patch_olx_origin(uptr olx_pc, uptr *address)
 	rcu_read_unlock_bp();
 
 	return ret;
+}
+
+cattr_public
+patch_status patch_register_thread(void)
+{
+	/*
+	 * No API_ENTRY, so that it works before patch_init() and keeps the
+	 * last error.  Registration is idempotent and liburcu-bp unregisters
+	 * the thread when it exits.
+	 */
+	urcu_bp_register_thread();
+
+	return PATCH_OK;
 }

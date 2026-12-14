@@ -36,6 +36,8 @@ static u64 patch_id = 0;
  * owning patch_struct has been freed.
  */
 struct cds_hlist_head olx_snapshots;
+uptr olx_hull_lo = UINTPTR_MAX;
+uptr olx_hull_hi = 0;
 
 struct patch_reclaim_entry {
 	void *data;
@@ -195,6 +197,23 @@ void publish_olx_snapshot(struct patch_struct *patch)
 		snap->olx_offsets[k]   = patch->arch.olx_offsets[k];
 		snap->entry_offsets[k] = patch->arch.entry_offsets[k];
 		snap->region_addrs[k]  = patch_insn_addr(patch, k);
+	}
+
+	/*
+	 * Widen the hull before the snapshot becomes reachable: a reader that
+	 * finds it in the list then also passes the hull check.  Writers are
+	 * serialized (see `olx_snapshots), readers load the bounds atomically.
+	 */
+	if (snap->olx_size != 0) {
+		uptr lo = snap->olx_addr;
+		uptr hi = snap->olx_addr + snap->olx_size;
+
+		if (lo < __atomic_load_n(&olx_hull_lo, __ATOMIC_RELAXED)) {
+			__atomic_store_n(&olx_hull_lo, lo, __ATOMIC_RELEASE);
+		}
+		if (hi > __atomic_load_n(&olx_hull_hi, __ATOMIC_RELAXED)) {
+			__atomic_store_n(&olx_hull_hi, hi, __ATOMIC_RELEASE);
+		}
 	}
 
 	/*

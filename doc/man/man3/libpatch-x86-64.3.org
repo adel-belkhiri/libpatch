@@ -212,34 +212,34 @@
 
   } __attribute__((__packed__));
 
-  extern patch_err patch_x86_64_state_component(void *extended_states, uint8_t i,
+  extern patch_status patch_x86_64_state_component(void *extended_states, uint8_t i,
                                                 void **state, size_t *size);
 
-  static inline patch_err patch_x86_64_x87_state(void *extended_states,
+  static inline patch_status patch_x86_64_x87_state(void *extended_states,
                                                  struct patch_x86_64_legacy **state)
 
-  static inline patch_err patch_x86_64_sse_state(void *extended_states,
+  static inline patch_status patch_x86_sse_state(void *extended_states,
                                                  struct patch_x86_64_legacy **state)
 
-  static inline patch_err patch_x86_64_avx_state(void *extended_states,
+  static inline patch_status patch_x86_avx_state(void *extended_states,
                                                  struct patch_x86_64_avx **state)
 
-  static inline patch_err patch_x86_64_mpx_bndregs_state(void *extended_states,
+  static inline patch_status patch_x86_mpx_bndregs_state(void *extended_states,
                                                          struct patch_x86_64_mpx_bndregs **state)
 
-  static inline patch_err patch_x86_64_mpx_bndcsr_state(void *extended_states,
+  static inline patch_status patch_x86_mpx_bndcsr_state(void *extended_states,
                                                         struct patch_x86_64_mpx_bndcsr **state)
 
-  static inline patch_err patch_x86_64_avx512_opmask_state(void *extended_states,
+  static inline patch_status patch_x86_avx512_opmask_state(void *extended_states,
                                                            struct patch_x86_64_avx512_opmask **state)
 
-  static inline patch_err patch_x86_64_avx512_zmm_hi256_state(void *extended_states,
+  static inline patch_status patch_x86_avx512_zmm_hi256_state(void *extended_states,
                                                               struct patch_x86_64_avx512_zmm_hi256 **state)
 
-  static inline patch_err patch_x86_64_avx512_hi16_zmm_state(void *extended_states,
+  static inline patch_status patch_x86_avx512_hi16_zmm_state(void *extended_states,
                                                              struct patch_x86_64_avx512_hi16_zmm **state)
 
-  static inline patch_err patch_x86_64_pkru_state(void *extended_states, uint32_t *state)
+  static inline patch_status patch_x86_64_pkru_state(void *extended_states, uint32_t *state)
 #+end_src
 
 * DESCRIPTION
@@ -252,9 +252,23 @@
   which is the architecture specific function that extract the desired state
   component from the extended states.
 
-  Accessing a register or an extended state in a way that was not specify in the
-  execution model is a violation of the contract between the instrumenter and
-  Libpatch.  The access is thus undefined behavior.
+  _ctx->extended_states_ is NULL when the trampoline skipped XSAVE.
+  *patch_x86_64_state_component()* and its wrappers return *PATCH_ERR_INVAL*
+  for a NULL state area, including the x87 and SSE components. Check the
+  pointer directly in a GPR-only callback. The accessors can enter error
+  handling code and are outside the GPR-only contract.
+
+  Declare every access in the execution model. With *patch_make()*, a
+  read mask containing *PATCH_REGS_X86_64_EXTENDED* requests XSAVE. A write
+  mask containing it requests both XSAVE and XRSTOR, even in integer-only
+  functions. Extended clobbers alone request both only when the disassembler
+  detects extended-state use. For vector index edits, declare both reads
+  and writes and modify the saved components in the callback.
+
+  *PATCH_REGS_X86_64_X87*, *PATCH_REGS_X86_64_SSE* and *PATCH_REGS_X86_64_AVX*
+  share bit 15. The legacy *PATCH_REGS_X86_64_EXTENDED* mask starts at bit 16.
+  Bit 15 alone does not request a save or writeback. *patch_make_gpr()*
+  rejects bit 15 and all higher bits in every mask. See {{{REFMAN(patch_make,3)}}}.
 
 * EXAMPLE
 
@@ -297,9 +311,9 @@
       {
               (void) post_or_ret;
               struct patch_x86_64_legacy *sse_state;
-              patch_err err;
+              patch_status err;
 
-              err = patch_x86_64_sse_state(ctx->extended_states,
+              err = patch_x86_sse_state(ctx->extended_states,
                                            &sse_state);
 
               if (PATCH_OK != err) {

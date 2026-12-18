@@ -135,6 +135,7 @@ struct xstate_component {
 
 u64 xsave_bitmap;
 u32 xsave_max_size;
+uptr errno_offset;
 
 struct xstate_component xstate_components[64];
 
@@ -194,6 +195,7 @@ patch_status patch_x86_64_state_component(void *extended_states, uint8_t i,
 	API_ENTRY(api_ret);
 	size_t size;
 
+	ENSURE_NOT_NULL(extended_states, api_ret, PATCH_ERR_INVAL, out);
 	ENSURE_NOT_NULL(state, api_ret, PATCH_ERR_INVAL, out);
 
 	if (i < 2) {
@@ -210,7 +212,7 @@ patch_status patch_x86_64_state_component(void *extended_states, uint8_t i,
 		goto out;
 	}
 
-	if (0 == (xsave_bitmap & (1 << i))) {
+	if (0 == (xsave_bitmap & (UINT64_C(1) << i))) {
 		api_ret = push_error(PATCH_ERR_NOT_SUP,
 				     "component not supported",
 				     "#:component %" PRIu8,
@@ -242,6 +244,11 @@ out:
 patch_status patch_init_arch(void)
 {
 	patch_status ret = PATCH_BUG;
+
+	/* glibc errno is static TLS. Resolve it before publishing any probe,
+	 * so the GPR handler needs neither a PLT nor a TLS resolver call.
+	 */
+	errno_offset = cast(uptr, &errno) - cast(uptr, __builtin_thread_pointer());
 
 	ret = init_xstates();
 

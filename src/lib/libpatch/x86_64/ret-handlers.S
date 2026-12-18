@@ -74,17 +74,17 @@ ret_handler:
 	# Pointer to struct patch_exec_context.
 	movq %rsp, %r12
 
-	# Pointer to extended states in execution context.
-	lea 144(%rsp), %rsi
+	# Publish a context pointer only when we actually save the state.
+	movq $0, 144(%rsp)
 
 	# Use preserved register as base.
 	movq %rsp, %rbp
 	.cfi_def_cfa_register %rbp
 
 	# Allocate extended states.
-	sub xsave_max_size(%rip), %rsp
-	andq $0xffffffffffffffc0, %rsp
-	mov %rsp, (%rsi)
+	mov xsave_max_size(%rip), %eax
+	sub %rax, %rsp
+	andq $-64, %rsp
 
 	# Save xmm0-xmm7 for floating parameters as System V ABI.  This is
 	# necessary because even with register analysis, we do not know the
@@ -100,19 +100,14 @@ ret_handler:
 	movdqu %xmm6, 0x60(%rsp)
 	movdqu %xmm7, 0x70(%rsp)
 
-	# Get errno pointer and save its value.	 Assuming that this function
-	# does not touch extended states other than XMM registers.
+	movb 0x20(%rbx), %r15b
+	test $0x1, %r15b
+	jnz do_xsave
+after_xsave:
 	call __errno_location
 	mov %rax, %r13
 	mov (%r13), %r14d
 
-	# Load states.
-	movb 0x20(%rbx), %r15b
-
-	# Maybe xsave.
-	test $0x1, %r15b
-	jnz do_xsave
-after_xsave:
 	# %rcx = probe
 	# %rdx = real_pc
 	# %r8  = user_data
@@ -200,6 +195,8 @@ do_xsave:
 	mov $0xffffffff, %eax
 	mov $0xffffffff, %edx
 	xsave 0x80(%rsp)
+	lea 0x80(%rsp), %rax
+	mov %rax, 144(%r12)
 	jmp after_xsave
 restore_errno:
 	mov %r14d, (%r13)

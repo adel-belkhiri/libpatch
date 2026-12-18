@@ -6,6 +6,7 @@
 extern void ret_handler(void);
 
 extern void generic_handler(void);
+extern void gpr_handler(void);
 
 extern void dynamic_handler(void);
 

@@ -281,7 +281,7 @@ static bool patch_region_index_for_addr(const struct patch_struct *patch, uptr a
 static patch_status add_overlap_child(struct patch_struct *parent,
 				      size_t region_idx,
 				      const struct patch_exec_model *exec_model,
-				      const struct patch_attr *attr,
+				      const struct patch_attr *attr, bool gpr_only,
 				      struct patch_struct **ppatch)
 {
 	patch_status ret;
@@ -315,6 +315,7 @@ static patch_status add_overlap_child(struct patch_struct *parent,
 	}
 
 	child->used = true;
+	child->gpr_only = gpr_only;
 	memcpy(&child->exec_model, exec_model, sizeof(child->exec_model));
 	child->abi = attr->abi;
 
@@ -333,7 +334,7 @@ static patch_status add_overlap_child(struct patch_struct *parent,
 patch_status make_patch(size_t dfunc_insn_offset,
 			struct dfunc *dfunc,
 			const struct patch_exec_model *exec_model,
-			const struct patch_attr *attr,
+			const struct patch_attr *attr, bool gpr_only,
 			struct patch_struct **ppatch)
 {
 	patch_status ret = PATCH_BUG;
@@ -350,7 +351,8 @@ patch_status make_patch(size_t dfunc_insn_offset,
 		if (parent) {
 			size_t region_idx = 0;
 			if (patch_region_index_for_addr(parent, addr, &region_idx)) {
-				ret = add_overlap_child(parent, region_idx, exec_model, attr, ppatch);
+				ret = add_overlap_child(parent, region_idx, exec_model,
+						attr, gpr_only, ppatch);
 			} else {
 				ret = PATCH_ERR_FAIL;
 			}
@@ -384,6 +386,7 @@ patch_status make_patch(size_t dfunc_insn_offset,
 
 	memcpy(&patch->exec_model, exec_model, sizeof(*exec_model));
 
+	patch->gpr_only      = gpr_only;
 	patch->abi           = attr->abi;
 	patch->current_state = PATCH_DISABLED;
 	patch->next_state    = PATCH_DISABLED;

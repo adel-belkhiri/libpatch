@@ -26,7 +26,7 @@
   (test-assert name
     (run-native-test name)))
 
-(test-begin "natives" 11)
+(test-begin "natives" 12)
 
 (test-native "float")
 
@@ -43,6 +43,8 @@
 (test-native "shared-nop-slots")
 
 (test-native "olx-origin")
+
+(test-native "gpr")
 
 (test-native "tail-call")
 

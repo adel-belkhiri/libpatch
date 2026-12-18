@@ -3,7 +3,7 @@
 
 * NAME
 
-  patch_make - create a new patch
+  patch_make, patch_make_gpr - create a new patch
 
   #+INCLUDE: "header.org" :minlevel 1
 
@@ -13,6 +13,7 @@
     #include <libpatch/patch.h>
 
     #define PATCH_REGS_ALL
+    #define PATCH_REGS_X86_64_GPRS
 
     #define PATCH_MAKE_ALLOW_TRAP
 
@@ -101,6 +102,12 @@
     			       const patch_attr *attr,
     			       patch_t *patch,
     			       struct patch_location_results *results);
+
+    extern patch_status patch_make_gpr(const struct patch_location *location,
+                                       const struct patch_exec_model *execution_model,
+                                       const patch_attr *attr,
+                                       patch_t *patch,
+                                       struct patch_location_results *results);
   #+end_src
 
 * DESCRIPTION
@@ -207,7 +214,7 @@
 
     Execute _execution_model->probe_ before and after the first instruction at
     the patch origin.  To distinguish between the two calls, the second
-    parameter passed to the probe (*post_or_ret*) is set to *1* when executing
+    parameter passed to the probe (*post_or_ret*) is nonzero when executing
     after the instructions at the patch origin.
 
     But see *NOTES* about some limitations.
@@ -220,6 +227,46 @@
     after returning from the function.  This execution model can only succeed if
     the caller address is at a constant offset on the stack.  See *EXAMPLES* on
     how to use this execution model to instrument function entry/exit.
+
+** Audited x86-64 callbacks
+
+   *patch_make_gpr()* registers a *PATCH_EXEC_MODEL_PROBE* or
+   *PATCH_EXEC_MODEL_PROBE_AROUND* whose entire callback uses only
+   general-purpose registers. The function call opts in each probe
+   independently, including overlapping probes. Passing the same masks to
+   *patch_make()* retains its ordinary policy. All three masks must be subsets
+   of *PATCH_REGS_X86_64_GPRS* (bits 0 through 14). The callback may inspect
+   whether _ctx->extended_states_ is NULL but must never access extended state.
+
+   The direct trampoline skips XSAVE and XRSTOR for both phases and still
+   saves and restores the low 128 bits of XMM0 through XMM7. A trap resumes
+   at the corresponding trampoline or relocated probe entry after Linux
+   restores the signal frame. An indirect AROUND post that needs dynamic
+   dispatch saves and restores extended state around the whole dispatch.
+   The same callback restrictions apply in every phase.
+
+   The fast entry is assembly with no C helpers. It computes the address of
+   errno from the thread pointer and the static TLS offset resolved at
+   *patch_init()*. This requires the Linux x86-64 glibc TLS layout and an
+   uninterposed errno implementation. The build runs =scripts/audit-gpr=
+   on the linked library with GNU objdump. The only call allowed in this
+   entry goes through the client procedure pointer.
+
+   The client must audit the final linked procedure and every reachable
+   callee. Compile these separately with =-mgeneral-regs-only= and inspect
+   the machine code again after changes to the compiler, flags or libraries.
+   Check inlined code, cold blocks, tail calls, compiler helpers, returning
+   error paths and the first invocation on each thread. Include lazy binding,
+   TLS initialization and resolution. Avoid libc, logging, instrumentation
+   and callbacks through other pointers unless the entire path is verified.
+   Exclude x87, MMX, vector, opmask and MXCSR operations, including implicit
+   changes such as VZEROUPPER and VEX or EVEX writes that clear upper lanes.
+   Even the low XMM registers are outside the callback contract.
+
+   Use full preservation with *patch_make()* for any unverified path or
+   callback that needs a saved component. A clobber mask alone can depend
+   on the instructions in the containing function. See
+   {{{REFMAN(libpatch-x86-64,3)}}} for explicit reads and writeback.
 
 ** Attributes
 
@@ -259,6 +306,12 @@
      _location->range.lower_ is greater or equal than _location->range.upper_
      or _location->range.around_ is lower than _location->range.lower_ or
      _location->range.around_ is greater or equal than _location->range.upper_.
+
+   * A *patch_make_gpr()* mask contains a bit outside *PATCH_REGS_X86_64_GPRS*.
+
+** PATCH_ERR_NOT_SUP
+
+   *patch_make_gpr()* was requested for *PATCH_EXEC_MODEL_PROBE_RETURN*.
 
 ** PATCH_ERR_LOCATION
 
@@ -331,7 +384,56 @@
 
 * EXAMPLES
 
-  TODO
+** Audited leaf counter
+
+   Here the counter is private to a single-threaded workload. Check that the
+   linked callback only loads, increments and stores the counter and returns.
+   Call *patch_enable()* and *patch_commit()* after successful registration.
+
+   #+begin_src c
+     #include <libpatch/patch.h>
+
+     static volatile unsigned long hits;
+
+     static void count(struct patch_exec_context *ctx, uint8_t post)
+     {
+             (void) ctx;
+             (void) post;
+             hits++;
+     }
+
+     patch_status install_counter(const struct patch_location *loc, patch_t *p)
+     {
+             struct patch_exec_model model = {
+                     .type = PATCH_EXEC_MODEL_PROBE,
+                     .probe.procedure = count,
+                     .probe.clobber_registers = PATCH_REGS_X86_64_GPRS,
+             };
+             return patch_make_gpr(loc, &model, NULL, p, NULL);
+     }
+   #+end_src
+
+** Unverified callback or vector edits
+
+   Set all three masks to force a full save and restore even in a function
+   with no detected SIMD instructions. Use the same enable and commit steps.
+
+   #+begin_src c
+     #include <libpatch/patch.h>
+
+     patch_status install_full(const struct patch_location *loc, patch_t *p,
+                               void (*fn)(struct patch_exec_context *, uint8_t))
+     {
+             struct patch_exec_model model = {
+                     .type = PATCH_EXEC_MODEL_PROBE,
+                     .probe.procedure = fn,
+                     .probe.read_registers = PATCH_REGS_ALL,
+                     .probe.write_registers = PATCH_REGS_ALL,
+                     .probe.clobber_registers = PATCH_REGS_ALL,
+             };
+             return patch_make(loc, &model, NULL, p, NULL);
+     }
+   #+end_src
 
 #+INCLUDE: "footer.org" :minlevel 1
 

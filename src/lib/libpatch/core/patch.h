@@ -31,6 +31,7 @@ struct patch_struct_ref {
 struct patch_overlap_child {
 	bool used;
 	struct patch_exec_model exec_model;
+	bool gpr_only;
 	enum patch_abi abi;
 };
 
@@ -139,6 +140,7 @@ struct patch_struct {
 	 * Copy of the execution model asked by the user.
 	 */
 	struct patch_exec_model exec_model;
+	bool gpr_only;
 
 	/*
 	 * ABI to use on the execution model.
@@ -230,7 +232,7 @@ static inline uptr patch_end(const struct patch_struct *patch)
 extern patch_status make_patch(size_t dfunc_insn_offset,
 			       struct dfunc *dfunc,
 			       const struct patch_exec_model *exec_model,
-			       const struct patch_attr *attr,
+			       const struct patch_attr *attr, bool gpr_only,
 			       struct patch_struct **ppatch);
 
 extern patch_status patch_rebuild_olx_for_overlap(struct patch_struct *patch);

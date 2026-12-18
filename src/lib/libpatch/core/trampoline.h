@@ -29,6 +29,7 @@ struct cjmp_pattern {
 #define TRAMPOLINE_DO_XSAVE         (1 << 0)
 #define TRAMPOLINE_DO_XRESTORE      (1 << 1)
 #define PROBE_STATE_POST            (1 << 2)
+#define PROBE_STATE_GPR_ONLY        (1 << 3)
 
 extern patch_status init_trampoline(void);
 extern void fini_trampoline(void);

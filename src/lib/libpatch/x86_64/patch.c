@@ -768,9 +768,14 @@ static u64 patch_trampoline_size(const size_t *landing_pad_sizes,
 }
 
 static u8 patch_probe_descriptor_states_for(const struct dfunc *dfunc,
-					    const struct patch_exec_model *exec_model)
+					    const struct patch_exec_model *exec_model,
+					    bool gpr_only)
 {
 	u8 states = 0;
+
+	if (gpr_only) {
+		return PROBE_STATE_GPR_ONLY;
+	}
 
 	if ((exec_model->probe.read_registers & PATCH_REGS_X86_64_EXTENDED)) {
 		states |= TRAMPOLINE_DO_XSAVE;
@@ -791,7 +796,8 @@ static u8 patch_probe_descriptor_states_for(const struct dfunc *dfunc,
 
 static u8 patch_probe_descriptor_states(const struct patch_struct *patch)
 {
-	return patch_probe_descriptor_states_for(patch->dfunc, &patch->exec_model);
+	return patch_probe_descriptor_states_for(patch->dfunc, &patch->exec_model,
+						 patch->gpr_only);
 }
 
 /*
@@ -982,6 +988,12 @@ out:
 #define ensure_olx(fn, ...)				\
 	if (OLX_OK != fn(__VA_ARGS__)) panic(#fn)
 
+static uptr generic_handler_address(const struct probe_descriptor *pdesc)
+{
+	return (pdesc->states & PROBE_STATE_GPR_ONLY) ?
+		cast(uptr, &gpr_handler) : cast(uptr, &generic_handler);
+}
+
 cattr_notnull
 static void add_call_to_generic_handler(olx_stream stream,
 					const struct probe_descriptor *pdesc,
@@ -1027,7 +1039,7 @@ static void add_call_to_generic_handler(olx_stream stream,
 		static_assert_pow2(alignof(struct probe_descriptor));
 	}
 
-	continuation = cast(uptr, &generic_handler);
+	continuation = generic_handler_address(pdesc);
 
 	ensure_olx(olx_add_instruction_referencing_data, stream,
 		   &call_handler, sizeof(call_handler),
@@ -1214,7 +1226,7 @@ static void add_call_to_handler(const struct patch_exec_model *exec_model,
 	switch (exec_model->type) {
 	case PATCH_EXEC_MODEL_PROBE:              /* fall through */
 	case PATCH_EXEC_MODEL_PROBE_AROUND:       /* fall throught */
-		handler_address = cast(uptr, &generic_handler);
+		handler_address = generic_handler_address(pdesc);
 		break;
 	case PATCH_EXEC_MODEL_PROBE_RETURN:
 		handler_address = cast(uptr, &ret_handler);
@@ -1884,6 +1896,12 @@ static void add_call_to_dynamic_generic_handler(olx_stream stream,
 			cast(uptr, &dynamic_handler);
 
 		olx_descriptor.real_pc = -1;
+		/* Dynamic posts enter C. Protect the entire dispatch, including
+		 * the first call on a new thread. Leave the pre descriptor alone.
+		 */
+		if (olx_descriptor.states & PROBE_STATE_GPR_ONLY) {
+			olx_descriptor.states = TRAMPOLINE_DO_XSAVE | TRAMPOLINE_DO_XRESTORE;
+		}
 		olx_descriptor.states |= PROBE_STATE_POST;
 
 		ensure_olx(olx_add_instruction_referencing_data, stream,
@@ -2063,7 +2081,8 @@ static struct probe_descriptor overlap_child_descriptor(const struct patch_struc
 	const struct patch_overlap_child *child = &patch->overlap_children[k];
 
 	return (struct probe_descriptor) {
-		.states     = patch_probe_descriptor_states_for(patch->dfunc, &child->exec_model),
+		.states     = patch_probe_descriptor_states_for(patch->dfunc, &child->exec_model,
+							  child->gpr_only),
 		.ret_offset = patch_ret_offset(patch),
 		.procedure  = child->exec_model.probe.procedure,
 		.user_data  = child->exec_model.probe.user_data,

@@ -293,6 +293,13 @@ extern patch_status patch_make(const struct patch_location *location,
 			       patch_t *patch,
 			       struct patch_location_results *results);
 
+/* Only for audited GPR-only PROBE / PROBE_AROUND callbacks. See patch_make(3). */
+extern patch_status patch_make_gpr(const struct patch_location *location,
+				   const struct patch_exec_model *execution_model,
+				   const patch_attr *attr,
+				   patch_t *patch,
+				   struct patch_location_results *results);
+
 extern patch_status patch_drop(patch_t patch);
 
 extern patch_status patch_drop_all(void);

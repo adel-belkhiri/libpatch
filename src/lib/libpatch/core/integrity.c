@@ -38,7 +38,7 @@ static void instrument_function_at(struct dfunc *dfunc, size_t k,
 	(void) make_patch(k,
 			  dfunc,
 			  &exec_model,
-			  &default_attr,
+			  &default_attr, false,
 			  &patch);
 }
 

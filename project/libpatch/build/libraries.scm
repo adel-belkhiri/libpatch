@@ -1,7 +1,10 @@
 (define-module (project libpatch build libraries)
   #:use-module ((config) #:prefix conf:)
   #:use-module (ice-9 match)
+  #:use-module (oop goops)
+  #:use-module (project build)
   #:use-module (project build c)
+  #:use-module (project oop)
   #:use-module (project utils list)
   #:use-module (srfi srfi-26)
   #:export (libpatch
@@ -25,8 +28,29 @@
    (shared? #f)
    (output "src/lib/libpatch-common.a")))
 
+;; Keep the linked library out of dependent targets if the audit fails.
+(define-project-class <audited-library> (<c-binary>))
+
+(define audit-script (string-append conf:srcdir "/scripts/audit-gpr"))
+
+(define-method (always-build? (this <audited-library>))
+  (let ((output (output-of this)))
+    (and (file-exists? output)
+         (> (stat:mtime (stat audit-script)) (stat:mtime (stat output))))))
+
+(define-method (build (this <audited-library>))
+  (let ((output (output-of this)))
+    (catch #t
+      (lambda ()
+        (next-method)
+        (invoke (string-append "AUDIT\t" output) (list audit-script output)))
+      (lambda args
+        (when (file-exists? output)
+          (delete-file output))
+        (apply throw args)))))
+
 (define libpatch
-  (c-binary
+  (audited-library
    (inputs
     (cons
       libpatch-common

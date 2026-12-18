@@ -39,6 +39,7 @@ install for it.
 - gcc >= 8 || clang >= 8
 - Guile 3
 - GNU Make
+- GNU objdump and awk for the linked x86-64 handler audit
 - pkg-config
 
 ### Developments

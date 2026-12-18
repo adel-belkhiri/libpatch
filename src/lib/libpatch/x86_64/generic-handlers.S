@@ -2,8 +2,11 @@
 	#
 	# Copyright (c) 2023 Olivier Dion <odion@efficios.com>
 	.text
-	.global generic_handler
-	.type generic_handler, %function
+	# Use the same frame, CFI and register transfers for both entries.
+	# The GPR expansion has no out-of-line helpers or XSAVE area.
+	.macro make_handler name, gpr
+	.global \name
+	.type \name, %function
 	# Here what the stack frame looks like.
 	#
 	# 0x98(%rsp): flags
@@ -11,7 +14,7 @@
 	# 0xa8(%rsp): PC (trampoline)
 	# 0xb0(%rsp): Displacement to probe descriptor
 	# 0xb8(%rsp): [preseved red-zone] (128 bytes)
-generic_handler:
+\name:
 	.cfi_startproc
 	endbr64
 
@@ -74,17 +77,21 @@ generic_handler:
 	# Pointer to struct patch_exec_context.
 	movq %rsp, %r12
 
-	# Pointer to extended states in execution context.
-	lea 144(%rsp), %rsi
+	# Publish a context pointer only when we actually save the state.
+	movq $0, 144(%rsp)
 
 	# Use preserved register as base.
 	movq %rsp, %rbp
 	.cfi_def_cfa_register %rbp
 
+	.if \gpr
+	andq $-16, %rsp
+	.else
 	# Allocate extended states.
-	sub xsave_max_size(%rip), %rsp
-	andq $0xffffffffffffffc0, %rsp
-	mov %rsp, (%rsi)
+	mov xsave_max_size(%rip), %eax
+	sub %rax, %rsp
+	andq $-64, %rsp
+	.endif
 
 	# Save xmm0-xmm7 for floating parameters as System V ABI.  This is
 	# necessary because even with register analysis, we do not know the
@@ -100,19 +107,20 @@ generic_handler:
 	movdqu %xmm6, 0x60(%rsp)
 	movdqu %xmm7, 0x70(%rsp)
 
-	# Get errno pointer and save its value.	 Assuming that this function
-	# does not touch extended states other than XMM registers.
-	call __errno_location
-	mov %rax, %r13
-	mov (%r13), %r14d
-
-	# Load states.
 	movb 0x20(%rbx), %r15b
-
-	# Maybe xsave.
+	.if \gpr
+	# No calls into libc or the dynamic loader with live application state.
+	mov %fs:0, %r13
+	add errno_offset(%rip), %r13
+	.else
 	test $0x1, %r15b
 	jnz do_xsave
 after_xsave:
+	call __errno_location
+	mov %rax, %r13
+	.endif
+	mov (%r13), %r14d
+
 	# Set context as first parameter.
 	mov %r12, %rdi
 
@@ -134,8 +142,9 @@ after_xsave:
 
 	# Restore errno if changed.
 	cmp (%r13), %r14d
-	jne restore_errno
-after_errno_restored:
+	je 1f
+	mov %r14d, (%r13)
+1:
 	# Restore xmm registers.
 	movdqu 0x00(%rsp), %xmm0
 	movdqu 0x10(%rsp), %xmm1
@@ -146,13 +155,16 @@ after_errno_restored:
 	movdqu 0x60(%rsp), %xmm6
 	movdqu 0x70(%rsp), %xmm7
 
+	.if !\gpr
 	# Maybe xrstor
 	test $0x2, %r15b
 	jnz do_xrstor
 after_xrstor:
+	.cfi_remember_state
+	.endif
 	# Restore stack.
 	mov %rbp, %rsp
-.cfi_def_cfa_register %rsp
+	.cfi_def_cfa_register %rsp
 
 	# Restore gregs.
 	movq 16(%rsp), %rax
@@ -185,6 +197,8 @@ after_xrstor:
 	retq $0x88
 	# End of the handler here.  The next instructions are slow paths.
 
+	.if !\gpr
+	.cfi_restore_state
 do_xsave:
 	# This is mind-blowing.	 The 64 bytes of the XSAVE header at offset 512
 	# must be full of zero or the processor can fault. Check Intel manual
@@ -201,14 +215,21 @@ do_xsave:
 	mov $0xffffffff, %eax
 	mov $0xffffffff, %edx
 	xsave 0x80(%rsp)
+	lea 0x80(%rsp), %rax
+	mov %rax, 144(%r12)
 	jmp after_xsave
-restore_errno:
-	mov %r14d, (%r13)
-	jmp after_errno_restored
 do_xrstor:
 	mov $0xffffffff, %eax
 	mov $0xffffffff, %edx
 	xrstor 0x80(%rsp)
 	jmp after_xrstor
+	.endif
 	.cfi_endproc
+	.size \name, .-\name
+	.endm
+
+	make_handler generic_handler, 0
+	.hidden gpr_handler
+	make_handler gpr_handler, 1
+
 	.section .note.GNU-stack,"",@progbits

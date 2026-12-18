@@ -471,7 +471,7 @@ static patch_status find_solution(const size_t *const candidates,
 				  struct dfunc *dfunc,
 				  enum patch_location_algorithm algorithm,
 				  const struct patch_exec_model *execution_model,
-				  const struct patch_attr *attr,
+				  const struct patch_attr *attr, bool gpr_only,
 				  patch_t *patch_h,
 				  struct patch_location_results *results)
 {
@@ -495,7 +495,7 @@ static patch_status find_solution(const size_t *const candidates,
 			sub_ret   = make_patch(candidate,
 					       dfunc,
 					       execution_model,
-					       attr,
+					       attr, gpr_only,
 					       &patch);
 
 			if (PATCH_OK == sub_ret) {
@@ -542,7 +542,7 @@ static patch_status find_solution(const size_t *const candidates,
 cattr_non_null(1, 2)
 static patch_status do_patch_make(const struct patch_location *location,
 				  const struct patch_exec_model *execution_model,
-				  const struct patch_attr *attr,
+				  const struct patch_attr *attr, bool gpr_only,
 				  patch_t *patch,
 				  struct patch_location_results *results)
 {
@@ -573,7 +573,7 @@ static patch_status do_patch_make(const struct patch_location *location,
 
 	ret = find_solution(candidates, dfunc,
 			    location->algorithm,
-			    execution_model, attr,
+			    execution_model, attr, gpr_only,
 			    patch, results);
 drop_candidates:
 	buf_del(candidates);
@@ -582,12 +582,11 @@ out:
 	return ret;
 }
 
-cattr_public
-patch_status patch_make(const struct patch_location *location,
-			const struct patch_exec_model *execution_model,
-			const patch_attr *attr,
-			patch_t *patch,
-			struct patch_location_results *results)
+static patch_status patch_make_common(const struct patch_location *location,
+				      const struct patch_exec_model *execution_model,
+				      const patch_attr *attr, bool gpr_only,
+				      patch_t *patch,
+				      struct patch_location_results *results)
 {
 	API_ENTRY(api_ret);
 
@@ -659,11 +658,48 @@ patch_status patch_make(const struct patch_location *location,
 		goto out;
 	}
 
+	if (gpr_only) {
+		const struct patch_probe *probe = &execution_model->probe;
+
+		if (PATCH_EXEC_MODEL_PROBE != execution_model->type &&
+		    PATCH_EXEC_MODEL_PROBE_AROUND != execution_model->type) {
+			api_ret = push_error(PATCH_ERR_NOT_SUP,
+					     "unsupported GPR-only execution model", NULL);
+			goto out;
+		}
+		if ((probe->read_registers | probe->write_registers |
+		     probe->clobber_registers) & ~PATCH_REGS_X86_64_GPRS) {
+			api_ret = push_error(PATCH_ERR_INVAL,
+					     "extended register in GPR-only probe", NULL);
+			goto out;
+		}
+	}
+
 	api_ret = do_patch_make(location, execution_model,
 				attr ? cast(struct patch_attr *, &attr->bytes[0]) : &default_attr,
-				patch, results);
+				gpr_only, patch, results);
 out:
 	API_EXIT(api_ret);
+}
+
+cattr_public
+patch_status patch_make(const struct patch_location *location,
+			const struct patch_exec_model *execution_model,
+			const patch_attr *attr,
+			patch_t *patch,
+			struct patch_location_results *results)
+{
+	return patch_make_common(location, execution_model, attr, false, patch, results);
+}
+
+cattr_public
+patch_status patch_make_gpr(const struct patch_location *location,
+			    const struct patch_exec_model *execution_model,
+			    const patch_attr *attr,
+			    patch_t *patch,
+			    struct patch_location_results *results)
+{
+	return patch_make_common(location, execution_model, attr, true, patch, results);
 }
 
 cattr_public

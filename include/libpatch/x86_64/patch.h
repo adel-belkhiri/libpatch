@@ -41,6 +41,8 @@
 #define PATCH_REGS_X86_64_R13                  (1 << 12)
 #define PATCH_REGS_X86_64_R14                  (1 << 13)
 #define PATCH_REGS_X86_64_R15                  (1 << 14)
+/* Excludes bit 15, shared by X87, SSE and AVX. */
+#define PATCH_REGS_X86_64_GPRS                 UINT64_C(0x7fff)
 #define PATCH_REGS_X86_64_X87                  (1 << 15)
 #define PATCH_REGS_X86_64_SSE                  (1 << 15)
 #define PATCH_REGS_X86_64_AVX                  (1 << 15)

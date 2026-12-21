@@ -951,7 +951,8 @@ static bool ensure_trampoline_fit(const struct patch_struct *patch)
 static bool try_acquire_trampoline(void *base,
 				   struct patch_struct *patch,
 				   const struct jmp_pattern *pattern,
-				   size_t origin_offset)
+				   size_t origin_offset,
+				   struct demand_budget *budget)
 {
 	bool success;
 
@@ -967,6 +968,7 @@ static bool try_acquire_trampoline(void *base,
 	success = acquire_trampoline(instruction_cache_line_size - JMP_ABS_SIZE,
 				     base,
 				     pattern,
+				     budget,
 				     &patch->trampoline.wr,
 				     &patch->trampoline.ex);
 
@@ -2106,6 +2108,7 @@ static void make_patch_olx(struct patch_struct *patch,
 			   void *state)
 {
 	olx_stream stream;
+	uptr olx_write;
 	u16 *offsets;
 	u16 *entry_offsets;
 	enum patch_exec_model_type exec_type;
@@ -2389,12 +2392,12 @@ static void make_patch_olx(struct patch_struct *patch,
 
 	ensure_olx(olx_flush, stream,
 		   instruction_cache_line_size,
-		   make_olx_buffer, NULL,
-		   &patch->olx_addr,
+		   make_olx_buffer, &patch->olx_addr,
+		   &olx_write,
 		   &patch->olx_size);
 
 	if (PATCH_EXEC_MODEL_PROBE_RETURN == exec_type) {
-		struct probe_descriptor *pdesc = cast(void *, patch->olx_addr) + ret_address;
+		struct probe_descriptor *pdesc = cast(void *, olx_write) + ret_address;
 		pdesc->continuation = patch->olx_addr + ret_offset;
 	}
 
@@ -2409,34 +2412,38 @@ struct trampoline_closure {
 	size_t entry_size;
 };
 
-static uptr push_jump_landing_pad(uptr continuation,
-				  void *state)
+/* Encode relative to the executable view and emit through the writable one. */
+static struct wxe_addr reserve_landing_pad(struct trampoline_closure *c,
+					   size_t size)
 {
-	struct trampoline_closure *c = state;
-	void *origin;
-	ptrdiff_t disp;
+	struct wxe_addr addr;
 
-	if (c->entry_size >= sizeof(struct landing_pad)) {
-
-		origin = c->trampoline_entry + c->dist;
-
-		c->trampoline_entry += sizeof(struct landing_pad);
-		c->entry_size       -= sizeof(struct landing_pad);
-
-	} else if (c->head_size >= sizeof(struct landing_pad)) {
-
-		origin = c->trampoline_head + c->dist;
-
-		c->trampoline_head += sizeof(struct landing_pad);
-		c->head_size       -= sizeof(struct landing_pad);
+	if (c->entry_size >= size) {
+		addr.wr = cast(uptr, c->trampoline_entry);
+		c->trampoline_entry += size;
+		c->entry_size       -= size;
+	} else if (c->head_size >= size) {
+		addr.wr = cast(uptr, c->trampoline_head);
+		c->trampoline_head += size;
+		c->head_size       -= size;
 	} else {
 		panic("Unmet strong condition for trampoline layout");
 	}
 
-	disp = continuation - (cast(uptr, origin) + sizeof(struct landing_pad));
+	addr.ex = addr.wr + c->dist;
+	return addr;
+}
 
-	assert((disp >= ARCH_MAX_NEG_JMP_REL) &&
-	       (disp <= ARCH_MAX_POS_JMP_REL));
+static uptr push_jump_landing_pad(uptr continuation,
+				  void *state)
+{
+	struct wxe_addr origin = reserve_landing_pad(state, sizeof(struct landing_pad));
+	ptrdiff_t disp = continuation - (origin.ex + sizeof(struct landing_pad));
+
+	/* A distant trampoline may reach the site but not a branch target. */
+	if (disp < ARCH_MAX_NEG_JMP_REL || disp > ARCH_MAX_POS_JMP_REL) {
+		return 0;
+	}
 
 	struct landing_pad pad = {
 		.endbr64    = { 0xf3, 0x0f, 0x1e, 0xfa },
@@ -2444,44 +2451,25 @@ static uptr push_jump_landing_pad(uptr continuation,
 		.jmp_disp   = disp,
 	};
 
-	memcpy(origin, &pad, sizeof(pad));
+	memcpy(cast(void *, origin.wr), &pad, sizeof(pad));
 
-	return cast(uptr, origin);
+	return origin.ex;
 }
 
 static uptr push_call_landing_pad(uptr source,
 				  uptr continuation,
 				  void *state)
 {
-	struct trampoline_closure *c = state;
-	void *origin;
+	struct wxe_addr origin = reserve_landing_pad(state, sizeof(struct call_landing_pad));
 	ptrdiff_t call_disp, jmp_disp;
 
-	if (c->entry_size >= sizeof(struct call_landing_pad)) {
+	call_disp = continuation - (origin.ex + sizeof(struct call_landing_pad) - JMP_INSN_SIZE);
+	jmp_disp = source - (origin.ex + sizeof(struct call_landing_pad));
 
-		origin = c->trampoline_entry + c->dist;
-
-		c->trampoline_entry += sizeof(struct call_landing_pad);
-		c->entry_size       -= sizeof(struct call_landing_pad);
-
-	} else if (c->head_size >= sizeof(struct call_landing_pad)) {
-
-		origin = c->trampoline_head + c->dist;
-
-		c->trampoline_head += sizeof(struct call_landing_pad);
-		c->head_size       -= sizeof(struct call_landing_pad);
-	} else {
-		panic("Unmet strong condition for trampoline layout");
+	if (call_disp < ARCH_MAX_NEG_JMP_REL || call_disp > ARCH_MAX_POS_JMP_REL ||
+	    jmp_disp < ARCH_MAX_NEG_JMP_REL || jmp_disp > ARCH_MAX_POS_JMP_REL) {
+		return 0;
 	}
-
-	call_disp = continuation - (cast(uptr, origin) + sizeof(struct call_landing_pad) - JMP_INSN_SIZE);
-	jmp_disp = source - (cast(uptr, origin) + sizeof(struct call_landing_pad));
-
-	assert((call_disp >= ARCH_MAX_NEG_JMP_REL) &&
-	       (call_disp <= ARCH_MAX_POS_JMP_REL));
-
-	assert((jmp_disp >= ARCH_MAX_NEG_JMP_REL) &&
-	       (jmp_disp <= ARCH_MAX_POS_JMP_REL));
 
 	struct call_landing_pad pad = {
 		.endbr64    = { 0xf3, 0x0f, 0x1e, 0xfa },
@@ -2491,9 +2479,9 @@ static uptr push_call_landing_pad(uptr source,
 		.jmp.disp   = jmp_disp,
 	};
 
-	memcpy(origin, &pad, sizeof(pad));
+	memcpy(cast(void *, origin.wr), &pad, sizeof(pad));
 
-	return cast(uptr, origin);
+	return origin.ex;
 }
 
 /*
@@ -2577,6 +2565,10 @@ static uptr record_landing_pad(uptr source,
 	}
 
 	pad = push_landing_pad(source, continuation, is_call, r->closure);
+	if (!pad) {
+		landing_pad_failure_set(&r->failure, source, continuation, is_call);
+		return continuation;
+	}
 
 	struct landing_pad_record *rec =
 		&arch->landing_pads[arch->landing_pads_cnt++];
@@ -2695,7 +2687,7 @@ static patch_status connect_patch_flow(struct patch_struct *patch)
 				patch->olx_size = 0;
 			}
 			return push_landing_pad_failure(
-				"too many landing pads recorded for overlap replay",
+				"cannot encode or record trampoline landing pad",
 				&recorder.failure);
 		}
 	}
@@ -2884,7 +2876,7 @@ static bool try_fit(struct patch_struct *patch)
 		goto out;
 	}
 
-	ret = try_acquire_trampoline(NULL, patch, pattern, 0);
+	ret = try_acquire_trampoline(NULL, patch, pattern, 0, NULL);
 
 	if (ret) {
 		patch->arch.algo = ARCH_ALGO_FIT;
@@ -2938,7 +2930,7 @@ static bool do_try_nop_jmp_fit(struct patch_struct *patch)
 		goto out;
 	}
 
-	ret = try_acquire_trampoline(NULL, patch, pattern, 0);
+	ret = try_acquire_trampoline(NULL, patch, pattern, 0, NULL);
 
 	if (!ret) {
 		dwarf_release_hole(nop_begin, nop_size);
@@ -3069,7 +3061,7 @@ found_hole:
 	success = try_acquire_trampoline(cast(void*, target + JMP_INSN_SIZE),
 					 patch,
 					 pattern,
-					 0);
+					 0, NULL);
 
 	if (!success) {
 		dwarf_release_hole(nop_begin, nop_size);
@@ -3095,7 +3087,8 @@ out:
 	return success;
 }
 
-static bool do_try_alias(struct patch_struct *patch, size_t padding)
+static bool do_try_alias(struct patch_struct *patch, size_t padding,
+			 struct demand_budget *budget)
 {
 	bool success;
 	struct jmp_pattern pattern;
@@ -3140,7 +3133,7 @@ static bool do_try_alias(struct patch_struct *patch, size_t padding)
 	goto bad_pattern;
 
 good_pattern:
-	success = try_acquire_trampoline(NULL, patch, &pattern, padding);
+	success = try_acquire_trampoline(NULL, patch, &pattern, padding, budget);
 
 	if (success) {
 		patch->arch.algo    = ARCH_ALGO_ALIAS;
@@ -3152,7 +3145,8 @@ out:
 	return success;
 }
 
-static bool do_try_punning(struct patch_struct *patch, size_t padding)
+static bool do_try_punning(struct patch_struct *patch, size_t padding,
+			   struct demand_budget *budget)
 {
 	struct jmp_pattern pattern;
 	bool success;
@@ -3202,7 +3196,7 @@ static bool do_try_punning(struct patch_struct *patch, size_t padding)
 
 	assert(k == ARCH_JMP_PATTERN_BYTE_CNT);
 
-	success = try_acquire_trampoline(NULL, patch, &pattern, padding);
+	success = try_acquire_trampoline(NULL, patch, &pattern, padding, budget);
 
 	if (success) {
 		patch->arch.algo    = ARCH_ALGO_PUNNING;
@@ -3212,28 +3206,31 @@ out:
 	return success;
 }
 
-static bool try_alias(struct patch_struct *patch)
+static bool try_alias(struct patch_struct *patch,
+		      struct demand_budget *budget)
 {
 	if (patch_size(patch) < JMP_INSN_SIZE) {
 		return false;
 	}
 
 	for (size_t padding=0; padding<patch_insn_size(patch, 0); ++padding) {
-		if (do_try_alias(patch, padding)) {
+		if (do_try_alias(patch, padding, budget)) {
 			return true;
 		}
 	}
 
 	return false;
 }
-static bool try_punning(struct patch_struct *patch, bool allow_trap)
+
+static bool try_punning(struct patch_struct *patch, bool allow_trap,
+			struct demand_budget *budget)
 {
 	if (!allow_trap) {
 		return false;
 	}
 
 	for (size_t padding=0; padding<patch_insn_size(patch, 0); ++padding) {
-		if (do_try_punning(patch, padding)) {
+		if (do_try_punning(patch, padding, budget)) {
 			return true;
 		}
 	}
@@ -3256,6 +3253,10 @@ static bool do_make_patch_arch(struct patch_struct *patch,
 			       const struct patch_attr *attr)
 {
 	bool allow_trap;
+	struct demand_budget budget = {
+		.windows_left = 64,
+		.maps_left = 16,
+	};
 
 	if (PATCH_TRAP_POLICY_FORCE == attr->trap_policy) {
 		return try_trap(patch);
@@ -3267,10 +3268,21 @@ static bool do_make_patch_arch(struct patch_struct *patch,
 
 	allow_trap = PATCH_TRAP_POLICY_ALLOW == attr->trap_policy;
 
-	return (try_nop_jmp_fit(patch) ||
-		try_alias(patch) ||
-		try_nop_jmp(patch, allow_trap) ||
-		try_punning(patch, allow_trap));
+	if (try_nop_jmp_fit(patch) ||
+	    try_alias(patch, NULL) ||
+	    try_nop_jmp(patch, allow_trap) ||
+	    try_punning(patch, allow_trap, NULL)) {
+		return true;
+	}
+
+	/*
+	 * Short instructions followed by one-byte instructions, such as
+	 * `movzbl 0x8(%rax),%eax; pop %rbp; ret', fix the high bytes of the
+	 * displacement to windows that no static pool reaches.  Retry with
+	 * pools mapped there.
+	 */
+	return try_alias(patch, &budget) ||
+		try_punning(patch, allow_trap, &budget);
 }
 
 static bool check_head(const struct patch_struct *patch)

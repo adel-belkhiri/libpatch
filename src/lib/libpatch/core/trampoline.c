@@ -9,6 +9,7 @@
 #include <sys/mman.h>
 #include <limits.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <libpatch/patch.h>
 
@@ -47,6 +48,27 @@ struct pool {
 struct pool *pools = NULL;
 
 static gc_mod trampoline_gc;
+
+/*
+ * Pools mapped on demand.
+ *
+ * Alias and punning fix the high bytes of the jump displacement: alias to the
+ * bytes of the instructions that follow a short patched instruction (`5d c3'
+ * for `pop %rbp; ret'), punning to trap or illegal bytes. The resulting
+ * windows can be far outside the initial pools. After the existing placement
+ * methods fail, the backend can request a small pool in a matching window.
+ *
+ * Only windows below the patch are used, since the program break and the
+ * stack grow into the address space above code, and none below
+ * DEMAND_POOL_FLOOR, which keeps away from non-PIE executables and their
+ * heap.  A window has fixed high and middle bytes; the pool covers it.
+ */
+#define DEMAND_WINDOW_SIZE 0x10000ul
+#define DEMAND_POOL_FLOOR  0x100000000ul
+#define DEMAND_MAX_PAGES   (DEMAND_WINDOW_SIZE / 4096 + 1)
+#define DEMAND_MAX_POOLS   1024
+
+static size_t demand_pools_cnt = 0;
 
 cattr_pure
 static inline size_t bitmap_cnt(const struct pool *pool)
@@ -213,6 +235,14 @@ static void add_lib_pool(void)
 	add_pool("lib", MAX_POOL_SIZE, NULL, NULL, false);
 }
 
+static void unmap_pool(void *exec, void *write, size_t size)
+{
+	munmap(exec, size);
+	if (exec != write) {
+		munmap(write, size);
+	}
+}
+
 static void drop_pool(struct pool *pool)
 {
 	size_t size;
@@ -227,12 +257,7 @@ static void drop_pool(struct pool *pool)
 		size += system_page_size;
 	}
 
-	munmap(pool->exec, size);
-
-	if (pool->exec != pool->write) {
-		munmap(pool->write, size);
-	}
-
+	unmap_pool(pool->exec, pool->write, size);
 	xfree(pool);
 }
 
@@ -428,6 +453,7 @@ void fini_trampoline(void)
 	}
 
 	pools = NULL;
+	demand_pools_cnt = 0;
 }
 
 static bool match_byte(const u64 mask[4], s8 byte)
@@ -550,8 +576,8 @@ static bool prune_hi_byte(struct pool *pool, void *base,
 
 	min_offset = pool->exec - base;
 
-	/* Last page is used to encode handlers address. */
-	max_offset = min_offset + pool->size - system_page_size;
+	/* A carry within the final page can change the high byte. */
+	max_offset = min_offset + pool->size - 1;
 
 	if (max_offset < ARCH_MAX_NEG_JMP_REL ||
 	    min_offset > ARCH_MAX_POS_JMP_REL) {
@@ -614,6 +640,25 @@ static void init_page_iterator(struct pool *pool, void *base,
 	}
 }
 
+/*
+ * Unless the base is page aligned, the offsets of a page take two values above
+ * bit 11: those of its first and of its last byte.  Checking only the first
+ * skips pages whose matching slots all lie past the carry, e.g. every slot of
+ * a 256-byte window fixed by an alias pattern.
+ */
+static bool page_may_match(const u64 masks[ARCH_JMP_PATTERN_BYTE_CNT][4],
+			   u64 bloom, ptrdiff_t offset)
+{
+	ptrdiff_t last = offset + system_page_size - 1;
+
+	if (last < ARCH_MAX_NEG_JMP_REL || offset > ARCH_MAX_POS_JMP_REL) {
+		return false;
+	}
+
+	return (offset >= ARCH_MAX_NEG_JMP_REL && match_uptopage(masks, bloom, offset)) ||
+		(last <= ARCH_MAX_POS_JMP_REL && match_uptopage(masks, bloom, last));
+}
+
 static bool it_next_page(struct page_iterator *it,
 			 size_t *page)
 {
@@ -621,7 +666,7 @@ static bool it_next_page(struct page_iterator *it,
 	u64 bloom = it->bloom;
 
 	for (size_t i = it->k; i < it->max_k; ++i) {
-		if (match_uptopage(cast(void *, it->masks), bloom, offset)) {
+		if (page_may_match(cast(void *, it->masks), bloom, offset)) {
 			it->k = i + 1;
 			*page = i;
 			it->offset = offset + system_page_size;
@@ -676,15 +721,18 @@ static bool acquire_pool_trampoline(size_t padding,
 			target = pool->exec + (i * system_page_size) + 64ul * (k + rest - 1ul);
 			offset = target - base;
 
-			assert(offset >= ARCH_MAX_NEG_JMP_REL);
-			assert(offset <= ARCH_MAX_POS_JMP_REL);
-
-			if (!match_uptocache(cpat->masks, offset)) {
+			/* A boundary page can be only partly within rel32 range. */
+			if (offset < ARCH_MAX_NEG_JMP_REL ||
+			    offset > ARCH_MAX_POS_JMP_REL ||
+			    !match_uptocache(cpat->masks, offset)) {
 				goto next;
 			}
 
 			for (size_t pad=0; pad<=padding; ++pad) {
 
+				if (offset + cast(ptrdiff_t, pad) > ARCH_MAX_POS_JMP_REL) {
+					break;
+				}
 				if (match(cpat, offset + pad)) {
 
 					u64 mask;
@@ -758,6 +806,9 @@ static bool acquire_pool_any_trampoline(size_t padding,
 		}
 
 		target = pool->exec + (i * system_page_size) + 64ul * (k - 1ul);
+		if (target - base > ARCH_MAX_POS_JMP_REL) {
+			continue;
+		}
 
 		mask = ~(1ul << (k + - 1ul));
 		assert(k + - 1ul ==
@@ -851,9 +902,221 @@ static u64 compute_page_mask(size_t padding,
 	return mask;
 }
 
+/*
+ * Shrink [*BEGIN, *END) to a part that no pool covers.  The pools were
+ * searched already, and mapping over them fails.  Return false if nothing is
+ * left. Shrinking cannot reintroduce an overlap with an earlier pool.
+ */
+static bool clip_to_free(uptr *begin, uptr *end)
+{
+	for (struct pool *pool=pools; pool; pool=pool->next) {
+
+		uptr pool_begin = cast(uptr, pool->exec);
+		uptr pool_end   = pool_begin + pool->size;
+		uptr before, after;
+
+		if (pool->guard_page) {
+			pool_end += system_page_size;
+		}
+
+		if (*end <= pool_begin || pool_end <= *begin) {
+			continue;
+		}
+
+		before = pool_begin > *begin ? pool_begin - *begin : 0;
+		after  = *end > pool_end ? *end - pool_end : 0;
+
+		if (before >= after) {
+			*end = *begin + before;
+		} else {
+			*begin = pool_end;
+		}
+	}
+
+	return *begin < *end;
+}
+
+/*
+ * Reserve the first slot in a private bitmap before mapping anything.
+ * A successful fixed mapping has the same executable addresses, so the
+ * bitmap and slot can be used directly when the pool is registered.
+ */
+static bool demand_window_fits(struct pool *probe, size_t padding,
+			       uptr begin, size_t size, u64 page_mask,
+			       void *base, const struct jmp_pattern *pat,
+			       uptr *slot)
+{
+	struct cjmp_pattern cpat;
+	size_t page_cnt;
+	uptr wr;
+
+	page_cnt = size / system_page_size;
+
+	if (page_cnt > DEMAND_MAX_PAGES) {
+		return false;
+	}
+
+	probe->write = cast(void*, begin);
+	probe->exec  = cast(void*, begin);
+	probe->size  = size;
+
+	memset(probe->bitmap, 0xff, page_cnt * sizeof(probe->bitmap[0]));
+
+	compile_pattern(pat, &cpat);
+
+	return acquire_pool_trampoline(padding, probe, page_mask, base,
+				       &cpat, &wr, slot);
+}
+
+/*
+ * The caller owns the mappings until we succeed.  GC registration is
+ * the last fallible step.  No list changes if any allocation fails.
+ */
+static bool try_add_demand_pool(const struct pool *probe, void *wr, void *ex)
+{
+	size_t bitmap_size = bitmap_cnt(probe) * sizeof(probe->bitmap[0]);
+	struct wxe_map *map;
+	struct pool *pool;
+	struct pool **tail = &pools;
+
+	pool = calloc(1, sizeof(*pool) + bitmap_size);
+	if (!pool) {
+		return false;
+	}
+
+	pool->name  = "demand";
+	pool->size  = probe->size;
+	pool->write = wr;
+	pool->exec  = ex;
+	memcpy(pool->bitmap, probe->bitmap, bitmap_size);
+
+	map = wxe_try_alloc_map();
+	if (!map || !gc_try_add_pool(trampoline_gc, cast(uptr, ex), pool->size)) {
+		xfree(map);
+		xfree(pool);
+		return false;
+	}
+
+	wxe_register_map(map, ex, wr, pool->size);
+
+	/* Keep the original pools first for unconstrained jumps and traps. */
+	while (*tail) {
+		tail = &(*tail)->next;
+	}
+	*tail = pool;
+	++demand_pools_cnt;
+	return true;
+}
+
+static bool acquire_demand_trampoline(size_t padding,
+				      void *base, const struct jmp_pattern *pat,
+				      u64 page_mask,
+				      struct demand_budget *budget,
+				      uptr *wr, uptr *ex)
+{
+	union {
+		struct pool pool;
+		u8 storage[sizeof(struct pool) + DEMAND_MAX_PAGES * sizeof(u64)];
+	} probe;
+	struct cjmp_pattern cpat;
+	uptr base_page;
+
+	/* A free high byte reaches the static pools already. */
+	if (PATTERN_ANY == pat->bytes[ARCH_JMP_PATTERN_BYTE_CNT - 1].type ||
+	    demand_pools_cnt == DEMAND_MAX_POOLS) {
+		return false;
+	}
+
+	compile_pattern(pat, &cpat);
+	base_page = cast(uptr, base) & ~(system_page_size - 1);
+
+	/* Negative displacements only, closest windows first. */
+	for (int hi=0xff; hi>=0x80; --hi) {
+
+		if (!match_byte(cpat.masks[3], cast(s8, hi))) {
+			continue;
+		}
+
+		for (int mid=0xff; mid>=0; --mid) {
+
+			s32 disp;
+			s64 dist;
+			uptr window, begin, end, slot;
+			void *pool_write, *pool_exec;
+			uint flags;
+
+			if (!match_byte(cpat.masks[2], cast(s8, mid))) {
+				continue;
+			}
+
+			disp   = cast(s32, (cast(u32, hi) << 24) | (cast(u32, mid) << 16));
+			window = cast(uptr, base) + cast(s64, disp);
+			begin  = window & ~(system_page_size - 1);
+			end    = ((window + DEMAND_WINDOW_SIZE + system_page_size - 1) &
+				  ~(system_page_size - 1));
+			dist   = cast(s64, begin) - cast(s64, cast(uptr, base));
+
+			if (window > cast(uptr, base) ||
+			    begin < DEMAND_POOL_FLOOR ||
+			    end > base_page ||
+			    dist < ARCH_MAX_NEG_JMP_REL) {
+				continue;
+			}
+
+			/* Count a candidate even if existing pools cover it. */
+			if (!budget->windows_left) {
+				return false;
+			}
+			--budget->windows_left;
+
+			if (!clip_to_free(&begin, &end)) {
+				continue;
+			}
+
+			if (!demand_window_fits(&probe.pool, padding, begin, end - begin,
+						page_mask, base, pat, &slot)) {
+				continue;
+			}
+
+			flags = ALLOC_PAGE_FIXED;
+
+			if (enable_wxe) {
+				flags |= ALLOC_PAGE_WXORX;
+			}
+
+			pool_write = alloc_page("demand-trampoline",
+						flags,
+						(end - begin) / system_page_size,
+						begin,
+						&pool_exec);
+
+			if (MAP_FAILED == pool_write) {
+				--budget->maps_left;
+				if (!budget->maps_left) {
+					return false;
+				}
+				continue;
+			}
+
+			if (!try_add_demand_pool(&probe.pool, pool_write, pool_exec)) {
+				unmap_pool(pool_exec, pool_write, end - begin);
+				/* Trying another address cannot fix a metadata failure. */
+				budget->maps_left = 0;
+				return false;
+			}
+
+			*ex = slot;
+			*wr = cast(uptr, pool_write) + (slot - begin);
+			return true;
+		}
+	}
+
+	return false;
+}
+
 bool acquire_trampoline(size_t padding,
 			void *base, const struct jmp_pattern *pat,
-			uptr *wr, uptr *ex)
+			struct demand_budget *budget, uptr *wr, uptr *ex)
 {
 	u64 page_mask;
 
@@ -878,6 +1141,11 @@ bool acquire_trampoline(size_t padding,
 		if (ret) {
 			return true;
 		}
+	}
+
+	if (budget && budget->windows_left && budget->maps_left) {
+		return acquire_demand_trampoline(padding, base, pat, page_mask,
+						 budget, wr, ex);
 	}
 out:
 	return false;

@@ -29,6 +29,7 @@ extern void fini_gc(void);
 
 extern gc_mod gc_register_module(const char *name, void (*reclaim)(struct mod_region *, size_t));
 extern void gc_add_pool(gc_mod mod, uptr begin, size_t size);
+extern bool gc_try_add_pool(gc_mod mod, uptr begin, size_t size);
 
 extern void gc_mark(struct pflow *pflow);
 

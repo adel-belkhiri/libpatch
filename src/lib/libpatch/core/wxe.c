@@ -21,20 +21,21 @@
 #include "core/wxe.h"
 #include "utils/alloc.h"
 
-struct map {
-	struct map *next;
-	void       *writable;
-	void       *executable;
-	int         fd;
-	void       *handle;
-	u64         size;
-	off_t       offset;
+struct wxe_map {
+	struct wxe_map *next;
+	void           *writable;
+	void           *executable;
+	int             fd;
+	bool            borrowed;
+	void           *handle;
+	u64             size;
+	off_t           offset;
 };
 
-static struct map *maps_list;
+static struct wxe_map *maps_list;
 
 #define for_each_map(ID)				\
-	for (struct map *ID=maps_list; ID; ID=ID->next)
+	for (struct wxe_map *ID=maps_list; ID; ID=ID->next)
 
 #define ALLOC_PAGE_FLAGS						\
 	(ALLOC_PAGE_WXORX | ALLOC_PAGE_FIXED | ALLOC_PAGE_HIJACK)
@@ -52,12 +53,12 @@ static bool is_module_main_program(const char *path)
 
 static void make_map(void *executable, u64 size, off_t offset, const char *path)
 {
-	struct map *map;
+	struct wxe_map *map;
 	char name[128];
 	void *handle;
 	int fd;
 
-	map = xmalloc(sizeof(struct map));
+	map = xmalloc(sizeof(*map));
 
 	snprintf(name, sizeof(name), "wxe:%p", executable);
 
@@ -112,6 +113,7 @@ static void make_map(void *executable, u64 size, off_t offset, const char *path)
 	}
 
 	map->handle = handle;
+	map->borrowed = false;
 	map->fd     = fd;
 	map->size   = size;
 	map->offset = offset;
@@ -152,12 +154,18 @@ static void restore_original_map(void *at, u64 size,
 	     fd, offset);
 }
 
-static void drop_map(struct map **pmap)
+static void drop_map(struct wxe_map **pmap)
 {
-	struct map *map;
+	struct wxe_map *map;
 
 	map   = *pmap;
 	*pmap = map->next;
+
+	/* Trampoline pools own both mappings and release them together. */
+	if (map->borrowed) {
+		xfree(map);
+		return;
+	}
 
 	/*
 	 * Note that we don't unmap the executable portion.
@@ -278,10 +286,17 @@ void wxe_addresses_pair(struct wxe_addr *wxe, uptr exec)
 
 void wxe_report(void *ex, void *wr, size_t size)
 {
-	struct map *map;
+	wxe_register_map(xmalloc(sizeof(struct wxe_map)), ex, wr, size);
+}
 
-	map = xmalloc(sizeof(struct map));
+struct wxe_map *wxe_try_alloc_map(void)
+{
+	return calloc(1, sizeof(struct wxe_map));
+}
 
+void wxe_register_map(struct wxe_map *map, void *ex, void *wr, size_t size)
+{
+	map->borrowed   = true;
 	map->handle     = NULL;
 	map->executable = ex;
 	map->writable   = wr;
@@ -299,7 +314,7 @@ void wxe_addresses_init(struct wxe_addr *wxe)
 	wxe->ex = 0;
 }
 
-static void dump_map(struct map *map, FILE *fp)
+static void dump_map(struct wxe_map *map, FILE *fp)
 {
 	if (!map) {
 		return;

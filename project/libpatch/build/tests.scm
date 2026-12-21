@@ -33,6 +33,7 @@
        '("x86-64/around-indirect-memory-call.c" ("-fno-sanitize=all"))
        '("x86-64/around-ret.c" ("-fno-sanitize=all"))
        '("x86-64/shared-nop-slots.c" ())
+       '("x86-64/demand-pool.c" ("-fPIE") "-pie")
        '("x86-64/olx-origin.c" ())
        '("x86-64/gpr.c" ("-mgeneral-regs-only" "-fno-sanitize=all"))
        '("x86-64/validate-stack-pointer.c" ())
@@ -41,7 +42,7 @@
 (define native-tests
   (map
    (match-lambda
-     ((source extra-cflags)
+     ((source extra-cflags . extra-ldflags)
       (c-binary
        (enabled? #t)
        (inputs
@@ -51,7 +52,7 @@
         (append
          (list "-O3 -ggdb3")
          extra-cflags))
-       (ldflags (list "-Llib" "-rdynamic"))
+       (ldflags (append (list "-Llib" "-rdynamic") extra-ldflags))
        (libs (list "-pthread"))
        (output
         (string-append "tests/natives/" (basename source ".c"))))))

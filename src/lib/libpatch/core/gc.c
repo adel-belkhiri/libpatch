@@ -122,19 +122,6 @@ void drop_pflow(struct pflow *pflow)
 	}
 }
 
-static void make_pool(struct pool **head, uptr begin, size_t size)
-{
-	struct pool *pool;
-
-	pool = xmalloc(sizeof(*pool));
-
-	pool->region.begin = begin;
-	pool->region.size  = size;
-
-	pool->next = *head;
-	*head      = pool;
-}
-
 static void drop_pool(struct pool *pool)
 {
 	xfree(pool);
@@ -199,7 +186,7 @@ gc_mod gc_register_module(const char *name,
 	return mod - modules;
 }
 
-void gc_add_pool(gc_mod mod_id, uptr begin, size_t size)
+static void register_pool(gc_mod mod_id, struct pool *pool, uptr begin, size_t size)
 {
 	struct mod *mod;
 
@@ -207,7 +194,27 @@ void gc_add_pool(gc_mod mod_id, uptr begin, size_t size)
 
 	mod = &modules[mod_id];
 
-	make_pool(&mod->pools, begin, size);
+	pool->region.begin = begin;
+	pool->region.size  = size;
+	pool->next = mod->pools;
+	mod->pools = pool;
+}
+
+void gc_add_pool(gc_mod mod_id, uptr begin, size_t size)
+{
+	register_pool(mod_id, xmalloc(sizeof(struct pool)), begin, size);
+}
+
+bool gc_try_add_pool(gc_mod mod_id, uptr begin, size_t size)
+{
+	struct pool *pool = calloc(1, sizeof(*pool));
+
+	if (!pool) {
+		return false;
+	}
+
+	register_pool(mod_id, pool, begin, size);
+	return true;
 }
 
 static struct mod *find_module_of(uptr begin, size_t size)

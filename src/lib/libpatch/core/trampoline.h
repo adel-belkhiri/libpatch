@@ -34,7 +34,16 @@ struct cjmp_pattern {
 extern patch_status init_trampoline(void);
 extern void fini_trampoline(void);
 
-extern bool acquire_trampoline(size_t padding, void *base, const struct jmp_pattern *pat, uptr *wr, uptr *ex);
+/* Shared by all padding and pattern retries for one patch. */
+struct demand_budget {
+	size_t windows_left;
+	size_t maps_left;
+};
+
+/* Pass NULL to search existing pools only. */
+extern bool acquire_trampoline(size_t padding, void *base,
+			       const struct jmp_pattern *pat,
+			       struct demand_budget *budget, uptr *wr, uptr *ex);
 
 extern bool acquire_any_trampoline(size_t padding, void *base, uptr *wr, uptr *ex);
 

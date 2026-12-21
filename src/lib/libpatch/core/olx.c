@@ -151,7 +151,7 @@ static u64 compute_size_mask(size_t size)
 	return mask;
 }
 
-static void *alloc_olx(struct pool *pool, size_t size)
+static void *alloc_olx(struct pool *pool, size_t size, uptr *exec)
 {
 	u64 mask;
 	size_t k, index, shift, shift_by;
@@ -184,7 +184,8 @@ found:
 
 	k = 64 * index + shift;
 
-	return pool->pages_exec + k * instruction_cache_line_size;
+	*exec = cast(uptr, pool->pages_exec) + k * instruction_cache_line_size;
+	return pool->pages_write + k * instruction_cache_line_size;
 }
 
 static void free_olx(struct pool *pool, void *olx, size_t size)
@@ -253,11 +254,10 @@ void fini_olx(void)
 	olx_fini();
 }
 
-/* FIXME: Returning none WXE address. */
+/* olx_flush writes to the returned buffer. Report its executable address separately. */
 void *make_olx_buffer(size_t *psize, size_t alignment, void *state)
 {
-	(void) state;
-
+	uptr *exec = state;
 	size_t size;
 	void *olx;
 	struct pool *new_pool;
@@ -269,7 +269,7 @@ void *make_olx_buffer(size_t *psize, size_t alignment, void *state)
 	PRE_CONDITION((size / instruction_cache_line_size) <= 64);
 
 	for (struct pool *pool=all_pools; pool; pool=pool->next) {
-		olx = alloc_olx(pool, size);
+		olx = alloc_olx(pool, size, exec);
 		if (olx) {
 			goto found;
 		}
@@ -278,7 +278,7 @@ void *make_olx_buffer(size_t *psize, size_t alignment, void *state)
 	new_pool  = make_pool(all_pools);
 	all_pools = new_pool;
 
-	olx = alloc_olx(new_pool, size);
+	olx = alloc_olx(new_pool, size, exec);
 
 	assert(olx);
 

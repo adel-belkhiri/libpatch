@@ -19,6 +19,7 @@
 #include "arch/dynamic.h"
 #include "arch/internal.h"
 #include "arch/probe.h"
+#include "arch/sync.h"
 #include "core/attr.h"
 #include "core/const.h"
 #include "core/gc.h"
@@ -28,10 +29,8 @@
 #include "core/thread.h"
 #include "core/trampoline.h"
 #include "core/wxe.h"
-#include "common/membarrier.h"
 
 #define INT3     0xcc
-#define JMP8     0xeb
 #define CALL32   0xe8
 #define JMP32    0xe9
 #define NOP      0x90
@@ -91,13 +90,6 @@ static const struct jmp_pattern any_jmp_pattern = {
 };
 
 static void drop_patch_arch_immediate(struct patch_struct *patch);
-
-static inline void sync_cores(void)
-{
-	if (unlikely(membarrier(MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE, 0, 0) < 0)) {
-		panic("sync_cores() - %m");
-	}
-}
 
 static inline void store_byte(uptr at, u8 byte)
 {

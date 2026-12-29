@@ -26,7 +26,7 @@
   (test-assert name
     (run-native-test name)))
 
-(test-begin "natives" 13)
+(test-begin "natives" 14)
 
 (test-native "float")
 
@@ -41,6 +41,8 @@
 (test-native "around-ret")
 
 (test-native "shared-nop-slots")
+
+(test-native "executed-padding")
 
 (test-native "demand-pool")
 

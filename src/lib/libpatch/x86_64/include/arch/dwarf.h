@@ -9,9 +9,23 @@
 
 #include "core/common.h"
 
+/* Whether threads can run the NOPs of a hole. */
+enum hole_kind {
+	HOLE_UNUSED,		/* Not looked at yet. */
+	HOLE_UNREACHABLE,
+	HOLE_EXECUTED,
+	HOLE_UNUSABLE,		/* Could not be determined. */
+};
+
+struct hole_state {
+	enum hole_kind kind;
+	u8            *occupied;
+	u8            *original; /* Bytes of an executed hole. */
+};
+
 struct dw_module_arch {
 	struct region *holes;
-	u8           **occupied; /* Allocated on first use of each hole. */
+	struct hole_state *states; /* One per hole, allocated on first use. */
 	u64	       used_stat;
 	u64            total_size_stat;
 	u64            used_size_stat;

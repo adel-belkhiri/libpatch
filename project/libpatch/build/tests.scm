@@ -33,6 +33,7 @@
        '("x86-64/around-indirect-memory-call.c" ("-fno-sanitize=all"))
        '("x86-64/around-ret.c" ("-fno-sanitize=all"))
        '("x86-64/shared-nop-slots.c" ())
+       '("x86-64/executed-padding.c" ())
        '("x86-64/demand-pool.c" ("-fPIE") "-pie")
        '("x86-64/olx-origin.c" ())
        '("x86-64/gpr.c" ("-mgeneral-regs-only" "-fno-sanitize=all"))
